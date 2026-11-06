@@ -1,4 +1,5 @@
 import { Module } from '@nestjs/common';
+import { VOICE_DIAL_QUEUE } from '../voice/voice.constants';
 
 import { QuotationModule } from '../quotation/quotation.module';
 import { ContactsModule } from '../contacts/contacts.module';
@@ -48,6 +49,7 @@ import { EndorsementModule } from '../endorsements/endorsements.module';
     MotorModule,
     EndorsementModule,
     BullModule.registerQueue({ name: 'renewal-reminders' }),
+    BullModule.registerQueue({ name: VOICE_DIAL_QUEUE }),
   ],
   controllers: [PoliciesController, BackOfficeController, RenewalsController],
   providers: [

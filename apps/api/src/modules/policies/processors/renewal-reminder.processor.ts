@@ -1,5 +1,5 @@
-import { Processor, WorkerHost } from '@nestjs/bullmq';
-import { Job } from 'bullmq';
+import { InjectQueue, Processor, WorkerHost } from '@nestjs/bullmq';
+import { Job, Queue } from 'bullmq';
 import { Injectable, Logger } from '@nestjs/common';
 import { PrismaService } from '../../../database/prisma.service';
 import {
@@ -7,13 +7,23 @@ import {
   NotificationPriority,
   PolicyStatus,
 } from '@prisma/client';
+import {
+  VOICE_DIAL_JOB,
+  VOICE_DIAL_QUEUE,
+  VOICE_RENEWAL_OFFSETS,
+  VoiceDialJobData,
+  voiceCallsEnabled,
+} from '../../voice/voice.constants';
 
 @Processor('renewal-reminders')
 @Injectable()
 export class RenewalReminderProcessor extends WorkerHost {
   private readonly logger = new Logger(RenewalReminderProcessor.name);
 
-  constructor(private readonly prisma: PrismaService) {
+  constructor(
+    private readonly prisma: PrismaService,
+    @InjectQueue(VOICE_DIAL_QUEUE) private readonly voiceQueue: Queue,
+  ) {
     super();
   }
 
@@ -190,7 +200,32 @@ export class RenewalReminderProcessor extends WorkerHost {
         // Non-fatal: RenewalJob status update failure does not affect notification delivery
       }
 
-      return { success: true, policyNumber, daysBefore };
+      // 9. AI voice call at 30, 15 and 7 days (off unless VOICE_CALLS_ENABLED=true).
+      // The voice dialer re-checks consent, policy status, hours and attempt limits.
+      let voiceQueued = false;
+      if (
+        voiceCallsEnabled() &&
+        effectiveCompanyId &&
+        VOICE_RENEWAL_OFFSETS.includes(daysBefore)
+      ) {
+        const voiceJob: VoiceDialJobData = {
+          companyId: effectiveCompanyId,
+          policyId,
+          campaignType: 'RENEWAL',
+          daysBeforeExpiry: daysBefore,
+        };
+        try {
+          await this.voiceQueue.add(VOICE_DIAL_JOB, voiceJob, {
+            jobId: `voice-renewal-${policyId}-${daysBefore}`, // dedupe re-runs
+          });
+          voiceQueued = true;
+        } catch (err: any) {
+          // Non-fatal: the reminder itself was already delivered.
+          this.logger.error(`Failed to queue AI renewal call for ${policyNumber}: ${err?.message}`);
+        }
+      }
+
+      return { success: true, policyNumber, daysBefore, voiceQueued };
     }
   }
 }
