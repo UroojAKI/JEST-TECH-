@@ -13,6 +13,7 @@ import { InspectionDialog } from '../leads/motor-quote/InspectionDialog';
 import { MotorProposalWizard } from '../leads/motor-quote/MotorProposalWizard';
 import { PolicyCompletionDialog } from '../leads/motor-quote/PolicyCompletionDialog';
 import { QuotationCompletionView } from '../leads/motor-quote/QuotationCompletionView';
+import { QuotationManagementDialog } from './QuotationManagementDialog';
 import type { VehicleCategory, SavedMotorQuote } from '../leads/motor-quote/motorFormTypes';
 import { MotorProductCards } from '../workspaces/sales/MotorProductCards';
 import { useAuthStore } from '../../store/auth-store';
@@ -74,6 +75,12 @@ export function MotorQuotationsWorkspace() {
   const [completionQuote, setCompletionQuote] = useState<SavedMotorQuote | null>(null);
   const [completionEditQuote, setCompletionEditQuote] = useState<{ id: string; quotationCode?: string } | null>(null);
   const [submittingQuoteId, setSubmittingQuoteId] = useState<string | null>(null);
+  const [managementQuoteId, setManagementQuoteId] = useState<string | null>(null);
+  const [acceptanceQuoteId, setAcceptanceQuoteId] = useState<string | null>(null);
+  const [acceptanceMethod, setAcceptanceMethod] = useState<'EMAIL' | 'SMS' | 'WHATSAPP' | 'PHYSICAL_SIGNATURE' | 'VERBAL_CALL_RECORDING' | 'PORTAL_CLICK'>('EMAIL');
+  const [acceptanceReference, setAcceptanceReference] = useState('');
+  const [acceptanceSubmitting, setAcceptanceSubmitting] = useState(false);
+  const [comparisonQuotes, setComparisonQuotes] = useState<SavedMotorQuote[] | null>(null);
   const [searchQuery, setSearchQuery] = useState('');
   const [page, setPage] = useState(1);
   const [pageSize, setPageSize] = useState(20);
@@ -268,14 +275,17 @@ export function MotorQuotationsWorkspace() {
         const quotes = (Array.isArray(list) ? list : []).map((item: any) => ({
           id: item.id,
           quotationCode: item.quotationCode,
+          version: item.version || item.latestVersion?.versionNumber || null,
           vehicleCategory: item.motorMetadata?.vehicleCategory || item.vehicleCategory || 'PRIVATE_CAR',
           policyType: item.motorMetadata?.policyType || item.policyType || 'PACKAGE',
           registrationNumber: item.motorMetadata?.registrationNumber || item.registrationNumber || '',
-          insurerName: item.insurerName?.trim() || 'Insurer missing',
+          insurerName: item.insurerName?.trim() && item.insurerName.trim().toLowerCase() !== 'partner insurer' ? item.insurerName.trim() : 'Insurer missing',
+          insurerId: item.insurerId || null,
           totalPremium: Number(item.totalPremium || 0),
           idv: Number(item.sumInsured || 0),
           ncbPercentage: Number(item.ncbPercentage || 0),
           status:
+            item.motorMetadata?.customerAcceptance ? 'ACCEPTED' :
             item.status === 'APPROVED' ? 'APPROVED' :
             item.status === 'ACCEPTED' ? 'ACCEPTED' :
             item.status === 'CONVERTED_TO_POLICY' ? 'ISSUED' :
@@ -298,6 +308,7 @@ export function MotorQuotationsWorkspace() {
           renewalOfPolicyId: item.renewalOfPolicyId,
           backOfficeSubmittedAt: item.backOfficeSubmittedAt,
           previousPolicyDetails: item.motorMetadata?.previousPolicyDetails,
+          customerAcceptance: item.motorMetadata?.customerAcceptance,
         } as SavedMotorQuote));
         return { quotes, total };
       } catch (error: any) {
@@ -589,10 +600,20 @@ export function MotorQuotationsWorkspace() {
             const mobile = first?.proposerDetails?.mobileNumber || '';
             const vehicle = first?.registrationNumber || 'New Vehicle';
             const editableQuote = quotes.find((q) => !isTerminalQuoteStatusValue(q));
+            const insurerCounts = quotes.reduce((counts, quote) => {
+              const insurer = String(quote.insurerName || '').trim().toLowerCase();
+              if (insurer && insurer !== 'insurer missing') counts[insurer] = (counts[insurer] || 0) + 1;
+              return counts;
+            }, {} as Record<string, number>);
+            const duplicateInsurers = Object.entries(insurerCounts).filter(([, count]) => count > 1).map(([insurer]) => insurer);
             return (
               <div key={groupId} className="rounded-xl border bg-card p-5 space-y-4">
                 <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between pb-3 border-b gap-3">
-                  <div><div className="text-sm font-bold">{customerName} <span className="text-muted-foreground">|</span> {vehicle}</div><div className="text-xs text-muted-foreground">{mobile} · {quotes.length} version{quotes.length === 1 ? '' : 's'}</div></div>
+                  <div>
+                    <div className="text-sm font-bold">{customerName} <span className="text-muted-foreground">|</span> {vehicle}</div>
+                    <div className="text-xs text-muted-foreground">{mobile} · {quotes.length} version{quotes.length === 1 ? '' : 's'}</div>
+                    {duplicateInsurers.length > 0 && <div className="mt-1 text-[11px] font-medium text-amber-700">Duplicate insurer records detected: {duplicateInsurers.join(', ')}. Review history and snapshots before selecting a winner.</div>}
+                  </div>
                   <div className="flex flex-wrap items-center gap-2">
                     {editableQuote && (
                       <button
@@ -607,6 +628,15 @@ export function MotorQuotationsWorkspace() {
                         title="Complete missing customer or KYC details for this customer group"
                       >
                         Complete Details
+                      </button>
+                    )}
+                    {quotes.length > 1 && (
+                      <button
+                        type="button"
+                        onClick={() => setComparisonQuotes(quotes)}
+                        className="cursor-pointer px-3 py-1.5 rounded-md border bg-background hover:bg-muted text-xs font-semibold"
+                      >
+                        Compare saved alternatives
                       </button>
                     )}
                     <button
@@ -641,13 +671,19 @@ export function MotorQuotationsWorkspace() {
                       {quotes.map((quote) => {
                         const submitted = Boolean((quote as any).backOfficeSubmittedAt);
                         const isTerminalQuoteStatus = isTerminalQuoteStatusValue(quote);
-                        const proposalReady = ['READY_FOR_PROPOSAL', 'APPROVED', 'PAYMENT_UNDER_PROCESS', 'PAYMENT_PENDING'].includes(String(quote.status));
-                        const issuanceReady = ['PAYMENT_DONE', 'PENDING_ISSUANCE'].includes(String(quote.status)) || (quote as any).issuanceStatus === 'ISSUANCE_PENDING';
+                        const customerAccepted = quote.status === 'ACCEPTED' || Boolean((quote as any).customerAcceptance);
+                        const validInsurer = Boolean((quote as any).insurerId && quote.insurerName && quote.insurerName.toLowerCase() !== 'insurer missing' && quote.insurerName.toLowerCase() !== 'partner insurer');
+                        const proposalReady =
+                          !isTerminalQuoteStatus && (quote as any).issuanceStatus !== 'ISSUED';
+                        const issuanceReady = ['PAYMENT_DONE', 'PENDING_ISSUANCE'].includes(String(quote.status)) ||
+                          ['PAYMENT_DONE', 'PROPOSAL_APPROVED'].includes(String((quote as any).workflowState)) ||
+                          (quote as any).issuanceStatus === 'ISSUANCE_PENDING';
                         return (
                           <tr key={quote.id} className="hover:bg-muted/30">
                             <td className="px-3 py-3">
                               <div className="font-semibold text-foreground">{quote.insurerName || 'Insurer not recorded'}</div>
                               <div className="font-mono text-[10px] text-muted-foreground">{quote.quotationCode}</div>
+                              <div className="text-[10px] text-muted-foreground">Version {(quote as any).version ? `V${(quote as any).version}` : '—'}</div>
                             </td>
                             <td className="px-3 py-3">
                               <div className="font-medium">{(quote as any).policyType || '—'}</div>
@@ -665,6 +701,24 @@ export function MotorQuotationsWorkspace() {
                               <div className="flex flex-wrap items-center gap-1.5">
                                 <button
                                   type="button"
+                                  onClick={() => setManagementQuoteId(quote.id)}
+                                  className="cursor-pointer rounded border px-2 py-1 text-xs hover:bg-muted"
+                                  title="View full quotation, completion checklist, premium, documents, payment and history"
+                                >
+                                  View / Complete
+                                </button>
+                                {!['ACCEPTED', 'ISSUED', 'REJECTED', 'EXPIRED'].includes(String(quote.status)) && !submitted && (
+                                  <button
+                                    type="button"
+                                    onClick={() => { setAcceptanceQuoteId(quote.id); setAcceptanceReference(''); }}
+                                    className="cursor-pointer rounded border border-emerald-600/40 px-2 py-1 text-xs text-emerald-700 hover:bg-emerald-50"
+                                    title="Record customer acceptance with auditable evidence"
+                                  >
+                                    Record Acceptance
+                                  </button>
+                                )}
+                                <button
+                                  type="button"
                                   onClick={() => handleOpenWizard(quote.vehicleCategory, {
                                     vehicleDetails: quote.vehicleDetails,
                                     proposerDetails: quote.proposerDetails,
@@ -672,13 +726,13 @@ export function MotorQuotationsWorkspace() {
                                     caseId: (quote as any).caseId,
                                     renewalOfPolicyId: (quote as any).renewalOfPolicyId,
                                   })}
-                                  className="cursor-pointer rounded border px-2 py-1 transition-all hover:bg-muted active:scale-[0.97] disabled:cursor-not-allowed disabled:opacity-50"
-                                  disabled={submitted || isTerminalQuoteStatus || submittingQuoteId === quote.id}
-                                  title="Create another insurer alternative from this case"
+                                  className="cursor-pointer rounded border px-2 py-1 text-xs transition-all hover:bg-muted active:scale-[0.97] disabled:cursor-not-allowed disabled:opacity-50"
+                                  disabled={submitted || customerAccepted || isTerminalQuoteStatus || submittingQuoteId === quote.id}
+                                  title={customerAccepted ? 'Customer acceptance has locked this quotation case' : 'Create another insurer alternative from this case'}
                                 >
                                   Add insurer quote
                                 </button>
-                                {canSubmitToBackOffice && !submitted && !isTerminalQuoteStatus && (
+                                {canSubmitToBackOffice && !submitted && !isTerminalQuoteStatus && (quote as any).caseId && customerAccepted && validInsurer && (
                                   <button
                                     type="button"
                                     disabled={submittingQuoteId === quote.id}
@@ -722,14 +776,23 @@ export function MotorQuotationsWorkspace() {
                                     )}
                                   </button>
                                 )}
+                                {canSubmitToBackOffice && !submitted && !isTerminalQuoteStatus && (quote as any).caseId && !customerAccepted && (
+                                  <span className="rounded bg-amber-500/10 px-2 py-1 text-[11px] text-amber-700">Accept before handoff</span>
+                                )}
+                                {canSubmitToBackOffice && !submitted && !isTerminalQuoteStatus && !validInsurer && (
+                                  <span className="rounded bg-rose-500/10 px-2 py-1 text-[11px] text-rose-700" title="Correct this quotation against Insurer Master before Back Office submission">Insurer data issue</span>
+                                )}
                                 {quote.status === 'PENDING_INSPECTION' && (
-                                  <button onClick={() => setInspectionQuoteId(quote.id)} className="rounded border border-amber-300 px-2 py-1 text-amber-700">Inspection</button>
+                                  <button type="button" onClick={() => setInspectionQuoteId(quote.id)} className="cursor-pointer rounded border border-amber-300 px-2 py-1 text-xs text-amber-700 hover:bg-amber-50">Inspection</button>
                                 )}
                                 {proposalReady && (
-                                  <button onClick={() => setProposalQuote(quote)} className="rounded border px-2 py-1 hover:bg-muted">Proposal / Payment</button>
+                                  <button type="button" onClick={() => setProposalQuote(quote)} className="cursor-pointer rounded border border-emerald-600/40 px-2 py-1 text-xs text-emerald-700 hover:bg-emerald-50">Complete Payment</button>
+                                )}
+                                {proposalReady && (
+                                  <button type="button" onClick={() => setProposalQuote(quote)} className="cursor-pointer rounded border px-2 py-1 text-xs hover:bg-muted">Proposal / Payment</button>
                                 )}
                                 {issuanceReady && isBackOfficeOrAdmin && (
-                                  <button onClick={() => setCompletionQuote(quote)} className="rounded bg-emerald-600 px-2 py-1 text-white">Issue</button>
+                                  <button type="button" onClick={() => setCompletionQuote(quote)} className="cursor-pointer rounded bg-emerald-600 px-2 py-1 text-xs text-white hover:bg-emerald-700">Issue</button>
                                 )}
                               </div>
                             </td>
@@ -853,6 +916,96 @@ export function MotorQuotationsWorkspace() {
             void refetch();
           }}
         />
+      )}
+
+      {managementQuoteId && (
+        <QuotationManagementDialog
+          isOpen
+          quotationId={managementQuoteId}
+          onClose={() => setManagementQuoteId(null)}
+          onUpdated={() => { void refetch(); }}
+        />
+      )}
+
+      {comparisonQuotes && (
+        <div className="fixed inset-0 z-[105] flex items-center justify-center bg-black/60 p-4" role="dialog" aria-modal="true" aria-label="Compare saved insurer alternatives">
+          <div className="max-h-[85vh] w-full max-w-5xl overflow-auto rounded-xl border bg-background p-5 shadow-xl">
+            <div className="mb-4 flex items-center justify-between gap-3">
+              <div><h3 className="font-bold">Saved insurer alternatives</h3><p className="text-xs text-muted-foreground">Read-only comparison of existing quotation snapshots. No quotation records are created.</p></div>
+              <button type="button" onClick={() => setComparisonQuotes(null)} className="rounded-lg border px-3 py-1.5 text-xs">Close</button>
+            </div>
+            <div className="overflow-x-auto">
+              <table className="w-full min-w-[700px] text-sm">
+                <thead className="bg-muted/60"><tr><th className="p-2 text-left">Comparison field</th>{comparisonQuotes.map((quote) => <th key={quote.id} className="p-2 text-left">{quote.insurerName}<div className="font-mono text-[10px] font-normal text-muted-foreground">{quote.quotationCode}</div></th>)}</tr></thead>
+                <tbody className="divide-y">
+                  {[
+                    ['Premium', (quote: SavedMotorQuote) => `₹${Number(quote.totalPremium || 0).toLocaleString('en-IN')}`],
+                    ['IDV', (quote: SavedMotorQuote) => `₹${Number((quote as any).idv || (quote as any).sumInsured || 0).toLocaleString('en-IN')}`],
+                    ['NCB', (quote: SavedMotorQuote) => `${quote.ncbPercentage ?? 0}%`],
+                    ['Policy type', (quote: SavedMotorQuote) => String((quote as any).policyType || '—')],
+                    ['Vehicle category', (quote: SavedMotorQuote) => String((quote as any).vehicleCategory || '—')],
+                    ['Registration', (quote: SavedMotorQuote) => String(quote.registrationNumber || '—')],
+                    ['Version', (quote: SavedMotorQuote) => String((quote as any).version ? `V${(quote as any).version}` : '—')],
+                    ['Status', (quote: SavedMotorQuote) => String(quote.status || '—').replaceAll('_', ' ')],
+                    ['Created', (quote: SavedMotorQuote) => quote.createdAt ? new Date(quote.createdAt).toLocaleDateString('en-IN') : '—'],
+                  ].map(([label, getter]: any) => (
+                    <tr key={label}><th className="p-2 text-left font-medium text-muted-foreground">{label}</th>{comparisonQuotes.map((quote) => <td key={quote.id} className="p-2">{getter(quote)}</td>)}</tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+            <p className="mt-3 text-xs text-muted-foreground">Open View / Complete on any alternative to inspect its full saved premium calculation, documents, payment record and history before selecting a winner.</p>
+          </div>
+        </div>
+      )}
+
+      {acceptanceQuoteId && (
+        <div className="fixed inset-0 z-[110] flex items-center justify-center bg-black/60 p-4" role="dialog" aria-modal="true" aria-label="Record customer acceptance">
+          <div className="w-full max-w-md space-y-4 rounded-xl border bg-background p-5 shadow-xl">
+            <div>
+              <h3 className="font-bold">Record customer acceptance</h3>
+              <p className="mt-1 text-xs text-muted-foreground">This records the customer's acceptance of this quotation version and may lock the selected version and supersede competing drafts. Do not record acceptance without customer confirmation.</p>
+            </div>
+            <label className="block text-xs font-semibold">Evidence method
+              <select value={acceptanceMethod} onChange={(event) => setAcceptanceMethod(event.target.value as any)} className="mt-1 w-full rounded-lg border bg-background px-3 py-2 text-sm">
+                <option value="EMAIL">Email</option>
+                <option value="SMS">SMS</option>
+                <option value="WHATSAPP">WhatsApp</option>
+                <option value="PHYSICAL_SIGNATURE">Physical signature</option>
+                <option value="VERBAL_CALL_RECORDING">Verbal call recording</option>
+                <option value="PORTAL_CLICK">Customer portal</option>
+              </select>
+            </label>
+            <label className="block text-xs font-semibold">Evidence reference
+              <input value={acceptanceReference} onChange={(event) => setAcceptanceReference(event.target.value)} className="mt-1 w-full rounded-lg border bg-background px-3 py-2 text-sm" placeholder="Email/message/document reference" />
+            </label>
+            <div className="flex justify-end gap-2">
+              <button type="button" onClick={() => setAcceptanceQuoteId(null)} className="rounded-lg border px-3 py-2 text-sm">Cancel</button>
+              <button
+                type="button"
+                disabled={acceptanceSubmitting || !acceptanceReference.trim()}
+                onClick={async () => {
+                  setAcceptanceSubmitting(true);
+                  try {
+                    await quotationsRepository.acceptQuotation(acceptanceQuoteId, {
+                      evidenceMethod: acceptanceMethod,
+                      evidenceReference: acceptanceReference.trim(),
+                      comments: 'Customer acceptance recorded from Motor Quotations workspace.',
+                    });
+                    toast.success('Customer acceptance recorded with evidence.');
+                    setAcceptanceQuoteId(null);
+                    await refetch();
+                  } catch (error: any) {
+                    toast.error(error?.response?.data?.message || 'Could not record customer acceptance');
+                  } finally {
+                    setAcceptanceSubmitting(false);
+                  }
+                }}
+                className="rounded-lg bg-primary px-3 py-2 text-sm font-semibold text-primary-foreground disabled:opacity-50"
+              >{acceptanceSubmitting ? 'Saving…' : 'Confirm acceptance'}</button>
+            </div>
+          </div>
+        </div>
       )}
     </div>
   );
