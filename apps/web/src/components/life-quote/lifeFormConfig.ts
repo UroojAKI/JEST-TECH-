@@ -272,7 +272,7 @@ const TERM_FIELDS: FieldSpec[] = [
   { key: 'pptYears', label: 'Premium Paying Term (PPT)', type: 'number', required: true, hint: 'Years to pay premium (1 to term years)', placeholder: 'e.g. 10' },
   { key: 'coverUpToAge', label: 'Cover Up To Age (Years)', type: 'number', required: false, hint: 'Coverage age limit (e.g. 60, 65, 75, 85, 99)', placeholder: 'e.g. 75' },
   { key: 'deathBenefitPayoutOption', label: 'Death Benefit Settlement Option', type: 'select', required: true, options: DEATH_BENEFIT_PAYOUTS, defaultValue: 'LUMP_SUM' },
-  { key: 'medicalTestRequired', label: 'Underwriting Medical Requirement', type: 'select', required: true, options: MEDICAL_TEST_REQUIREMENTS, defaultValue: 'NON_MEDICAL' },
+  { key: 'medicalTestRequired', label: 'Underwriting Medical Requirement', type: 'select', required: false, options: MEDICAL_TEST_REQUIREMENTS, defaultValue: 'NON_MEDICAL' },
   { key: 'terminalIllnessBenefitIncluded', label: 'Terminal Illness Acceleration Benefit Included', type: 'boolean', required: false, defaultValue: true },
 ];
 
@@ -284,7 +284,7 @@ const TERM_ROP_FIELDS: FieldSpec[] = [
   { key: 'coverUpToAge', label: 'Cover Up To Age (Years)', type: 'number', required: false, placeholder: 'e.g. 70' },
   { key: 'ropPercentage', label: 'Return of Premium % on Maturity', type: 'number', required: true, hint: 'Typically 100% of basic premiums paid', placeholder: 'e.g. 100' },
   { key: 'deathBenefitPayoutOption', label: 'Death Benefit Settlement Option', type: 'select', required: true, options: DEATH_BENEFIT_PAYOUTS, defaultValue: 'LUMP_SUM' },
-  { key: 'medicalTestRequired', label: 'Underwriting Medical Requirement', type: 'select', required: true, options: MEDICAL_TEST_REQUIREMENTS, defaultValue: 'NON_MEDICAL' },
+  { key: 'medicalTestRequired', label: 'Underwriting Medical Requirement', type: 'select', required: false, options: MEDICAL_TEST_REQUIREMENTS, defaultValue: 'NON_MEDICAL' },
 ];
 
 const ULIP_FIELDS: FieldSpec[] = [
