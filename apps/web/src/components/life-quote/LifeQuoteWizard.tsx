@@ -116,10 +116,11 @@ export function LifeQuoteWizard({
     insurerName: 'HDFC Life Insurance Co.',
     customInsurerName: '',
     basePremium: '' as number | '',
-    gstRate: 18,
+    gstRate: 18 as number | '',
     gstAmount: '' as number | '',
     totalAmount: '' as number | '',
-    discount: 0 as number | '',
+    discountPercent: 0 as number | '',
+    discountAmount: 0 as number | '',
     payableAmount: '' as number | '',
   });
 
@@ -182,75 +183,90 @@ export function LifeQuoteWizard({
         basePremium: '',
         gstAmount: '',
         totalAmount: '',
+        discountAmount: '',
         payableAmount: '',
       }));
       return;
     }
-    const base = Number(val);
-    const rate = Number(quotationPricing.gstRate || 18);
+    const base = Math.max(0, Number(val));
+    const rate = typeof quotationPricing.gstRate === 'number' ? quotationPricing.gstRate : 18;
     const gst = Math.round(base * (rate / 100));
     const total = base + gst;
-    const disc = typeof quotationPricing.discount === 'number' ? quotationPricing.discount : 0;
-    const payable = Math.max(0, total - disc);
+    const discPct = typeof quotationPricing.discountPercent === 'number' ? quotationPricing.discountPercent : 0;
+    const discAmt = Math.round(base * (discPct / 100));
+    const payable = Math.max(0, total - discAmt);
     setQuotationPricing((prev) => ({
       ...prev,
       basePremium: base,
       gstAmount: gst,
       totalAmount: total,
+      discountAmount: discAmt,
       payableAmount: payable,
     }));
   };
 
-  const handleGstRateChange = (rateVal: number) => {
+  const handleGstRateChange = (val: string) => {
+    if (val === '') {
+      setQuotationPricing((prev) => ({
+        ...prev,
+        gstRate: '',
+        gstAmount: '',
+        totalAmount: prev.basePremium !== '' ? Number(prev.basePremium) : '',
+        payableAmount: prev.basePremium !== '' ? Math.max(0, Number(prev.basePremium) - (typeof prev.discountAmount === 'number' ? prev.discountAmount : 0)) : '',
+      }));
+      return;
+    }
+    const rate = Math.max(0, Number(val));
     const base = typeof quotationPricing.basePremium === 'number' ? quotationPricing.basePremium : 0;
-    const gst = Math.round(base * (rateVal / 100));
+    const gst = Math.round(base * (rate / 100));
     const total = base + gst;
-    const disc = typeof quotationPricing.discount === 'number' ? quotationPricing.discount : 0;
-    const payable = Math.max(0, total - disc);
+    const discAmt = typeof quotationPricing.discountAmount === 'number' ? quotationPricing.discountAmount : 0;
+    const payable = Math.max(0, total - discAmt);
     setQuotationPricing((prev) => ({
       ...prev,
-      gstRate: rateVal,
-      gstAmount: gst,
-      totalAmount: total,
-      payableAmount: payable,
+      gstRate: rate,
+      gstAmount: base > 0 ? gst : '',
+      totalAmount: base > 0 ? total : '',
+      payableAmount: base > 0 ? payable : '',
     }));
   };
 
-  const handleGstAmountChange = (val: string) => {
-    const gst = val === '' ? 0 : Number(val);
+  const handleDiscountPercentChange = (val: string) => {
+    if (val === '') {
+      const total = typeof quotationPricing.totalAmount === 'number' ? quotationPricing.totalAmount : 0;
+      setQuotationPricing((prev) => ({
+        ...prev,
+        discountPercent: '',
+        discountAmount: 0,
+        payableAmount: total > 0 ? total : '',
+      }));
+      return;
+    }
+    const discPct = Math.max(0, Math.min(100, Number(val)));
     const base = typeof quotationPricing.basePremium === 'number' ? quotationPricing.basePremium : 0;
-    const total = base + gst;
-    const disc = typeof quotationPricing.discount === 'number' ? quotationPricing.discount : 0;
-    const payable = Math.max(0, total - disc);
-    setQuotationPricing((prev) => ({
-      ...prev,
-      gstAmount: val === '' ? '' : gst,
-      totalAmount: total,
-      payableAmount: payable,
-    }));
-  };
-
-  const handleDiscountChange = (val: string) => {
-    const disc = val === '' ? '' : Number(val);
     const total = typeof quotationPricing.totalAmount === 'number' ? quotationPricing.totalAmount : 0;
-    const numDisc = typeof disc === 'number' ? disc : 0;
-    const payable = Math.max(0, total - numDisc);
+    const discAmt = Math.round(base * (discPct / 100));
+    const payable = Math.max(0, total - discAmt);
     setQuotationPricing((prev) => ({
       ...prev,
-      discount: disc,
-      payableAmount: payable,
+      discountPercent: discPct,
+      discountAmount: discAmt,
+      payableAmount: total > 0 ? payable : '',
     }));
   };
 
   const handlePayableChange = (val: string) => {
-    const payable = val === '' ? '' : Number(val);
+    const payable = val === '' ? '' : Math.max(0, Number(val));
+    const base = typeof quotationPricing.basePremium === 'number' ? quotationPricing.basePremium : 0;
     const total = typeof quotationPricing.totalAmount === 'number' ? quotationPricing.totalAmount : 0;
-    if (typeof payable === 'number' && total > 0) {
-      const disc = Math.max(0, total - payable);
+    if (typeof payable === 'number' && total > 0 && base > 0) {
+      const discAmt = Math.max(0, total - payable);
+      const discPct = Number(((discAmt / base) * 100).toFixed(2));
       setQuotationPricing((prev) => ({
         ...prev,
         payableAmount: payable,
-        discount: disc,
+        discountAmount: discAmt,
+        discountPercent: discPct,
       }));
     } else {
       setQuotationPricing((prev) => ({
@@ -447,7 +463,7 @@ export function LifeQuoteWizard({
         insurerName: effectiveInsurer,
         sumInsured: sumIns,
         basePremium: Number(quotationPricing.basePremium),
-        discountAmount: Number(quotationPricing.discount || 0),
+        discountAmount: Number(quotationPricing.discountAmount || 0),
         policyTermYears: termYears,
         premiumPayingTermYears: pptYears,
         lifePolicyType: categoryData.policyType || 'INDIVIDUAL_PURE_RISK',
@@ -456,6 +472,8 @@ export function LifeQuoteWizard({
         metadata: {
           gstRate: quotationPricing.gstRate,
           gstAmount: quotationPricing.gstAmount,
+          discountPercent: quotationPricing.discountPercent,
+          discountAmount: quotationPricing.discountAmount,
           totalAmount: quotationPricing.totalAmount,
           payableAmount: quotationPricing.payableAmount,
           planName: labelOf(PLAN_CATEGORIES, planCategory),
@@ -1107,7 +1125,7 @@ export function LifeQuoteWizard({
                   )}
                 </div>
 
-                {/* Pricing Fields: Premium, GST, Total, Discount, Payable */}
+                {/* Pricing Fields: Premium, GST %, Total, Discount %, Payable */}
                 <div className="grid grid-cols-1 sm:grid-cols-3 gap-4 pt-2">
                   <FieldLabel label="Base Premium (₹)" required hint="Net premium before GST">
                     <input
@@ -1121,28 +1139,26 @@ export function LifeQuoteWizard({
                     />
                   </FieldLabel>
 
-                  <FieldLabel label="GST Rate" hint="Statutory tax (Default: 18%)">
-                    <select
-                      className={inputCls}
-                      value={quotationPricing.gstRate}
-                      onChange={(e) => handleGstRateChange(Number(e.target.value))}
-                    >
-                      <option value={18}>18% (Standard GST)</option>
-                      <option value={4.5}>4.5% (First Year Single/Annuity)</option>
-                      <option value={2.25}>2.25% (Renewal Annuity)</option>
-                      <option value={0}>0% (Exempt)</option>
-                    </select>
-                  </FieldLabel>
-
-                  <FieldLabel label="GST Amount (₹)" hint="Auto-calculated or override">
-                    <input
-                      className={inputCls}
-                      type="number"
-                      min="0"
-                      placeholder="e.g. 4500"
-                      value={quotationPricing.gstAmount !== '' ? quotationPricing.gstAmount : ''}
-                      onChange={(e) => handleGstAmountChange(e.target.value)}
-                    />
+                  <FieldLabel label="GST Rate (%)" hint="Statutory tax rate (e.g. 18%, 4.5%)">
+                    <div className="relative">
+                      <input
+                        className={`${inputCls} pr-8`}
+                        type="number"
+                        min="0"
+                        max="100"
+                        step="any"
+                        placeholder="18"
+                        value={quotationPricing.gstRate !== '' ? quotationPricing.gstRate : ''}
+                        onChange={(e) => handleGstRateChange(e.target.value)}
+                      />
+                      <span className="absolute right-3 top-2.5 text-xs text-muted-foreground font-bold pointer-events-none">%</span>
+                    </div>
+                    <div className="text-[11px] font-semibold text-muted-foreground mt-1.5 flex items-center justify-between">
+                      <span>GST Amount:</span>
+                      <span className="font-mono font-bold text-foreground">
+                        ₹{Number(quotationPricing.gstAmount || 0).toLocaleString('en-IN')}
+                      </span>
+                    </div>
                   </FieldLabel>
 
                   <FieldLabel label="Total Amount (₹)" hint="Base Premium + GST">
@@ -1153,17 +1169,34 @@ export function LifeQuoteWizard({
                       placeholder="Auto-calculated"
                       value={quotationPricing.totalAmount !== '' ? quotationPricing.totalAmount : ''}
                     />
+                    <div className="text-[11px] font-semibold text-muted-foreground mt-1.5 flex items-center justify-between">
+                      <span>Base + GST:</span>
+                      <span className="font-mono font-bold text-foreground">
+                        ₹{Number(quotationPricing.totalAmount || 0).toLocaleString('en-IN')}
+                      </span>
+                    </div>
                   </FieldLabel>
 
-                  <FieldLabel label="Discount (₹)" hint="Customer concession / discount">
-                    <input
-                      className={inputCls}
-                      type="number"
-                      min="0"
-                      placeholder="0"
-                      value={quotationPricing.discount !== '' ? quotationPricing.discount : ''}
-                      onChange={(e) => handleDiscountChange(e.target.value)}
-                    />
+                  <FieldLabel label="Discount (%)" hint="Customer concession / discount percentage">
+                    <div className="relative">
+                      <input
+                        className={`${inputCls} pr-8`}
+                        type="number"
+                        min="0"
+                        max="100"
+                        step="any"
+                        placeholder="0"
+                        value={quotationPricing.discountPercent !== '' ? quotationPricing.discountPercent : ''}
+                        onChange={(e) => handleDiscountPercentChange(e.target.value)}
+                      />
+                      <span className="absolute right-3 top-2.5 text-xs text-muted-foreground font-bold pointer-events-none">%</span>
+                    </div>
+                    <div className="text-[11px] font-semibold text-muted-foreground mt-1.5 flex items-center justify-between">
+                      <span>Discount Amount:</span>
+                      <span className="font-mono font-bold text-emerald-600">
+                        -₹{Number(quotationPricing.discountAmount || 0).toLocaleString('en-IN')}
+                      </span>
+                    </div>
                   </FieldLabel>
 
                   <FieldLabel label="Payable Amount (₹)" required hint="Final payable by customer">
@@ -1175,6 +1208,12 @@ export function LifeQuoteWizard({
                       value={quotationPricing.payableAmount !== '' ? quotationPricing.payableAmount : ''}
                       onChange={(e) => handlePayableChange(e.target.value)}
                     />
+                    <div className="text-[11px] font-semibold text-muted-foreground mt-1.5 flex items-center justify-between">
+                      <span>Net Payable:</span>
+                      <span className="font-mono font-bold text-emerald-600">
+                        ₹{Number(quotationPricing.payableAmount || 0).toLocaleString('en-IN')}
+                      </span>
+                    </div>
                   </FieldLabel>
                 </div>
 
@@ -1183,9 +1222,11 @@ export function LifeQuoteWizard({
                   <div className="p-3.5 rounded-xl bg-card border border-border flex flex-wrap items-center justify-between gap-2 text-xs">
                     <div className="flex items-center gap-4 text-muted-foreground">
                       <span>Base: <strong>₹{Number(quotationPricing.basePremium).toLocaleString('en-IN')}</strong></span>
-                      <span>+ GST: <strong>₹{Number(quotationPricing.gstAmount || 0).toLocaleString('en-IN')}</strong></span>
-                      {Number(quotationPricing.discount || 0) > 0 && (
-                        <span className="text-amber-600 font-semibold">- Disc: ₹{Number(quotationPricing.discount).toLocaleString('en-IN')}</span>
+                      <span>+ GST ({quotationPricing.gstRate}%): <strong>₹{Number(quotationPricing.gstAmount || 0).toLocaleString('en-IN')}</strong></span>
+                      {Number(quotationPricing.discountAmount || 0) > 0 && (
+                        <span className="text-amber-600 font-semibold">
+                          - Disc ({quotationPricing.discountPercent}%): ₹{Number(quotationPricing.discountAmount).toLocaleString('en-IN')}
+                        </span>
                       )}
                     </div>
                     <div className="flex items-center gap-2">

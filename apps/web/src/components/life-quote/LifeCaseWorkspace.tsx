@@ -176,10 +176,11 @@ export function LifeCaseWorkspace({ caseId }: { caseId: string }) {
     insurerName: 'HDFC Life Insurance Co.',
     customInsurerName: '',
     basePremium: '' as number | '',
-    gstRate: 18,
+    gstRate: 18 as number | '',
     gstAmount: '' as number | '',
     totalAmount: '' as number | '',
-    discount: 0 as number | '',
+    discountPercent: 0 as number | '',
+    discountAmount: 0 as number | '',
     payableAmount: '' as number | '',
   });
 
@@ -263,31 +264,45 @@ export function LifeCaseWorkspace({ caseId }: { caseId: string }) {
         basePremium: '',
         gstAmount: '',
         totalAmount: '',
+        discountAmount: '',
         payableAmount: '',
       }));
       return;
     }
     const num = Math.max(0, Number(val));
-    const rate = addQuoteForm.gstRate;
+    const rate = typeof addQuoteForm.gstRate === 'number' ? addQuoteForm.gstRate : 18;
     const gst = Math.round(num * (rate / 100));
     const total = num + gst;
-    const disc = Number(addQuoteForm.discount || 0);
-    const payable = Math.max(0, total - disc);
+    const discPct = typeof addQuoteForm.discountPercent === 'number' ? addQuoteForm.discountPercent : 0;
+    const discAmt = Math.round(num * (discPct / 100));
+    const payable = Math.max(0, total - discAmt);
     setAddQuoteForm((prev) => ({
       ...prev,
       basePremium: num,
       gstAmount: gst,
       totalAmount: total,
+      discountAmount: discAmt,
       payableAmount: payable,
     }));
   };
 
-  const handleAddQuoteGstRateChange = (rate: number) => {
+  const handleAddQuoteGstRateChange = (val: string) => {
+    if (val === '') {
+      setAddQuoteForm((prev) => ({
+        ...prev,
+        gstRate: '',
+        gstAmount: '',
+        totalAmount: prev.basePremium !== '' ? Number(prev.basePremium) : '',
+        payableAmount: prev.basePremium !== '' ? Math.max(0, Number(prev.basePremium) - (typeof prev.discountAmount === 'number' ? prev.discountAmount : 0)) : '',
+      }));
+      return;
+    }
+    const rate = Math.max(0, Number(val));
     const base = typeof addQuoteForm.basePremium === 'number' ? addQuoteForm.basePremium : 0;
     const gst = Math.round(base * (rate / 100));
     const total = base + gst;
-    const disc = Number(addQuoteForm.discount || 0);
-    const payable = Math.max(0, total - disc);
+    const discAmt = typeof addQuoteForm.discountAmount === 'number' ? addQuoteForm.discountAmount : 0;
+    const payable = Math.max(0, total - discAmt);
     setAddQuoteForm((prev) => ({
       ...prev,
       gstRate: rate,
@@ -297,36 +312,49 @@ export function LifeCaseWorkspace({ caseId }: { caseId: string }) {
     }));
   };
 
-  const handleAddQuoteGstAmountChange = (val: string) => {
+  const handleAddQuoteDiscountPercentChange = (val: string) => {
+    if (val === '') {
+      const total = typeof addQuoteForm.totalAmount === 'number' ? addQuoteForm.totalAmount : 0;
+      setAddQuoteForm((prev) => ({
+        ...prev,
+        discountPercent: '',
+        discountAmount: 0,
+        payableAmount: total > 0 ? total : '',
+      }));
+      return;
+    }
+    const discPct = Math.max(0, Math.min(100, Number(val)));
     const base = typeof addQuoteForm.basePremium === 'number' ? addQuoteForm.basePremium : 0;
-    const gst = val === '' ? 0 : Math.max(0, Number(val));
-    const total = base + gst;
-    const disc = Number(addQuoteForm.discount || 0);
-    const payable = Math.max(0, total - disc);
-    setAddQuoteForm((prev) => ({
-      ...prev,
-      gstAmount: val === '' ? '' : gst,
-      totalAmount: total > 0 ? total : '',
-      payableAmount: payable > 0 ? payable : '',
-    }));
-  };
-
-  const handleAddQuoteDiscountChange = (val: string) => {
-    const disc = val === '' ? 0 : Math.max(0, Number(val));
     const total = typeof addQuoteForm.totalAmount === 'number' ? addQuoteForm.totalAmount : 0;
-    const payable = Math.max(0, total - disc);
+    const discAmt = Math.round(base * (discPct / 100));
+    const payable = Math.max(0, total - discAmt);
     setAddQuoteForm((prev) => ({
       ...prev,
-      discount: val === '' ? '' : disc,
+      discountPercent: discPct,
+      discountAmount: discAmt,
       payableAmount: total > 0 ? payable : '',
     }));
   };
 
   const handleAddQuotePayableChange = (val: string) => {
-    setAddQuoteForm((prev) => ({
-      ...prev,
-      payableAmount: val === '' ? '' : Number(val),
-    }));
+    const payable = val === '' ? '' : Math.max(0, Number(val));
+    const base = typeof addQuoteForm.basePremium === 'number' ? addQuoteForm.basePremium : 0;
+    const total = typeof addQuoteForm.totalAmount === 'number' ? addQuoteForm.totalAmount : 0;
+    if (typeof payable === 'number' && total > 0 && base > 0) {
+      const discAmt = Math.max(0, total - payable);
+      const discPct = Number(((discAmt / base) * 100).toFixed(2));
+      setAddQuoteForm((prev) => ({
+        ...prev,
+        payableAmount: payable,
+        discountAmount: discAmt,
+        discountPercent: discPct,
+      }));
+    } else {
+      setAddQuoteForm((prev) => ({
+        ...prev,
+        payableAmount: payable,
+      }));
+    }
   };
 
   const openAddQuoteModal = () => {
@@ -340,7 +368,8 @@ export function LifeCaseWorkspace({ caseId }: { caseId: string }) {
       gstRate: 18,
       gstAmount: '',
       totalAmount: '',
-      discount: 0,
+      discountPercent: 0,
+      discountAmount: 0,
       payableAmount: '',
     });
     setIsAddQuoteModalOpen(true);
@@ -514,7 +543,7 @@ export function LifeCaseWorkspace({ caseId }: { caseId: string }) {
       insurerName: effectiveInsurer,
       sumInsured: sumIns,
       basePremium: Number(addQuoteForm.basePremium),
-      discountAmount: Number(addQuoteForm.discount || 0),
+      discountAmount: Number(addQuoteForm.discountAmount || 0),
       policyTermYears: termYears,
       premiumPayingTermYears: pptYears,
       lifePolicyType: addQuoteForm.categoryData.policyType || 'INDIVIDUAL_PURE_RISK',
@@ -523,6 +552,8 @@ export function LifeCaseWorkspace({ caseId }: { caseId: string }) {
       metadata: {
         gstRate: addQuoteForm.gstRate,
         gstAmount: addQuoteForm.gstAmount,
+        discountPercent: addQuoteForm.discountPercent,
+        discountAmount: addQuoteForm.discountAmount,
         totalAmount: addQuoteForm.totalAmount,
         payableAmount: addQuoteForm.payableAmount,
         planCategory: addQuoteForm.planCategory,
@@ -1679,7 +1710,7 @@ export function LifeCaseWorkspace({ caseId }: { caseId: string }) {
                     )}
                   </div>
 
-                  {/* Pricing Fields: Premium, GST, Total, Discount, Payable */}
+                  {/* Pricing Fields: Premium, GST %, Total, Discount %, Payable */}
                   <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
                     <FieldLabel label="Base Premium (₹)" required hint="Net premium before GST">
                       <input
@@ -1693,28 +1724,26 @@ export function LifeCaseWorkspace({ caseId }: { caseId: string }) {
                       />
                     </FieldLabel>
 
-                    <FieldLabel label="GST Rate" hint="Statutory tax (Default: 18%)">
-                      <select
-                        className={inputCls}
-                        value={addQuoteForm.gstRate}
-                        onChange={(e) => handleAddQuoteGstRateChange(Number(e.target.value))}
-                      >
-                        <option value={18}>18% (Standard GST)</option>
-                        <option value={4.5}>4.5% (First Year Single/Annuity)</option>
-                        <option value={2.25}>2.25% (Renewal Annuity)</option>
-                        <option value={0}>0% (Exempt)</option>
-                      </select>
-                    </FieldLabel>
-
-                    <FieldLabel label="GST Amount (₹)" hint="Auto-calculated or override">
-                      <input
-                        className={inputCls}
-                        type="number"
-                        min="0"
-                        placeholder="e.g. 4500"
-                        value={addQuoteForm.gstAmount !== '' ? addQuoteForm.gstAmount : ''}
-                        onChange={(e) => handleAddQuoteGstAmountChange(e.target.value)}
-                      />
+                    <FieldLabel label="GST Rate (%)" hint="Statutory tax rate (e.g. 18%, 4.5%)">
+                      <div className="relative">
+                        <input
+                          className={`${inputCls} pr-8`}
+                          type="number"
+                          min="0"
+                          max="100"
+                          step="any"
+                          placeholder="18"
+                          value={addQuoteForm.gstRate !== '' ? addQuoteForm.gstRate : ''}
+                          onChange={(e) => handleAddQuoteGstRateChange(e.target.value)}
+                        />
+                        <span className="absolute right-3 top-2.5 text-xs text-muted-foreground font-bold pointer-events-none">%</span>
+                      </div>
+                      <div className="text-[11px] font-semibold text-muted-foreground mt-1.5 flex items-center justify-between">
+                        <span>GST Amount:</span>
+                        <span className="font-mono font-bold text-foreground">
+                          ₹{Number(addQuoteForm.gstAmount || 0).toLocaleString('en-IN')}
+                        </span>
+                      </div>
                     </FieldLabel>
 
                     <FieldLabel label="Total Amount (₹)" hint="Base Premium + GST">
@@ -1725,17 +1754,34 @@ export function LifeCaseWorkspace({ caseId }: { caseId: string }) {
                         placeholder="Auto-calculated"
                         value={addQuoteForm.totalAmount !== '' ? addQuoteForm.totalAmount : ''}
                       />
+                      <div className="text-[11px] font-semibold text-muted-foreground mt-1.5 flex items-center justify-between">
+                        <span>Base + GST:</span>
+                        <span className="font-mono font-bold text-foreground">
+                          ₹{Number(addQuoteForm.totalAmount || 0).toLocaleString('en-IN')}
+                        </span>
+                      </div>
                     </FieldLabel>
 
-                    <FieldLabel label="Discount (₹)" hint="Customer concession / discount">
-                      <input
-                        className={inputCls}
-                        type="number"
-                        min="0"
-                        placeholder="0"
-                        value={addQuoteForm.discount !== '' ? addQuoteForm.discount : ''}
-                        onChange={(e) => handleAddQuoteDiscountChange(e.target.value)}
-                      />
+                    <FieldLabel label="Discount (%)" hint="Customer concession / discount percentage">
+                      <div className="relative">
+                        <input
+                          className={`${inputCls} pr-8`}
+                          type="number"
+                          min="0"
+                          max="100"
+                          step="any"
+                          placeholder="0"
+                          value={addQuoteForm.discountPercent !== '' ? addQuoteForm.discountPercent : ''}
+                          onChange={(e) => handleAddQuoteDiscountPercentChange(e.target.value)}
+                        />
+                        <span className="absolute right-3 top-2.5 text-xs text-muted-foreground font-bold pointer-events-none">%</span>
+                      </div>
+                      <div className="text-[11px] font-semibold text-muted-foreground mt-1.5 flex items-center justify-between">
+                        <span>Discount Amount:</span>
+                        <span className="font-mono font-bold text-emerald-600">
+                          -₹{Number(addQuoteForm.discountAmount || 0).toLocaleString('en-IN')}
+                        </span>
+                      </div>
                     </FieldLabel>
 
                     <FieldLabel label="Payable Amount (₹)" required hint="Final payable by customer">
@@ -1747,6 +1793,12 @@ export function LifeCaseWorkspace({ caseId }: { caseId: string }) {
                         value={addQuoteForm.payableAmount !== '' ? addQuoteForm.payableAmount : ''}
                         onChange={(e) => handleAddQuotePayableChange(e.target.value)}
                       />
+                      <div className="text-[11px] font-semibold text-muted-foreground mt-1.5 flex items-center justify-between">
+                        <span>Customer Payable:</span>
+                        <span className="font-mono font-bold text-emerald-600">
+                          ₹{Number(addQuoteForm.payableAmount || 0).toLocaleString('en-IN')}
+                        </span>
+                      </div>
                     </FieldLabel>
                   </div>
                 </div>

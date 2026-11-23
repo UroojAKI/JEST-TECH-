@@ -266,7 +266,7 @@ export function isMinor(dobString?: string | null): boolean {
 // ---------------------------------------------------------------------------------
 
 const TERM_FIELDS: FieldSpec[] = [
-  { key: 'planNameAndUin', label: 'Plan Name & IRDAI UIN', type: 'text', required: true, hint: 'e.g. Product Name with IRDAI Unique Identification Number', placeholder: 'e.g. HDFC Life Click 2 Protect Super (UIN: 101N145V01)' },
+  { key: 'planNameAndUin', label: 'Plan Name & IRDAI UIN', type: 'text', required: false, hint: 'e.g. Product Name with IRDAI Unique Identification Number', placeholder: 'e.g. HDFC Life Click 2 Protect Super (UIN: 101N145V01)' },
   { key: 'sumAssured', label: 'Sum Assured (Death Benefit)', type: 'number', required: true, hint: 'Minimum ₹10,00,000', placeholder: 'e.g. 10000000' },
   { key: 'termYears', label: 'Policy Term (Years)', type: 'number', required: true, hint: 'Duration of coverage (5 to 50 years)', placeholder: 'e.g. 30' },
   { key: 'pptYears', label: 'Premium Paying Term (PPT)', type: 'number', required: true, hint: 'Years to pay premium (1 to term years)', placeholder: 'e.g. 10' },
@@ -277,7 +277,7 @@ const TERM_FIELDS: FieldSpec[] = [
 ];
 
 const TERM_ROP_FIELDS: FieldSpec[] = [
-  { key: 'planNameAndUin', label: 'Plan Name & IRDAI UIN', type: 'text', required: true, placeholder: 'e.g. ICICI Pru iProtect Return of Premium (UIN: 105N181V01)' },
+  { key: 'planNameAndUin', label: 'Plan Name & IRDAI UIN', type: 'text', required: false, placeholder: 'e.g. ICICI Pru iProtect Return of Premium (UIN: 105N181V01)' },
   { key: 'sumAssured', label: 'Sum Assured (Death Benefit)', type: 'number', required: true, hint: 'Minimum ₹5,00,000', placeholder: 'e.g. 5000000' },
   { key: 'termYears', label: 'Policy Term (Years)', type: 'number', required: true, placeholder: 'e.g. 25' },
   { key: 'pptYears', label: 'Premium Paying Term (PPT)', type: 'number', required: true, placeholder: 'e.g. 10' },
@@ -288,7 +288,7 @@ const TERM_ROP_FIELDS: FieldSpec[] = [
 ];
 
 const ULIP_FIELDS: FieldSpec[] = [
-  { key: 'planNameAndUin', label: 'Plan Name & IRDAI UIN', type: 'text', required: true, placeholder: 'e.g. SBI Life eShield Next (UIN: 111L134V02)' },
+  { key: 'planNameAndUin', label: 'Plan Name & IRDAI UIN', type: 'text', required: false, placeholder: 'e.g. SBI Life eShield Next (UIN: 111L134V02)' },
   { key: 'annualInvestmentAmount', label: 'Target Annual Investment Premium', type: 'number', required: true, hint: 'Minimum ₹12,000 p.a.', placeholder: 'e.g. 120000' },
   { key: 'policyTermYears', label: 'Policy Term (Years)', type: 'number', required: true, hint: 'Typically 10, 15, or 20 years', placeholder: 'e.g. 15' },
   { key: 'pptYears', label: 'Premium Paying Term (PPT)', type: 'number', required: true, hint: 'Typically 5, 7, 10 years or equal to term', placeholder: 'e.g. 10' },
@@ -300,7 +300,7 @@ const ULIP_FIELDS: FieldSpec[] = [
 ];
 
 const ENDOWMENT_FIELDS: FieldSpec[] = [
-  { key: 'planNameAndUin', label: 'Plan Name & IRDAI UIN', type: 'text', required: true, placeholder: 'e.g. LIC Jeevan Labh (UIN: 512N304V02)' },
+  { key: 'planNameAndUin', label: 'Plan Name & IRDAI UIN', type: 'text', required: false, placeholder: 'e.g. LIC Jeevan Labh (UIN: 512N304V02)' },
   { key: 'sumAssured', label: 'Guaranteed Maturity Sum Assured', type: 'number', required: true, hint: 'Minimum ₹50,000', placeholder: 'e.g. 2500000' },
   { key: 'policyTermYears', label: 'Policy Term (Years)', type: 'number', required: true, placeholder: 'e.g. 20' },
   { key: 'pptYears', label: 'Premium Paying Term (PPT)', type: 'number', required: true, placeholder: 'e.g. 10' },
@@ -312,7 +312,7 @@ const ENDOWMENT_FIELDS: FieldSpec[] = [
 ];
 
 const MONEY_BACK_FIELDS: FieldSpec[] = [
-  { key: 'planNameAndUin', label: 'Plan Name & IRDAI UIN', type: 'text', required: true, placeholder: 'e.g. LIC New Money Back Plan (UIN: 512N293V02)' },
+  { key: 'planNameAndUin', label: 'Plan Name & IRDAI UIN', type: 'text', required: false, placeholder: 'e.g. LIC New Money Back Plan (UIN: 512N293V02)' },
   { key: 'sumAssured', label: 'Base Sum Assured', type: 'number', required: true, placeholder: 'e.g. 2000000' },
   { key: 'policyTermYears', label: 'Policy Term (Years)', type: 'number', required: true, hint: 'Common terms: 15, 20, 25 years', placeholder: 'e.g. 20' },
   { key: 'pptYears', label: 'Premium Paying Term (PPT)', type: 'number', required: true, placeholder: 'e.g. 15' },
@@ -322,7 +322,7 @@ const MONEY_BACK_FIELDS: FieldSpec[] = [
 ];
 
 const WHOLE_LIFE_FIELDS: FieldSpec[] = [
-  { key: 'planNameAndUin', label: 'Plan Name & IRDAI UIN', type: 'text', required: true, placeholder: 'e.g. Tata AIA MahaLife Gold (UIN: 110N104V03)' },
+  { key: 'planNameAndUin', label: 'Plan Name & IRDAI UIN', type: 'text', required: false, placeholder: 'e.g. Tata AIA MahaLife Gold (UIN: 110N104V03)' },
   { key: 'sumAssured', label: 'Sum Assured', type: 'number', required: true, hint: 'Minimum ₹5,00,000', placeholder: 'e.g. 5000000' },
   { key: 'coverageUptoAge', label: 'Coverage Duration Limit (Age)', type: 'number', required: true, hint: '99 or 100 years of age', placeholder: 'e.g. 100' },
   { key: 'pptYears', label: 'Premium Paying Term (PPT)', type: 'number', required: true, hint: 'e.g. 10, 15, or up to age 60', placeholder: 'e.g. 15' },
@@ -332,7 +332,7 @@ const WHOLE_LIFE_FIELDS: FieldSpec[] = [
 ];
 
 const CHILD_FIELDS: FieldSpec[] = [
-  { key: 'planNameAndUin', label: 'Plan Name & IRDAI UIN', type: 'text', required: true, placeholder: 'e.g. HDFC Life Youngstar Super Premium (UIN: 101L069V02)' },
+  { key: 'planNameAndUin', label: 'Plan Name & IRDAI UIN', type: 'text', required: false, placeholder: 'e.g. HDFC Life Youngstar Super Premium (UIN: 101L069V02)' },
   { key: 'childName', label: 'Child Full Legal Name', type: 'text', required: true, placeholder: 'e.g. Aarav Sharma' },
   { key: 'childDob', label: 'Child Date of Birth', type: 'date', required: true },
   { key: 'childAgeAtEntry', label: "Child's Age at Entry (Years)", type: 'number', required: false, placeholder: 'e.g. 5' },
@@ -345,7 +345,7 @@ const CHILD_FIELDS: FieldSpec[] = [
 ];
 
 const ANNUITY_FIELDS: FieldSpec[] = [
-  { key: 'planNameAndUin', label: 'Plan Name & IRDAI UIN', type: 'text', required: true, placeholder: 'e.g. ICICI Pru Guaranteed Pension Plan (UIN: 105N180V01)' },
+  { key: 'planNameAndUin', label: 'Plan Name & IRDAI UIN', type: 'text', required: false, placeholder: 'e.g. ICICI Pru Guaranteed Pension Plan (UIN: 105N180V01)' },
   { key: 'purchasePrice', label: 'Purchase Price / Investment Corpus', type: 'number', required: true, hint: 'Minimum ₹1,00,000 single lump-sum', placeholder: 'e.g. 5000000' },
   { key: 'annuityOption', label: 'Annuity Structure Option', type: 'select', required: true, options: ANNUITY_OPTIONS, defaultValue: 'LIFE_ANNUITY_RETURN_OF_PURCHASE_PRICE' },
   { key: 'payoutFrequency', label: 'Pension Annuity Payout Frequency', type: 'select', required: true, options: PREMIUM_FREQUENCIES, defaultValue: 'MONTHLY' },
