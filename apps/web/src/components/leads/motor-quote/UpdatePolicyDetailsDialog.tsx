@@ -8,6 +8,7 @@ import {
   ShieldCheck,
   CreditCard,
   UserCheck,
+  Calendar,
   AlertCircle,
   HeartPulse,
   Car,
@@ -44,6 +45,7 @@ export function UpdatePolicyDetailsDialog({
   const [actualPremium, setActualPremium] = useState('');
   const [customerPan, setCustomerPan] = useState('');
   const [customerAadhaar, setCustomerAadhaar] = useState('');
+  const [customerDob, setCustomerDob] = useState('');
   const [paymentReference, setPaymentReference] = useState('');
   const [confirmPaymentReceived, setConfirmPaymentReceived] = useState(true);
   const [startDate, setStartDate] = useState('');
@@ -73,7 +75,7 @@ export function UpdatePolicyDetailsDialog({
   const [planName, setPlanName] = useState('Comprehensive Health Plan');
   const [sumInsured, setSumInsured] = useState('500000');
   const [nomineeName, setNomineeName] = useState('');
-  const [nomineeRelation, setNomineeRelation] = useState('Spouse');
+  const [nomineeRelation, setNomineeRelation] = useState('');
   const [tpaName, setTpaName] = useState('');
   const [medicalUnderwritingVerified, setMedicalUnderwritingVerified] = useState(true);
   const [membersList, setMembersList] = useState<any[]>([]);
@@ -136,6 +138,17 @@ export function UpdatePolicyDetailsDialog({
         const fetchedAadhaar = isMaskedValue(rawAadhaar) ? '' : rawAadhaar;
         if (fetchedAadhaar && !customerAadhaar) {
           setCustomerAadhaar(fetchedAadhaar);
+        }
+
+        const rawDob =
+          (q.contact as any)?.dateOfBirth ||
+          (q.proposerDetails as any)?.dateOfBirth ||
+          (q.healthCase as any)?.members?.find((m: any) => m.relation === 'SELF')?.dateOfBirth ||
+          '';
+        if (rawDob && !customerDob) {
+          try {
+            setCustomerDob(new Date(rawDob).toISOString().split('T')[0]);
+          } catch {}
         }
 
         // Auto-fetch unmasked KYC (PAN & Aadhaar) if masked or missing
@@ -286,48 +299,26 @@ export function UpdatePolicyDetailsDialog({
           const healthMeta = (q.healthMetadata as Record<string, any>) || {};
           const healthCase = q.healthCase || {};
 
-          const applyHealthDetails = (hc: any) => {
-            if (healthMeta.planName || q.planName) {
-              setPlanName(healthMeta.planName || q.planName);
-            }
-            if (healthMeta.sumInsured || q.sumInsured) {
-              setSumInsured(String(healthMeta.sumInsured || q.sumInsured));
-            }
-            const nomName = hc.nomineeName || healthMeta.nomineeName;
-            if (nomName) {
-              setNomineeName(nomName);
-            }
-            const nomRel = hc.nomineeRelation || healthMeta.nomineeRelation;
-            if (nomRel) {
-              setNomineeRelation(normalizeRelation(nomRel));
-            }
-            if (healthMeta.tpaName) {
-              setTpaName(healthMeta.tpaName);
-            }
-            if (hc.members && Array.isArray(hc.members)) {
-              setMembersList(hc.members);
-            } else if (healthMeta.members && Array.isArray(healthMeta.members)) {
-              setMembersList(healthMeta.members);
-            }
-          };
-
+          if (healthMeta.planName || q.planName) {
+            setPlanName(healthMeta.planName || q.planName);
+          }
+          if (healthMeta.sumInsured || q.sumInsured) {
+            setSumInsured(String(healthMeta.sumInsured || q.sumInsured));
+          }
           if (healthCase.nomineeName) {
-            applyHealthDetails(healthCase);
-          } else if (q.healthCaseId) {
-            apiClient
-              .get(`/health/quotation-cases/${q.healthCaseId}`)
-              .then((hRes) => {
-                if (!isMounted) return;
-                const fetchedHealthCase = hRes.data?.data || hRes.data;
-                if (fetchedHealthCase) {
-                  applyHealthDetails(fetchedHealthCase);
-                }
-              })
-              .catch(() => {
-                applyHealthDetails(healthCase);
-              });
-          } else {
-            applyHealthDetails(healthCase);
+            setNomineeName(healthCase.nomineeName);
+          }
+          if (healthCase.nomineeRelation) {
+            setNomineeRelation(normalizeRelation(healthCase.nomineeRelation));
+          }
+          if (healthMeta.tpaName) {
+            setTpaName(healthMeta.tpaName);
+          }
+          if (healthCase.members && Array.isArray(healthCase.members)) {
+            setMembersList(healthCase.members);
+          } else if (healthMeta.members && Array.isArray(healthMeta.members)) {
+            setMembersList(healthMeta.members);
+          }
           }
         }
 
@@ -425,6 +416,11 @@ export function UpdatePolicyDetailsDialog({
       return;
     }
 
+    if (isHealth && (!nomineeName.trim() || !nomineeRelation.trim())) {
+      toast.error('Nominee Full Name and Relationship are compulsory for Health policy issuance.');
+      return;
+    }
+
     setLoading(true);
 
     try {
@@ -455,10 +451,10 @@ export function UpdatePolicyDetailsDialog({
           }
         }
 
-        // Parse nominee name
-        const nomParts = (nomineeName.trim() || 'Nominee').split(' ');
+        // Parse nominee name (handles single names cleanly without requiring last name)
+        const nomParts = (nomineeName.trim() || 'Nominee').split(/\s+/);
         const nomFirstName = nomParts[0] || 'Nominee';
-        const nomLastName = nomParts.slice(1).join(' ') || '';
+        const nomLastName = nomParts.slice(1).join(' ') || undefined;
 
         const safePan = /^X{4,}|^\*{4,}/i.test(customerPan.trim())
           ? undefined
@@ -473,6 +469,7 @@ export function UpdatePolicyDetailsDialog({
           actualPremium: parseFloat(actualPremium),
           customerPan: safePan,
           customerAadhaar: safeAadhaar,
+          customerDob: customerDob || undefined,
           paymentReference: paymentReference.trim() || undefined,
           confirmPaymentReceived,
           effectiveDate: startDate,
@@ -490,7 +487,7 @@ export function UpdatePolicyDetailsDialog({
             {
               firstName: nomFirstName,
               lastName: nomLastName,
-              relation: nomineeRelation.toUpperCase() || 'SPOUSE',
+              relation: (nomineeRelation.trim() || 'OTHER').toUpperCase(),
               percentage: 100,
             },
           ],
@@ -532,6 +529,9 @@ export function UpdatePolicyDetailsDialog({
           actualPolicyNumber: actualPolicyNumber.trim(),
           actualPremium: parseFloat(actualPremium),
           customerPan: safeMotorPan,
+          customerDob: customerDob || undefined,
+          nomineeName: nomineeName.trim() || undefined,
+          nomineeRelation: nomineeRelation.trim() || undefined,
           paymentReference: paymentReference.trim() || undefined,
           confirmPaymentReceived,
           startDate,
@@ -722,8 +722,8 @@ export function UpdatePolicyDetailsDialog({
             </div>
           </div>
 
-          {/* Section: Customer PAN, Aadhaar & Payment Reference */}
-          <div className={`grid grid-cols-1 ${isHealth ? 'sm:grid-cols-3' : 'sm:grid-cols-2'} gap-4`}>
+          {/* Section: Customer PAN, Aadhaar, DOB & Payment Reference */}
+          <div className={`grid grid-cols-1 ${isHealth ? 'sm:grid-cols-4' : 'sm:grid-cols-3'} gap-4`}>
             <div>
               <label className="block text-xs font-bold mb-1 flex items-center gap-1">
                 <UserCheck className="h-3 w-3 text-muted-foreground" />
@@ -757,6 +757,20 @@ export function UpdatePolicyDetailsDialog({
                 />
               </div>
             )}
+
+            <div>
+              <label className="block text-xs font-bold mb-1 flex items-center gap-1">
+                <Calendar className="h-3 w-3 text-muted-foreground" />
+                <span>Customer DOB</span>
+                <span className="text-muted-foreground font-normal">(Optional)</span>
+              </label>
+              <input
+                type="date"
+                value={customerDob}
+                onChange={(e) => setCustomerDob(e.target.value)}
+                className="w-full px-3 py-2 border rounded-lg text-xs bg-background focus:ring-1 focus:ring-primary focus:outline-none"
+              />
+            </div>
 
             <div>
               <label className="block text-xs font-bold mb-1 flex items-center gap-1">
@@ -920,7 +934,7 @@ export function UpdatePolicyDetailsDialog({
           </div>
 
           {/* Policy Start & End Dates */}
-          <div className="grid grid-cols-2 gap-4">
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
             <div>
               <label className="block text-xs font-bold mb-1">
                 Policy Start Date <span className="text-rose-500">*</span>
@@ -1106,20 +1120,22 @@ export function UpdatePolicyDetailsDialog({
                       type="text"
                       value={nomineeName}
                       onChange={(e) => setNomineeName(e.target.value)}
-                      placeholder="e.g. Priya Sharma"
+                      placeholder="Enter Nominee Name (e.g. Priya Sharma)"
                       className="w-full px-3 py-1.5 border rounded-lg text-xs bg-background focus:ring-1 focus:ring-primary focus:outline-none"
                     />
                   </div>
 
                   <div>
                     <label className="block text-[11px] font-bold mb-1 text-muted-foreground">
-                      Nominee Relationship
+                      Nominee Relationship <span className="text-rose-500">*</span>
                     </label>
                     <select
+                      required
                       value={nomineeRelation}
                       onChange={(e) => setNomineeRelation(e.target.value)}
                       className="w-full px-3 py-1.5 border rounded-lg text-xs bg-background focus:ring-1 focus:ring-primary focus:outline-none"
                     >
+                      <option value="">Select Nominee Relationship</option>
                       <option value="Spouse">Spouse</option>
                       <option value="Father">Father</option>
                       <option value="Mother">Mother</option>

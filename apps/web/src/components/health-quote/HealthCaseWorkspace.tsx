@@ -28,11 +28,13 @@ import { apiClient } from '../../lib/api-client';
 import { useInsurers } from '../../hooks/useInsurers';
 import { healthApiError, healthQuotationRepository } from '../../repositories/health-quotation.repository';
 import {
+  INDEMNITY_TYPE_OPTIONS,
   NOMINEE_RELATIONS,
   PLAN_CATEGORIES,
   POLICY_FORMS,
   RELATIONS,
   RIDERS,
+  ROOM_RENT_OPTIONS,
   TENURES,
   WAITING_PERIODS,
   inr,
@@ -491,7 +493,8 @@ export function HealthCaseWorkspace({ caseId }: { caseId: string }) {
           </p>
           {hc.planDetails?.planName && (
             <p>
-              <span className="text-muted-foreground">Plan:</span> <b>{hc.planDetails.planName}</b> ({hc.planDetails.uin})
+              <span className="text-muted-foreground">Plan:</span> <b>{hc.planDetails.planName}</b>
+              {hc.planDetails.uin ? ` (${hc.planDetails.uin})` : ''}
             </p>
           )}
           {hc.planDetails?.sumInsured && (
@@ -569,7 +572,7 @@ export function HealthCaseWorkspace({ caseId }: { caseId: string }) {
             const selected = hc.selectedQuoteId === q.id;
             return (
               <div key={q.id} className={`p-4 rounded-xl border space-y-2 text-xs ${selected ? 'border-emerald-500 bg-emerald-500/5' : ''}`}>
-                <div className="flex justify-between">
+                <div className="flex justify-between items-start">
                   <div>
                     <div className="font-black text-sm">{q.insurerName}</div>
                     <div className="text-muted-foreground">
@@ -582,6 +585,20 @@ export function HealthCaseWorkspace({ caseId }: { caseId: string }) {
                     </span>
                   )}
                 </div>
+                {(q.healthMetadata?.indemnityType || q.healthMetadata?.roomRentCategory) && (
+                  <div className="flex flex-wrap items-center gap-1.5 pt-0.5">
+                    {q.healthMetadata?.indemnityType && (
+                      <span className="px-2 py-0.5 rounded-md bg-sky-500/10 text-sky-700 dark:text-sky-300 font-semibold text-[10px] border border-sky-500/20">
+                        {labelOf(INDEMNITY_TYPE_OPTIONS, q.healthMetadata.indemnityType)}
+                      </span>
+                    )}
+                    {q.healthMetadata?.roomRentCategory && (
+                      <span className="px-2 py-0.5 rounded-md bg-purple-500/10 text-purple-700 dark:text-purple-300 font-semibold text-[10px] border border-purple-500/20">
+                        {labelOf(ROOM_RENT_OPTIONS, q.healthMetadata.roomRentCategory)}
+                      </span>
+                    )}
+                  </div>
+                )}
                 <dl className="grid grid-cols-2 gap-x-3 gap-y-1">
                   <dt className="text-muted-foreground">Sum insured</dt>
                   <dd className="font-bold text-right">{inr(q.sumInsured)}</dd>
@@ -1463,12 +1480,16 @@ function EditLeftoverDetailsModal({
 function AddQuoteForm({ healthCase, onCancel, onSaved }: { healthCase: any; onCancel: () => void; onSaved: () => void }) {
   const { activeInsurers, isLoading: insurersLoading } = useInsurers();
   const isRenewal = healthCase.policyForm === 'RENEWAL_PORTABILITY';
+  const isIndemnityPlan = ['INDIVIDUAL', 'FAMILY_FLOATER', 'SENIOR_CITIZEN', 'TOP_UP'].includes(healthCase.planCategory);
+  const isPersonalAccident = healthCase.planCategory === 'PERSONAL_ACCIDENT';
   const [form, setForm] = useState({
     insurerId: '',
     insurerName: '',
     planName: healthCase.planDetails?.planName ?? '',
     uin: healthCase.planDetails?.uin ?? '',
     sumInsured: String(healthCase.planDetails?.sumInsured ?? ''),
+    indemnityType: healthCase.planDetails?.indemnityType ?? (isIndemnityPlan ? 'INDEMNITY' : ''),
+    roomRentCategory: healthCase.planDetails?.roomRentCategory ?? (isIndemnityPlan ? 'NO_CAPPING' : ''),
     policyTenureYears: '1',
     basePremium: '',
     gstPercent: '18',
@@ -1495,10 +1516,12 @@ function AddQuoteForm({ healthCase, onCancel, onSaved }: { healthCase: any; onCa
     const missing = [
       !form.insurerName && !form.insurerId && 'Insurer',
       !form.planName && 'Plan name',
-      !form.uin && 'UIN',
+      !isPersonalAccident && !form.uin && 'UIN',
       !form.sumInsured && 'Sum insured',
+      isIndemnityPlan && !form.indemnityType && 'Plan type',
+      isIndemnityPlan && !form.roomRentCategory && 'Room rent category',
       form.basePremium === '' && 'Base premium',
-      !isRenewal && !form.waitingPeriod && 'Waiting period',
+      !isRenewal && !isPersonalAccident && !form.waitingPeriod && 'Waiting period',
       form.commissionPercent === '' && 'Commission / Discount %',
       riders.some((r) => !r.rider || !r.sumInsured || r.premium === '') && 'Rider details',
     ].filter(Boolean);
@@ -1513,8 +1536,10 @@ function AddQuoteForm({ healthCase, onCancel, onSaved }: { healthCase: any; onCa
         ...(form.insurerId ? { insurerId: form.insurerId } : {}),
         insurerName: form.insurerName,
         planName: form.planName,
-        uin: form.uin,
+        ...(form.uin ? { uin: form.uin } : {}),
         sumInsured: Number(form.sumInsured),
+        ...(form.indemnityType ? { indemnityType: form.indemnityType } : {}),
+        ...(form.roomRentCategory ? { roomRentCategory: form.roomRentCategory } : {}),
         policyTenureYears: Number(form.policyTenureYears),
         basePremium: Number(form.basePremium),
         medicalCheckupRequired: form.medicalCheckupRequired,
@@ -1565,11 +1590,48 @@ function AddQuoteForm({ healthCase, onCancel, onSaved }: { healthCase: any; onCa
         <FieldLabel label="Plan Name" required>
           <input className={inputCls} value={form.planName} onChange={set('planName')} />
         </FieldLabel>
-        <FieldLabel label="UIN" required hint="As filed with IRDAI">
-          <input className={inputCls} value={form.uin} onChange={set('uin')} />
+        <FieldLabel
+          label="UIN"
+          required={!isPersonalAccident}
+          hint={isPersonalAccident ? 'Optional for Personal Accident' : 'As filed with IRDAI'}
+        >
+          <input
+            className={inputCls}
+            value={form.uin}
+            onChange={set('uin')}
+            placeholder={isPersonalAccident ? 'Optional' : undefined}
+          />
         </FieldLabel>
         <FieldLabel label="Sum Insured" required>
           <input className={inputCls} type="number" min={0} value={form.sumInsured} onChange={set('sumInsured')} />
+        </FieldLabel>
+        <FieldLabel
+          label="Plan Type"
+          required={isIndemnityPlan}
+          hint={isIndemnityPlan ? 'Indemnity / Fixed Benefit' : 'Optional for benefit / misc plans'}
+        >
+          <select className={inputCls} value={form.indemnityType} onChange={set('indemnityType')}>
+            {!isIndemnityPlan && <option value="">-- Optional / None --</option>}
+            {INDEMNITY_TYPE_OPTIONS.map((o) => (
+              <option key={o.value} value={o.value}>
+                {o.label}
+              </option>
+            ))}
+          </select>
+        </FieldLabel>
+        <FieldLabel
+          label="Room Rent Category"
+          required={isIndemnityPlan}
+          hint={isIndemnityPlan ? 'Room rent limit or capping' : 'Optional for benefit / misc plans'}
+        >
+          <select className={inputCls} value={form.roomRentCategory} onChange={set('roomRentCategory')}>
+            {!isIndemnityPlan && <option value="">-- Optional / None --</option>}
+            {ROOM_RENT_OPTIONS.map((o) => (
+              <option key={o.value} value={o.value}>
+                {o.label}
+              </option>
+            ))}
+          </select>
         </FieldLabel>
         <FieldLabel label="Policy Tenure" required>
           <select className={inputCls} value={form.policyTenureYears} onChange={set('policyTenureYears')}>
@@ -1580,9 +1642,13 @@ function AddQuoteForm({ healthCase, onCancel, onSaved }: { healthCase: any; onCa
             ))}
           </select>
         </FieldLabel>
-        <FieldLabel label="Waiting Period Applicable" required={!isRenewal}>
+        <FieldLabel
+          label="Waiting Period Applicable"
+          required={!isRenewal && !isPersonalAccident}
+          hint={isPersonalAccident ? 'Optional for Personal Accident' : undefined}
+        >
           <select className={inputCls} value={form.waitingPeriod} onChange={set('waitingPeriod')}>
-            <option value="">-- Select --</option>
+            <option value="">{isPersonalAccident ? '-- Not Applicable / Optional --' : '-- Select --'}</option>
             {WAITING_PERIODS.map((o) => (
               <option key={o.value} value={o.value}>
                 {o.label}
