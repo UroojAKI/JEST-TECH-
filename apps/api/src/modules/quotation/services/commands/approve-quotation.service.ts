@@ -131,6 +131,23 @@ export class ApproveQuotationService {
         });
       }
 
+      if ((existing as any).lifeCaseId) {
+        await tx.lifeQuotationDocument.updateMany({
+          where: {
+            OR: [
+              { quotationId: id },
+              { caseId: (existing as any).lifeCaseId },
+            ],
+            verificationStatus: { not: DocumentVerificationStatus.VERIFIED },
+          },
+          data: {
+            verificationStatus: DocumentVerificationStatus.VERIFIED,
+            verifiedById: approvedById,
+            verifiedAt: new Date(),
+          },
+        });
+      }
+
       await tx.quotationHistory.create({
         data: {
           quotationId: id,

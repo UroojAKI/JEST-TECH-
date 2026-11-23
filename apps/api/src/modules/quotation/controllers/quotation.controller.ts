@@ -390,6 +390,7 @@ export class QuotationController {
           backOfficeSubmittedAt: submittedAt,
           backOfficeSubmittedById: user.id,
           version: { increment: 1 },
+          ...(quotation.productType === 'MOTOR' ? { workflowState: 'ISSUANCE_PENDING' as any } : {}),
         },
       });
 

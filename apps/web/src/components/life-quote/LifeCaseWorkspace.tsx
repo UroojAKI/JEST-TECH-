@@ -35,9 +35,15 @@ import {
   Percent,
   FileCheck,
   Tag,
+  Lock,
+  Clock,
 } from 'lucide-react';
 import { lifeQuotationRepository } from '../../repositories/life-quotation.repository';
-import { quotationsRepository } from '../../repositories/quotations.repository';
+import {
+  quotationsRepository,
+  isQuotationBackOfficeApproved,
+  isQuotationSubmittedToBackOffice,
+} from '../../repositories/quotations.repository';
 import { apiClient } from '../../lib/api-client';
 import {
   AVAILABLE_LIFE_INSURERS,
@@ -59,6 +65,7 @@ import {
   isMinor,
   calculateBmi,
   labelOf,
+  resolveQuotePlanCategory,
   getLifeCategoryLabel,
   getCategoryBadgeStyle,
 } from './lifeFormConfig';
@@ -513,7 +520,10 @@ export function LifeCaseWorkspace({ caseId }: { caseId: string }) {
       return quotationsRepository.submitToBackOffice(quoteId);
     },
     onSuccess: () => {
-      toast.success('Selected quotation sent to Back Office for Policy Issuance!');
+      toast.success(
+        'Selected quotation sent to Back Office for Policy Issuance! Note: Once approved by the Back Office, please complete the Payment in the "Payment & Policy Issuance" tab to issue the policy.',
+        { duration: 6000 }
+      );
       refetchCase();
       queryClient.invalidateQueries({ queryKey: ['life-case', caseId] });
     },
@@ -552,6 +562,7 @@ export function LifeCaseWorkspace({ caseId }: { caseId: string }) {
       lifePolicyType: addQuoteForm.categoryData.policyType || 'INDIVIDUAL_PURE_RISK',
       premiumPaymentType: addQuoteForm.categoryData.premiumPaymentType || 'LIMITED_PAY',
       premiumFrequency: addQuoteForm.categoryData.premiumFrequency || 'ANNUAL',
+      planCategory: addQuoteForm.planCategory,
       metadata: {
         gstRate: addQuoteForm.gstRate,
         gstAmount: addQuoteForm.gstAmount,
@@ -560,6 +571,7 @@ export function LifeCaseWorkspace({ caseId }: { caseId: string }) {
         totalAmount: addQuoteForm.totalAmount,
         payableAmount: addQuoteForm.payableAmount,
         planCategory: addQuoteForm.planCategory,
+        planName: labelOf(PLAN_CATEGORIES, addQuoteForm.planCategory),
         categoryData: addQuoteForm.categoryData,
       },
     };
@@ -919,69 +931,52 @@ export function LifeCaseWorkspace({ caseId }: { caseId: string }) {
       {/* ========================================================================= */}
       {activeTab === 'QUOTES' && (
         <div className="space-y-6">
-          {/* Selected Quote Banner */}
+          {/* Selected Quote Banner - Compact & Clean */}
           {selectedQuote ? (
-            <div className="p-5 rounded-2xl border-2 border-emerald-500/40 bg-emerald-500/5 shadow-xs flex flex-col md:flex-row md:items-center md:justify-between gap-4">
-              <div className="flex items-start gap-3">
-                <div className="h-10 w-10 rounded-xl bg-emerald-500/10 text-emerald-600 flex items-center justify-center shrink-0 mt-0.5">
-                  <CheckCircle2 className="h-6 w-6" />
-                </div>
-                <div>
-                  <div className="flex items-center gap-2 flex-wrap">
-                    <span className="text-[10px] font-black uppercase tracking-wider px-2 py-0.5 rounded bg-emerald-600 text-white">
-                      Selected Winning Quotation
+            <div className="p-3.5 rounded-xl border border-emerald-500/30 bg-emerald-500/[0.03] shadow-2xs flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+              <div className="flex items-center gap-2.5 flex-wrap">
+                <span className="text-[10px] font-black uppercase tracking-wider px-2 py-0.5 rounded bg-emerald-600 text-white">
+                  Winning Quote
+                </span>
+                <span className="font-black text-sm text-foreground">{selectedQuote.insurerName}</span>
+                {(() => {
+                  const selectedCat = resolveQuotePlanCategory(selectedQuote, lifeCase.planCategory);
+                  return (
+                    <span
+                      className={`inline-flex items-center gap-1 px-2 py-0.5 rounded text-[10px] font-bold border tracking-wide ${getCategoryBadgeStyle(
+                        selectedCat
+                      )}`}
+                    >
+                      <Tag className="h-2.5 w-2.5" />
+                      <span>{getLifeCategoryLabel(selectedCat)}</span>
                     </span>
-                    <span className="font-mono text-xs font-bold text-foreground">{selectedQuote.quotationCode}</span>
-                    {(() => {
-                      const selectedCat =
-                        (selectedQuote as any).metadata?.planCategory ||
-                        (selectedQuote as any).planCategory ||
-                        (selectedQuote as any).metadata?.planName ||
-                        (selectedQuote as any).lifePolicyType ||
-                        lifeCase.planCategory;
-                      return (
-                        <span
-                          className={`inline-flex items-center gap-1 px-2.5 py-0.5 rounded-md text-[10px] font-bold border tracking-wide ${getCategoryBadgeStyle(
-                            selectedCat
-                          )}`}
-                        >
-                          <Tag className="h-3 w-3" />
-                          <span>{getLifeCategoryLabel(selectedCat)}</span>
-                        </span>
-                      );
-                    })()}
-                  </div>
-                  <h3 className="text-lg font-black text-foreground mt-1">{selectedQuote.insurerName}</h3>
-                  <p className="text-xs text-muted-foreground">
-                    Sum Assured: ₹{Number(selectedQuote.sumInsured || 0).toLocaleString('en-IN')} • Tenure:{' '}
-                    {selectedQuote.policyTenure} Years • PPT: {selectedQuote.premiumPayingTermYears || selectedQuote.policyTenure} Years
-                  </p>
-                </div>
+                  );
+                })()}
+                <span className="font-mono text-xs text-muted-foreground">#{selectedQuote.quotationCode}</span>
+                <span className="text-xs text-muted-foreground hidden md:inline">
+                  • SA: ₹{Number(selectedQuote.sumInsured || 0).toLocaleString('en-IN')} • {selectedQuote.policyTenure}y Term
+                </span>
               </div>
 
-              <div className="flex flex-col sm:flex-row items-end sm:items-center gap-4">
+              <div className="flex items-center gap-3 shrink-0">
                 <div className="text-right">
-                  <div className="text-[10px] font-black uppercase tracking-wider text-muted-foreground">Total Premium (incl. GST)</div>
-                  <div className="text-2xl font-black text-emerald-600">
+                  <span className="text-base font-black text-emerald-600">
                     ₹{Number(selectedQuote.totalPremium || 0).toLocaleString('en-IN')}
-                  </div>
-                  <div className="text-[10px] text-muted-foreground mt-0.5">
-                    Base: ₹{Number(selectedQuote.netPremium || selectedQuote.basePremium || 0).toLocaleString('en-IN')} + GST: ₹
-                    {Number(selectedQuote.gstAmount || 0).toLocaleString('en-IN')}
-                  </div>
+                  </span>
+                  <span className="text-[10px] text-muted-foreground block -mt-0.5">incl. GST</span>
                 </div>
 
                 {Boolean((selectedQuote as any).backOfficeSubmittedAt) ? (
-                  <div className="flex flex-col items-end gap-1.5">
-                    <span className="flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-emerald-600/15 text-emerald-700 border border-emerald-500/30 text-xs font-bold">
-                      <CheckCircle2 className="h-4 w-4 text-emerald-600" />
-                      Sent to Back Office
+                  <div className="flex items-center gap-2">
+                    <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-emerald-600/10 text-emerald-700 border border-emerald-500/20 text-xs font-semibold">
+                      <CheckCircle2 className="h-3.5 w-3.5 text-emerald-600" />
+                      <span>Sent to Back Office</span>
                     </span>
                     <Link
-                      href="/workspace/(app)/operations/issuance"
-                      className="text-[11px] font-bold text-primary hover:underline flex items-center gap-1"
+                      href="/workspace/operations/issuance"
+                      className="text-xs font-bold text-primary hover:underline flex items-center gap-0.5"
                     >
-                      <span>Open Policy Issuance Queue</span>
+                      <span>Queue</span>
                       <ArrowRight className="h-3 w-3" />
                     </Link>
                   </div>
@@ -990,20 +985,17 @@ export function LifeCaseWorkspace({ caseId }: { caseId: string }) {
                     type="button"
                     onClick={() => handoffMutation.mutate(selectedQuote.id)}
                     disabled={handoffMutation.isPending || lifeCase.status === 'CONVERTED'}
-                    className="flex items-center gap-2 px-4 py-2.5 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-xs font-bold shadow-xs transition disabled:opacity-50"
+                    className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-blue-600 hover:bg-blue-700 text-white text-xs font-bold transition disabled:opacity-50"
                   >
-                    {handoffMutation.isPending ? <Loader2 className="h-4 w-4 animate-spin" /> : <Send className="h-4 w-4" />}
+                    {handoffMutation.isPending ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Send className="h-3.5 w-3.5" />}
                     <span>Send to Back Office</span>
                   </button>
                 )}
               </div>
             </div>
           ) : (
-            <div className="p-4 rounded-xl border border-dashed border-border bg-card/60 text-center space-y-1">
-              <span className="text-xs font-bold text-foreground">No quotation selected yet</span>
-              <p className="text-[11px] text-muted-foreground">
-                Compare insurer quotes below and select the winning quote to proceed to document clearance and policy issuance.
-              </p>
+            <div className="p-3 rounded-xl border border-dashed border-border bg-card/60 text-center text-xs text-muted-foreground">
+              No quotation selected yet. Choose a winning quote below to proceed.
             </div>
           )}
 
@@ -1024,197 +1016,139 @@ export function LifeCaseWorkspace({ caseId }: { caseId: string }) {
               </button>
             </div>
           ) : (
-            <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-5">
-              {lifeCase.quotations.map((quote: any) => {
-                const isSelected = quote.id === lifeCase.selectedQuoteId;
-                const isAccepted = quote.status === 'ACCEPTED';
-                const quoteCategory =
-                  quote.metadata?.planCategory ||
-                  quote.planCategory ||
-                  quote.metadata?.planName ||
-                  quote.lifePolicyType ||
-                  lifeCase.planCategory;
+            <div className="overflow-x-auto rounded-xl border bg-card shadow-xs">
+              <table className="w-full min-w-[980px] text-xs">
+                <thead className="bg-muted/60 text-muted-foreground">
+                  <tr className="text-left">
+                    <th className="px-3 py-3 font-semibold">Insurer / Quote</th>
+                    <th className="px-3 py-3 font-semibold">Plan Category</th>
+                    <th className="px-3 py-3 text-right font-semibold">Sum Assured</th>
+                    <th className="px-3 py-3 text-right font-semibold">Term / PPT</th>
+                    <th className="px-3 py-3 text-right font-semibold">Net Base</th>
+                    <th className="px-3 py-3 text-right font-semibold">GST</th>
+                    <th className="px-3 py-3 text-right font-semibold">Premium</th>
+                    <th className="px-3 py-3 font-semibold">Status</th>
+                    <th className="px-3 py-3 font-semibold">Actions</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y">
+                  {lifeCase.quotations.map((quote: any) => {
+                    const isSelected = quote.id === lifeCase.selectedQuoteId;
+                    const submitted = Boolean((quote as any).backOfficeSubmittedAt);
+                    const quoteCategory = resolveQuotePlanCategory(quote, lifeCase.planCategory);
 
-                return (
-                  <div
-                    key={quote.id}
-                    className={`p-5 rounded-2xl border bg-card transition-all flex flex-col justify-between shadow-xs ${
-                      isSelected
-                        ? 'border-emerald-500 ring-2 ring-emerald-500/20 bg-emerald-500/[0.02]'
-                        : 'border-border hover:border-primary/50'
-                    }`}
-                  >
-                    <div>
-                      {/* Quote Card Header */}
-                      <div className="border-b border-border pb-3 space-y-2">
-                        <div className="flex items-start justify-between gap-2">
-                          <div>
-                            <div className="flex items-center gap-1.5">
-                              <Building2 className="h-3.5 w-3.5 text-primary" />
-                              <span className="font-black text-sm text-foreground">{quote.insurerName}</span>
-                            </div>
-                            <span className="font-mono text-[10px] text-muted-foreground">{quote.quotationCode}</span>
+                    return (
+                      <tr key={quote.id} className={`hover:bg-muted/30 ${isSelected ? 'bg-emerald-500/[0.04]' : ''}`}>
+                        <td className="px-3 py-3">
+                          <div className="font-semibold text-foreground flex items-center gap-1.5">
+                            <Building2 className="h-3.5 w-3.5 text-primary shrink-0" />
+                            <span>{quote.insurerName || 'Insurer not recorded'}</span>
                           </div>
-                          <span
-                            className={`px-2 py-0.5 rounded-full text-[9px] font-black uppercase tracking-wider shrink-0 ${
-                              isSelected
-                                ? 'bg-emerald-500/10 text-emerald-600 border border-emerald-500/20'
-                                : 'bg-muted text-muted-foreground'
-                            }`}
-                          >
-                            {isSelected ? 'SELECTED' : quote.status}
-                          </span>
-                        </div>
-
-                        {/* Plan Category Badge */}
-                        <div className="flex items-center gap-1.5 flex-wrap">
-                          <span
-                            className={`inline-flex items-center gap-1 px-2.5 py-0.5 rounded-md text-[10px] font-bold border tracking-wide ${getCategoryBadgeStyle(
-                              quoteCategory
-                            )}`}
-                          >
+                          <div className="font-mono text-[10px] text-muted-foreground">{quote.quotationCode}</div>
+                          {quote.lifeRiders && quote.lifeRiders.length > 0 && (
+                            <div className="flex flex-wrap gap-1 mt-1">
+                              {quote.lifeRiders.map((r: any, idx: number) => (
+                                <span
+                                  key={idx}
+                                  className="px-1.5 py-0.5 rounded text-[9px] font-semibold bg-primary/5 text-primary border border-primary/10"
+                                >
+                                  {r.riderType.replace(/_/g, ' ')} (+₹{Number(r.premium).toLocaleString('en-IN')})
+                                </span>
+                              ))}
+                            </div>
+                          )}
+                        </td>
+                        <td className="px-3 py-3">
+                          <span className={`inline-flex items-center gap-1 px-2 py-0.5 rounded text-[10px] font-bold border ${getCategoryBadgeStyle(quoteCategory)}`}>
                             <Tag className="h-3 w-3" />
                             <span>{getLifeCategoryLabel(quoteCategory)}</span>
                           </span>
-                        </div>
-                      </div>
-
-                      {/* Pricing Breakdown */}
-                      <div className="py-4 space-y-2 border-b border-border">
-                        <div className="flex items-center justify-between text-xs">
-                          <span className="text-muted-foreground">Sum Assured</span>
-                          <span className="font-bold text-foreground">
-                            ₹{Number(quote.sumInsured || 0).toLocaleString('en-IN')}
+                        </td>
+                        <td className="px-3 py-3 text-right tabular-nums font-medium">
+                          ₹{Number(quote.sumInsured || 0).toLocaleString('en-IN')}
+                        </td>
+                        <td className="px-3 py-3 text-right tabular-nums text-muted-foreground">
+                          {quote.policyTenure}y / {quote.premiumPayingTermYears || quote.policyTenure}y
+                        </td>
+                        <td className="px-3 py-3 text-right tabular-nums text-muted-foreground">
+                          ₹{Number(quote.netPremium || quote.basePremium || 0).toLocaleString('en-IN')}
+                        </td>
+                        <td className="px-3 py-3 text-right tabular-nums text-muted-foreground">
+                          ₹{Number(quote.gstAmount || 0).toLocaleString('en-IN')}
+                        </td>
+                        <td className="px-3 py-3 text-right font-bold tabular-nums text-foreground">
+                          ₹{Number(quote.totalPremium || 0).toLocaleString('en-IN')}
+                        </td>
+                        <td className="px-3 py-3">
+                          <span className={`inline-flex rounded-full border px-2 py-0.5 text-[10px] font-semibold ${
+                            isSelected ? 'bg-emerald-500/10 text-emerald-600 border-emerald-500/30 font-bold' : 'bg-muted text-foreground'
+                          }`}>
+                            {isSelected ? 'SELECTED' : String(quote.status || 'DRAFT').replaceAll('_', ' ')}
                           </span>
-                        </div>
-
-                        <div className="flex items-center justify-between text-xs">
-                          <span className="text-muted-foreground">Policy Term / PPT</span>
-                          <span className="font-bold text-foreground">
-                            {quote.policyTenure}y / {quote.premiumPayingTermYears || quote.policyTenure}y
-                          </span>
-                        </div>
-
-                        <div className="flex items-center justify-between text-xs">
-                          <span className="text-muted-foreground">Net Base Premium</span>
-                          <span className="font-mono font-semibold">
-                            ₹{Number(quote.netPremium || quote.basePremium || 0).toLocaleString('en-IN')}
-                          </span>
-                        </div>
-
-                        {quote.lifeRiders && quote.lifeRiders.length > 0 && (
-                          <div className="flex items-center justify-between text-xs">
-                            <span className="text-muted-foreground">Riders ({quote.lifeRiders.length})</span>
-                            <span className="font-mono font-semibold">
-                              +₹
-                              {quote.lifeRiders
-                                .reduce((s: number, r: any) => s + Number(r.premium || 0), 0)
-                                .toLocaleString('en-IN')}
-                            </span>
+                          {submitted && <div className="mt-0.5 text-[10px] text-emerald-700 font-medium">Sent to Back Office</div>}
+                        </td>
+                        <td className="px-3 py-3">
+                          <div className="flex flex-wrap items-center gap-1.5">
+                            {isSelected ? (
+                              <>
+                                <span className="flex items-center gap-1 text-[11px] font-bold text-emerald-600">
+                                  <CheckCircle2 className="h-3.5 w-3.5" /> Winning
+                                </span>
+                                {submitted ? (
+                                  <Link
+                                    href="/workspace/operations/issuance"
+                                    className="px-2 py-1 rounded bg-emerald-600 text-white text-[10px] font-bold hover:bg-emerald-700 transition"
+                                  >
+                                    View in Issuance
+                                  </Link>
+                                ) : (
+                                  <button
+                                    type="button"
+                                    onClick={() => handoffMutation.mutate(quote.id)}
+                                    disabled={handoffMutation.isPending || lifeCase.status === 'CONVERTED'}
+                                    className="cursor-pointer px-2.5 py-1 rounded bg-blue-600 hover:bg-blue-700 text-white text-[11px] font-bold transition flex items-center gap-1 disabled:opacity-50"
+                                  >
+                                    {handoffMutation.isPending ? (
+                                      <Loader2 className="h-3 w-3 animate-spin" />
+                                    ) : (
+                                      <Send className="h-3 w-3" />
+                                    )}
+                                    <span>Send to Back Office</span>
+                                  </button>
+                                )}
+                              </>
+                            ) : (
+                              <>
+                                <button
+                                  type="button"
+                                  onClick={() => selectQuoteMutation.mutate(quote.id)}
+                                  disabled={selectQuoteMutation.isPending || lifeCase.status === 'CONVERTED'}
+                                  className="cursor-pointer rounded border border-primary text-primary hover:bg-primary hover:text-primary-foreground px-2.5 py-1 text-[11px] font-bold transition disabled:opacity-50 whitespace-nowrap"
+                                >
+                                  {selectQuoteMutation.isPending ? 'Selecting...' : 'Select as Winning'}
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={async () => {
+                                    await selectQuoteMutation.mutateAsync(quote.id);
+                                    await handoffMutation.mutateAsync(quote.id);
+                                  }}
+                                  disabled={selectQuoteMutation.isPending || handoffMutation.isPending || lifeCase.status === 'CONVERTED'}
+                                  className="cursor-pointer rounded bg-blue-600 hover:bg-blue-700 text-white px-2.5 py-1 text-[11px] font-bold transition disabled:opacity-50 flex items-center gap-1 whitespace-nowrap"
+                                  title="Select quote and send to Back Office"
+                                >
+                                  <Send className="h-3 w-3" />
+                                  <span>Select &amp; Send</span>
+                                </button>
+                              </>
+                            )}
                           </div>
-                        )}
-
-                        <div className="flex items-center justify-between text-xs">
-                          <span className="text-muted-foreground">GST</span>
-                          <span className="font-mono font-semibold">
-                            ₹{Number(quote.gstAmount || 0).toLocaleString('en-IN')}
-                          </span>
-                        </div>
-
-                        <div className="flex items-center justify-between text-sm pt-2 border-t border-border">
-                          <span className="font-black text-foreground">Total Premium</span>
-                          <span className="font-mono font-black text-base text-primary">
-                            ₹{Number(quote.totalPremium || 0).toLocaleString('en-IN')}
-                          </span>
-                        </div>
-                      </div>
-
-                      {/* Line-item Riders pill list */}
-                      {quote.lifeRiders && quote.lifeRiders.length > 0 && (
-                        <div className="py-3">
-                          <span className="text-[10px] font-black uppercase tracking-wider text-muted-foreground">
-                            Included Riders
-                          </span>
-                          <div className="flex flex-wrap gap-1 mt-1.5">
-                            {quote.lifeRiders.map((r: any, idx: number) => (
-                              <span
-                                key={idx}
-                                className="px-2 py-0.5 rounded text-[10px] font-semibold bg-primary/5 text-primary border border-primary/10"
-                              >
-                                {r.riderType.replace(/_/g, ' ')} (₹{Number(r.premium).toLocaleString('en-IN')})
-                              </span>
-                            ))}
-                          </div>
-                        </div>
-                      )}
-                    </div>
-
-                    {/* Card Actions */}
-                    <div className="pt-4 mt-auto space-y-2">
-                      {isSelected ? (
-                        <>
-                          <div className="w-full py-2 rounded-xl bg-emerald-500/10 border border-emerald-500/30 text-emerald-600 text-xs font-black text-center flex items-center justify-center gap-1.5">
-                            <CheckCircle2 className="h-4 w-4" />
-                            <span>Winning Quote Selected</span>
-                          </div>
-                          {Boolean((quote as any).backOfficeSubmittedAt) ? (
-                            <div className="flex items-center justify-between gap-2 p-2 rounded-xl bg-emerald-500/5 border border-emerald-500/20 text-xs font-bold text-emerald-700">
-                              <span className="flex items-center gap-1.5">
-                                <CheckCircle2 className="h-3.5 w-3.5 text-emerald-600" />
-                                Sent to Back Office
-                              </span>
-                              <Link
-                                href="/workspace/(app)/operations/issuance"
-                                className="px-2 py-1 rounded bg-emerald-600 text-white text-[10px] font-bold hover:bg-emerald-700 transition"
-                              >
-                                View in Issuance
-                              </Link>
-                            </div>
-                          ) : (
-                            <button
-                              type="button"
-                              onClick={() => handoffMutation.mutate(quote.id)}
-                              disabled={handoffMutation.isPending || lifeCase.status === 'CONVERTED'}
-                              className="w-full py-2 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-xs font-bold transition shadow-xs flex items-center justify-center gap-1.5 disabled:opacity-50"
-                            >
-                              {handoffMutation.isPending ? (
-                                <Loader2 className="h-3.5 w-3.5 animate-spin" />
-                              ) : (
-                                <Send className="h-3.5 w-3.5" />
-                              )}
-                              <span>Send to Back Office</span>
-                            </button>
-                          )}
-                        </>
-                      ) : (
-                        <div className="flex items-center gap-2">
-                          <button
-                            type="button"
-                            onClick={() => selectQuoteMutation.mutate(quote.id)}
-                            disabled={selectQuoteMutation.isPending || lifeCase.status === 'CONVERTED'}
-                            className="flex-1 py-2 rounded-xl border border-primary text-primary hover:bg-primary hover:text-primary-foreground text-xs font-bold transition shadow-2xs disabled:opacity-50"
-                          >
-                            {selectQuoteMutation.isPending ? 'Selecting...' : 'Select as Winning'}
-                          </button>
-                          <button
-                            type="button"
-                            onClick={async () => {
-                              await selectQuoteMutation.mutateAsync(quote.id);
-                              await handoffMutation.mutateAsync(quote.id);
-                            }}
-                            disabled={selectQuoteMutation.isPending || handoffMutation.isPending || lifeCase.status === 'CONVERTED'}
-                            className="py-2 px-3 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-xs font-bold transition shadow-2xs disabled:opacity-50 flex items-center gap-1.5"
-                            title="Select quote and send to Back Office"
-                          >
-                            <Send className="h-3.5 w-3.5" />
-                            <span>Select &amp; Send</span>
-                          </button>
-                        </div>
-                      )}
-                    </div>
-                  </div>
-                );
-              })}
+                        </td>
+                      </tr>
+                    );
+                  })}
+                </tbody>
+              </table>
             </div>
           )}
         </div>
@@ -1449,48 +1383,118 @@ export function LifeCaseWorkspace({ caseId }: { caseId: string }) {
               </div>
 
               {selectedQuote ? (
-                <div className="space-y-3">
-                  <div className="flex justify-between text-xs">
-                    <span className="text-muted-foreground">Authoritative Payable Premium</span>
-                    <span className="font-mono font-bold text-foreground">
-                      ₹{Number(selectedQuote.totalPremium || 0).toLocaleString('en-IN')}
-                    </span>
-                  </div>
+                (() => {
+                  const isApproved = isQuotationBackOfficeApproved(selectedQuote);
+                  const isSubmittedToBackOffice = isQuotationSubmittedToBackOffice(selectedQuote);
+                  const isPaid = selectedQuote?.motorPaymentRecord?.status === 'PAID';
 
-                  <div className="flex justify-between text-xs">
-                    <span className="text-muted-foreground">Reconciled Paid Amount</span>
-                    <span className="font-mono font-bold text-emerald-600">
-                      ₹{Number(selectedQuote.motorPaymentRecord?.amount || 0).toLocaleString('en-IN')}
-                    </span>
-                  </div>
+                  return (
+                    <div className="space-y-3">
+                      <div className="flex justify-between text-xs">
+                        <span className="text-muted-foreground">Authoritative Payable Premium</span>
+                        <span className="font-mono font-bold text-foreground">
+                          ₹{Number(selectedQuote.totalPremium || 0).toLocaleString('en-IN')}
+                        </span>
+                      </div>
 
-                  {selectedQuote.motorPaymentRecord?.referenceNumber && (
-                    <div className="flex justify-between text-xs">
-                      <span className="text-muted-foreground">UTR / Transaction Reference</span>
-                      <span className="font-mono text-foreground font-semibold">
-                        {selectedQuote.motorPaymentRecord.referenceNumber}
-                      </span>
+                      <div className="flex justify-between text-xs">
+                        <span className="text-muted-foreground">Reconciled Paid Amount</span>
+                        <span className="font-mono font-bold text-emerald-600">
+                          ₹{Number(selectedQuote.motorPaymentRecord?.amount || 0).toLocaleString('en-IN')}
+                        </span>
+                      </div>
+
+                      {selectedQuote.motorPaymentRecord?.referenceNumber && (
+                        <div className="flex justify-between text-xs">
+                          <span className="text-muted-foreground">UTR / Transaction Reference</span>
+                          <span className="font-mono text-foreground font-semibold">
+                            {selectedQuote.motorPaymentRecord.referenceNumber}
+                          </span>
+                        </div>
+                      )}
+
+                      {!isPaid && (
+                        <div className="pt-2">
+                          {isSubmittedToBackOffice && !isApproved ? (
+                            <div className="space-y-3">
+                              <div className="p-3.5 rounded-xl bg-amber-500/10 border border-amber-500/20 text-xs text-amber-900 dark:text-amber-200 flex items-start gap-2.5">
+                                <Lock className="h-4 w-4 text-amber-600 shrink-0 mt-0.5" />
+                                <div className="space-y-1">
+                                  <p className="font-bold">Payment Option Frozen (Back Office Approval Required)</p>
+                                  <p className="text-[11px] text-muted-foreground leading-relaxed">
+                                    This quotation is awaiting underwriter verification in the Policy Issuance Queue. Recording customer payment is frozen until the Back Office approves the proposal.
+                                  </p>
+                                  <Link
+                                    href="/workspace/operations/issuance"
+                                    className="inline-flex items-center gap-1 text-[11px] font-bold text-primary hover:underline mt-1"
+                                  >
+                                    <span>Open Back Office Issuance Queue</span>
+                                    <ArrowRight className="h-3 w-3" />
+                                  </Link>
+                                </div>
+                              </div>
+                              <button
+                                type="button"
+                                disabled
+                                className="w-full py-2.5 rounded-xl bg-muted text-muted-foreground text-xs font-bold opacity-60 cursor-not-allowed flex items-center justify-center gap-1.5"
+                              >
+                                <Lock className="h-3.5 w-3.5" />
+                                <span>Payment Option Frozen · Awaiting Approval</span>
+                              </button>
+                            </div>
+                          ) : !isSubmittedToBackOffice ? (
+                            <div className="space-y-3">
+                              <div className="p-3.5 rounded-xl bg-amber-500/10 border border-amber-500/20 text-xs text-amber-900 dark:text-amber-200 flex items-start gap-2.5">
+                                <AlertCircle className="h-4 w-4 text-amber-600 shrink-0 mt-0.5" />
+                                <div className="space-y-1">
+                                  <p className="font-bold">Quotation Not Yet Sent to Back Office</p>
+                                  <p className="text-[11px] text-muted-foreground leading-relaxed">
+                                    Please select this winning quotation and send it to the Back Office first. Once approved by the Back Office, client payment can be recorded.
+                                  </p>
+                                </div>
+                              </div>
+                              <button
+                                type="button"
+                                onClick={() => handoffMutation.mutate(selectedQuote.id)}
+                                disabled={handoffMutation.isPending}
+                                className="w-full py-2.5 rounded-xl bg-blue-600 text-white text-xs font-bold hover:bg-blue-700 transition flex items-center justify-center gap-1.5"
+                              >
+                                {handoffMutation.isPending ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Send className="h-3.5 w-3.5" />}
+                                <span>Send Winning Quote to Back Office</span>
+                              </button>
+                            </div>
+                          ) : (
+                            <div className="space-y-3">
+                              <div className="p-3.5 rounded-xl bg-emerald-500/10 border border-emerald-500/20 text-xs text-emerald-900 dark:text-emerald-200 flex items-start gap-2.5">
+                                <CheckCircle2 className="h-4 w-4 text-emerald-600 shrink-0 mt-0.5" />
+                                <div className="space-y-1">
+                                  <p className="font-bold">Proposal Approved by Back Office</p>
+                                  <p className="text-[11px] text-muted-foreground leading-relaxed">
+                                    Underwriter verification is complete. Please record the customer payment below to proceed to policy issuance.
+                                  </p>
+                                </div>
+                              </div>
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  setPaymentData((prev) => ({
+                                    ...prev,
+                                    amount: Number(selectedQuote.totalPremium || 0),
+                                    transactionRef: prev.transactionRef || `TXN-LIFE-${Date.now().toString().slice(-6)}`,
+                                  }));
+                                  setIsRecordPaymentModalOpen(true);
+                                }}
+                                className="w-full py-2.5 rounded-xl bg-primary text-primary-foreground text-xs font-bold hover:opacity-95 transition"
+                              >
+                                Record Reconciled Payment
+                              </button>
+                            </div>
+                          )}
+                        </div>
+                      )}
                     </div>
-                  )}
-
-                  {selectedQuote.motorPaymentRecord?.status !== 'PAID' && (
-                    <div className="pt-2">
-                      <button
-                        onClick={() => {
-                          setPaymentData((prev) => ({
-                            ...prev,
-                            amount: Number(selectedQuote.totalPremium || 0),
-                            transactionRef: prev.transactionRef || `TXN-LIFE-${Date.now().toString().slice(-6)}`,
-                          }));
-                          setIsRecordPaymentModalOpen(true);
-                        }}
-                        className="w-full py-2.5 rounded-xl bg-primary text-primary-foreground text-xs font-bold hover:opacity-95 transition"
-                      >
-                        Record Reconciled Payment
-                      </button>
-                    </div>
-                  )}
-                </div>
+                  );
+                })()
               ) : (
                 <div className="text-center py-6 text-xs text-muted-foreground">
                   Select a winning quotation to verify payable premium and record client payment.
@@ -1516,7 +1520,28 @@ export function LifeCaseWorkspace({ caseId }: { caseId: string }) {
                   )}
                 </div>
 
-                {/* Gate 2: Document Verification */}
+                {/* Gate 2: Back-Office Underwriter Approval */}
+                <div className="flex items-center justify-between text-xs p-2.5 rounded-xl border border-border bg-muted/20">
+                  <span className="font-semibold text-foreground">Back Office Underwriter Approval</span>
+                  {selectedQuote && isQuotationBackOfficeApproved(selectedQuote) ? (
+                    <div className="flex items-center gap-1 text-[11px] text-emerald-600 font-bold">
+                      <CheckCircle2 className="h-4 w-4 text-emerald-600" />
+                      <span>Approved</span>
+                    </div>
+                  ) : selectedQuote && isQuotationSubmittedToBackOffice(selectedQuote) ? (
+                    <div className="flex items-center gap-1 text-[11px] text-amber-600 font-bold">
+                      <Clock className="h-4 w-4 text-amber-500" />
+                      <span>Pending Approval</span>
+                    </div>
+                  ) : (
+                    <div className="flex items-center gap-1 text-[11px] text-muted-foreground font-semibold">
+                      <AlertCircle className="h-4 w-4 text-muted-foreground" />
+                      <span>Not Submitted</span>
+                    </div>
+                  )}
+                </div>
+
+                {/* Gate 3: Document Verification */}
                 <div className="flex items-center justify-between text-xs p-2.5 rounded-xl border border-border bg-muted/20">
                   <span className="font-semibold text-foreground">Documents Cleared (Optional)</span>
                   {checklist?.complianceStatus === 'REJECTED' ? (
@@ -2478,7 +2503,7 @@ export function LifeCaseWorkspace({ caseId }: { caseId: string }) {
               </div>
               <div className="flex justify-between">
                 <span className="text-muted-foreground">Insurer / Plan:</span>
-                <span className="font-semibold text-foreground">{selectedQuote?.insurerName} · {selectedQuote?.title || getLifeCategoryLabel((selectedQuote as any)?.metadata?.planCategory || lifeCase.planCategory)}</span>
+                <span className="font-semibold text-foreground">{selectedQuote?.insurerName} · {selectedQuote?.title || getLifeCategoryLabel(resolveQuotePlanCategory(selectedQuote, lifeCase.planCategory))}</span>
               </div>
               <div className="flex justify-between">
                 <span className="text-muted-foreground">Sum Assured:</span>

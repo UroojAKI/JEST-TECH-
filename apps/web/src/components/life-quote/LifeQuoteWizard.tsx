@@ -469,6 +469,7 @@ export function LifeQuoteWizard({
         lifePolicyType: categoryData.policyType || 'INDIVIDUAL_PURE_RISK',
         premiumPaymentType: categoryData.premiumPaymentType || 'LIMITED_PAY',
         premiumFrequency: categoryData.premiumFrequency || 'ANNUAL',
+        planCategory: planCategory,
         metadata: {
           gstRate: quotationPricing.gstRate,
           gstAmount: quotationPricing.gstAmount,

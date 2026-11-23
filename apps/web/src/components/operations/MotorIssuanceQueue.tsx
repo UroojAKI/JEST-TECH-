@@ -303,7 +303,7 @@ export function MotorIssuanceQueue() {
 
   const handleDirectIssue = async (quotationId: string, item?: BackOfficeQueueItem) => {
     if (item) {
-      const isApproved = item.status === 'APPROVED' || item.status === 'ACCEPTED';
+      const isApproved = isQuotationBackOfficeApproved(item) || item.status === 'APPROVED';
       const isHealth = item.productType === 'HEALTH';
       const isLife = item.productType === 'LIFE';
       const gatesOk = Boolean(
@@ -497,9 +497,7 @@ export function MotorIssuanceQueue() {
     const isLife = domain === 'LIFE';
     const isHealth = domain === 'HEALTH';
     const isMotor = !isLife && !isHealth;
-    const isApprovedOrAccepted = isLife
-      ? (item.status === 'APPROVED' || item.status === 'ACCEPTED')
-      : isQuotationBackOfficeApproved(item);
+    const isApprovedOrAccepted = isQuotationBackOfficeApproved(item) || item.status === 'APPROVED';
     const allGatesCleared = Boolean(
       item.allGatesPassed &&
       item.gates?.customer?.passed &&
@@ -1206,9 +1204,7 @@ export function MotorIssuanceQueue() {
                   const isHealth = item.productType === 'HEALTH';
                   const isLife = item.productType === 'LIFE';
                   const isMotor = !isHealth && !isLife;
-                  const isApproved = isLife
-                    ? (item.status === 'APPROVED' || item.status === 'ACCEPTED')
-                    : isQuotationBackOfficeApproved(item);
+                  const isApproved = isQuotationBackOfficeApproved(item) || item.status === 'APPROVED';
                   const allGatesCleared = Boolean(
                     item.allGatesPassed &&
                     item.gates?.customer?.passed &&

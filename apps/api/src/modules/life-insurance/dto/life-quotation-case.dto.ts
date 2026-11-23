@@ -449,6 +449,13 @@ export class AddLifeQuoteDto {
   @Type(() => LifeRiderInputDto)
   riders?: LifeRiderInputDto[];
 
+  @ApiPropertyOptional({
+    description: 'Specific plan category for this quotation (e.g. TERM_LIFE, ULIP, ENDOWMENT)',
+  })
+  @IsOptional()
+  @IsString()
+  planCategory?: string;
+
   @ApiPropertyOptional({ description: 'Additional underwriting or insurer quotation metadata' })
   @IsOptional()
   @IsObject()

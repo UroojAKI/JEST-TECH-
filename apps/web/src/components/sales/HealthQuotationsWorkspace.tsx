@@ -5,7 +5,7 @@ import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { useQuery } from '@tanstack/react-query';
 import { apiClient } from '../../lib/api-client';
-import { HeartPulse, Plus, Search, RefreshCw, Users, FileText, CheckCircle2, AlertCircle, X, Loader2, Car, Shield, Landmark } from 'lucide-react';
+import { HeartPulse, Plus, Search, RefreshCw, Users, FileText, CheckCircle2, AlertCircle, X, Loader2, Car, Shield, Landmark, Building2, ChevronRight } from 'lucide-react';
 import { labelOf, PLAN_CATEGORIES, POLICY_FORMS } from '../health-quote/healthFormConfig';
 
 export function HealthQuotationsWorkspace() {
@@ -151,53 +151,148 @@ export function HealthQuotationsWorkspace() {
       {filteredCases.length === 0 ? (
         <div className="text-center py-16 rounded-xl border bg-card/50">
           <HeartPulse className="h-8 w-8 mx-auto mb-3 text-muted-foreground" />
-          <p className="font-medium">No health cases found.</p>
+          <p className="font-medium text-foreground">No health cases found.</p>
+          <p className="text-xs text-muted-foreground mt-1">
+            {searchQuery
+              ? 'No proposals matched your search query. Try another term.'
+              : 'Create your first Health Insurance proposal case to start comparing insurer quotes.'}
+          </p>
+          {!searchQuery && (
+            <button
+              onClick={() => router.push('/sales/health-quotations/new')}
+              className="mt-4 px-5 py-2.5 rounded-xl bg-primary text-primary-foreground text-xs font-bold inline-flex items-center gap-2"
+            >
+              <Plus className="h-4 w-4" />
+              <span>New Health Proposal</span>
+            </button>
+          )}
         </div>
       ) : (
-        <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
-          {filteredCases.map((hc: any) => (
-            <div key={hc.id} className="p-5 rounded-xl border bg-card hover:border-primary/50 transition-colors flex flex-col gap-4 cursor-pointer" onClick={() => router.push(`/sales/health-quotations/${hc.id}`)}>
-              <div className="flex justify-between items-start">
-                <div>
-                  <h3 className="font-black text-lg">{hc.caseCode}</h3>
-                  <div className="text-sm font-semibold mt-1">
-                    {hc.contact?.firstName} {hc.contact?.lastName}
+        <div className="space-y-6">
+          {filteredCases.map((hc: any) => {
+            const customerName = `${hc.contact?.firstName || ''} ${hc.contact?.lastName || ''}`.trim() || 'Prospect Customer';
+            const mobile = hc.contact?.phone || 'No phone';
+            const quotes = hc.quotations || [];
+            return (
+              <div key={hc.id} className="rounded-xl border bg-card p-5 space-y-4">
+                {/* Header matching Motor */}
+                <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between pb-3 border-b gap-3">
+                  <div>
+                    <div className="text-sm font-bold text-foreground flex items-center gap-2 flex-wrap">
+                      <span>{customerName}</span>
+                      <span className="text-muted-foreground">|</span>
+                      <span className="font-mono text-xs font-black text-primary">{hc.caseCode}</span>
+                      <span className="text-muted-foreground">|</span>
+                      <span className="text-xs font-semibold text-muted-foreground">{labelOf(PLAN_CATEGORIES, hc.planCategory)}</span>
+                    </div>
+                    <div className="text-xs text-muted-foreground mt-0.5">
+                      {mobile} · {labelOf(POLICY_FORMS, hc.policyForm)} · {hc.members?.length || 0} member{(hc.members?.length || 0) === 1 ? '' : 's'} · {quotes.length} quote{quotes.length === 1 ? '' : 's'}
+                    </div>
                   </div>
-                  <div className="text-xs text-muted-foreground mt-0.5">
-                    {hc.contact?.phone} {hc.contact?.email ? `• ${hc.contact.email}` : ''}
+                  <div className="flex flex-wrap items-center gap-2">
+                    <button
+                      type="button"
+                      onClick={() => router.push(`/sales/health-quotations/${hc.id}`)}
+                      className="cursor-pointer px-3 py-1.5 rounded-md border bg-primary text-primary-foreground hover:bg-primary/90 active:scale-[0.98] transition-all text-xs font-semibold flex items-center gap-1.5"
+                    >
+                      <span>Open Workspace</span>
+                      <ChevronRight className="h-3.5 w-3.5" />
+                    </button>
                   </div>
                 </div>
-                <span className={`px-2.5 py-1 rounded-full text-[10px] font-black uppercase ${
-                  hc.status === 'SELECTED' ? 'bg-emerald-500/10 text-emerald-600' :
-                  hc.status === 'QUOTED' ? 'bg-blue-500/10 text-blue-600' :
-                  'bg-primary/10 text-primary'
-                }`}>
-                  {hc.status}
-                </span>
+
+                {/* Embedded Quotes Table matching Motor */}
+                <div className="overflow-x-auto rounded-lg border">
+                  <table className="w-full min-w-[980px] text-xs">
+                    <thead className="bg-muted/60 text-muted-foreground">
+                      <tr className="text-left">
+                        <th className="px-3 py-3 font-semibold">Insurer / Quote</th>
+                        <th className="px-3 py-3 font-semibold">Plan Name</th>
+                        <th className="px-3 py-3 text-right font-semibold">Sum Insured</th>
+                        <th className="px-3 py-3 text-right font-semibold">Base Premium</th>
+                        <th className="px-3 py-3 text-right font-semibold">GST</th>
+                        <th className="px-3 py-3 text-right font-semibold">Total Premium</th>
+                        <th className="px-3 py-3 font-semibold">Status</th>
+                        <th className="px-3 py-3 font-semibold">Updated</th>
+                        <th className="px-3 py-3 font-semibold">Actions</th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y">
+                      {quotes.length === 0 ? (
+                        <tr>
+                          <td colSpan={9} className="px-4 py-6 text-center text-muted-foreground">
+                            No quotations created yet for this proposal case.{' '}
+                            <button
+                              type="button"
+                              onClick={() => router.push(`/sales/health-quotations/${hc.id}`)}
+                              className="font-bold text-primary hover:underline ml-1"
+                            >
+                              Add first insurer quote →
+                            </button>
+                          </td>
+                        </tr>
+                      ) : (
+                        quotes.map((quote: any) => {
+                          const isSelected = quote.id === hc.selectedQuoteId;
+                          const submitted = Boolean((quote as any).backOfficeSubmittedAt);
+                          const p = quote.healthMetadata?.premium ?? {};
+                          return (
+                            <tr key={quote.id} className={`hover:bg-muted/30 ${isSelected ? 'bg-emerald-500/[0.03]' : ''}`}>
+                              <td className="px-3 py-3">
+                                <div className="font-semibold text-foreground flex items-center gap-1.5">
+                                  <Building2 className="h-3.5 w-3.5 text-primary shrink-0" />
+                                  <span>{quote.insurerName || 'Insurer not recorded'}</span>
+                                </div>
+                                <div className="font-mono text-[10px] text-muted-foreground">{quote.quotationCode}</div>
+                              </td>
+                              <td className="px-3 py-3">
+                                <div className="font-medium text-foreground">{quote.healthMetadata?.planName || quote.productType || 'Health Plan'}</div>
+                                {quote.healthMetadata?.indemnityType && (
+                                  <span className="text-[10px] text-muted-foreground">{quote.healthMetadata.indemnityType}</span>
+                                )}
+                              </td>
+                              <td className="px-3 py-3 text-right tabular-nums font-medium">
+                                ₹{Number(quote.sumInsured || 0).toLocaleString('en-IN')}
+                              </td>
+                              <td className="px-3 py-3 text-right tabular-nums text-muted-foreground">
+                                ₹{Number(p.basePremium || quote.basePremium || 0).toLocaleString('en-IN')}
+                              </td>
+                              <td className="px-3 py-3 text-right tabular-nums text-muted-foreground">
+                                ₹{Number(p.gstAmount || quote.gstAmount || 0).toLocaleString('en-IN')}
+                              </td>
+                              <td className="px-3 py-3 text-right font-bold tabular-nums text-foreground">
+                                ₹{Number(p.totalPremium || quote.totalPremium || 0).toLocaleString('en-IN')}
+                              </td>
+                              <td className="px-3 py-3">
+                                <span className={`inline-flex rounded-full border px-2 py-0.5 text-[10px] font-semibold ${
+                                  isSelected ? 'bg-emerald-500/10 text-emerald-600 border-emerald-500/30 font-bold' : 'bg-muted text-foreground'
+                                }`}>
+                                  {isSelected ? 'SELECTED' : String(quote.status || 'DRAFT').replaceAll('_', ' ')}
+                                </span>
+                                {submitted && <div className="mt-0.5 text-[10px] text-emerald-700 font-medium">Sent to Back Office</div>}
+                              </td>
+                              <td className="px-3 py-3 text-muted-foreground whitespace-nowrap">
+                                {quote.updatedAt ? new Date(quote.updatedAt).toLocaleDateString('en-IN') : '—'}
+                              </td>
+                              <td className="px-3 py-3">
+                                <button
+                                  type="button"
+                                  onClick={() => router.push(`/sales/health-quotations/${hc.id}`)}
+                                  className="cursor-pointer rounded border px-2.5 py-1 text-[11px] font-semibold transition-all hover:bg-muted active:scale-[0.97]"
+                                >
+                                  {isSelected ? 'Manage Proposal' : 'View / Select'}
+                                </button>
+                              </td>
+                            </tr>
+                          );
+                        })
+                      )}
+                    </tbody>
+                  </table>
+                </div>
               </div>
-              
-              <div className="grid grid-cols-2 gap-2 text-xs border-t pt-3 mt-auto">
-                <div>
-                  <div className="text-muted-foreground mb-0.5">Plan Type</div>
-                  <div className="font-bold">{labelOf(PLAN_CATEGORIES, hc.planCategory)}</div>
-                </div>
-                <div>
-                  <div className="text-muted-foreground mb-0.5">Policy Form</div>
-                  <div className="font-bold">{labelOf(POLICY_FORMS, hc.policyForm)}</div>
-                </div>
-                <div className="col-span-2 flex items-center justify-between mt-2">
-                  <div className="flex items-center gap-1.5 font-semibold">
-                    <Users className="h-3.5 w-3.5 text-muted-foreground" />
-                    {hc.members?.length || 0} Members
-                  </div>
-                  <div className="flex items-center gap-1.5 font-semibold text-primary">
-                    <FileText className="h-3.5 w-3.5" />
-                    {hc.quotations?.length || 0} Quotes attached
-                  </div>
-                </div>
-              </div>
-            </div>
-          ))}
+            );
+          })}
         </div>
       )}
 

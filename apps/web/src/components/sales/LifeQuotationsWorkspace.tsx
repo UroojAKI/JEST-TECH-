@@ -22,10 +22,20 @@ import {
   X,
   Landmark,
   Edit3,
+  ChevronRight,
+  Building2,
+  Tag,
 } from 'lucide-react';
 import { lifeQuotationRepository } from '../../repositories/life-quotation.repository';
 import { apiClient } from '../../lib/api-client';
-import { PLAN_CATEGORIES, POLICY_FORMS, labelOf } from '../life-quote/lifeFormConfig';
+import {
+  PLAN_CATEGORIES,
+  POLICY_FORMS,
+  labelOf,
+  resolveQuotePlanCategory,
+  getLifeCategoryLabel,
+  getCategoryBadgeStyle,
+} from '../life-quote/lifeFormConfig';
 
 export function LifeQuotationsWorkspace() {
   const router = useRouter();
@@ -252,85 +262,136 @@ export function LifeQuotationsWorkspace() {
           )}
         </div>
       ) : (
-        <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
-          {filteredCases.map((lc: any) => (
-            <div
-              key={lc.id}
-              onClick={() => router.push(`/sales/life-quotations/${lc.id}`)}
-              className="p-5 rounded-2xl border border-border bg-card hover:border-primary/50 transition-all flex flex-col gap-4 cursor-pointer shadow-xs group"
-            >
-              <div className="flex justify-between items-start">
-                <div>
-                  <div className="flex items-center gap-2">
-                    <span className="font-mono text-sm font-black text-foreground group-hover:text-primary transition">
-                      {lc.caseCode}
-                    </span>
-                    <span className="px-2 py-0.5 rounded text-[9px] font-black uppercase tracking-wider bg-muted text-foreground">
-                      {labelOf(PLAN_CATEGORIES, lc.planCategory)}
-                    </span>
+        <div className="space-y-6">
+          {filteredCases.map((lc: any) => {
+            const customerName = `${lc.contact?.firstName || ''} ${lc.contact?.lastName || ''}`.trim() || 'Prospect Customer';
+            const mobile = lc.contact?.phone || 'No phone';
+            const quotes = lc.quotations || [];
+            return (
+              <div key={lc.id} className="rounded-xl border bg-card p-5 space-y-4">
+                {/* Header matching Motor */}
+                <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between pb-3 border-b gap-3">
+                  <div>
+                    <div className="text-sm font-bold text-foreground flex items-center gap-2 flex-wrap">
+                      <span>{customerName}</span>
+                      <span className="text-muted-foreground">|</span>
+                      <span className="font-mono text-xs font-black text-primary">{lc.caseCode}</span>
+                      <span className="text-muted-foreground">|</span>
+                      <span className="text-xs font-semibold text-muted-foreground">Life Assured: {lc.lifeAssuredName}</span>
+                    </div>
+                    <div className="text-xs text-muted-foreground mt-0.5">
+                      {mobile} · {labelOf(PLAN_CATEGORIES, lc.planCategory)} · {labelOf(POLICY_FORMS, lc.policyForm)} · {quotes.length} quote{quotes.length === 1 ? '' : 's'}
+                    </div>
                   </div>
-                  <div className="text-sm font-bold text-foreground mt-1.5">
-                    {lc.contact?.firstName} {lc.contact?.lastName}
-                  </div>
-                  <div className="text-xs text-muted-foreground mt-0.5">
-                    Life Assured: <span className="font-semibold text-foreground">{lc.lifeAssuredName}</span> •{' '}
-                    {lc.contact?.phone || 'No phone'}
+                  <div className="flex flex-wrap items-center gap-2">
+                    <button
+                      type="button"
+                      onClick={() => router.push(`/sales/life-quotations/${lc.id}?edit=true`)}
+                      className="cursor-pointer px-3 py-1.5 rounded-md border bg-background hover:bg-muted active:scale-[0.98] transition-all text-xs font-semibold flex items-center gap-1.5"
+                      title="Edit proposal details"
+                    >
+                      <Edit3 className="h-3.5 w-3.5 text-muted-foreground" />
+                      <span>Edit Proposal</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => router.push(`/sales/life-quotations/${lc.id}`)}
+                      className="cursor-pointer px-3 py-1.5 rounded-md border bg-primary text-primary-foreground hover:bg-primary/90 active:scale-[0.98] transition-all text-xs font-semibold flex items-center gap-1.5"
+                    >
+                      <span>Open Workspace</span>
+                      <ChevronRight className="h-3.5 w-3.5" />
+                    </button>
                   </div>
                 </div>
 
-                <div className="flex items-center gap-2">
-                  <button
-                    type="button"
-                    onClick={(e) => {
-                      e.stopPropagation();
-                      router.push(`/sales/life-quotations/${lc.id}?edit=true`);
-                    }}
-                    className="flex items-center gap-1 px-2.5 py-1 rounded-lg border border-border bg-background hover:bg-muted text-[11px] font-bold text-foreground transition"
-                    title="Edit Proposal Details"
-                  >
-                    <Edit3 className="h-3 w-3 text-muted-foreground" />
-                    <span>Edit</span>
-                  </button>
-                  <span
-                    className={`px-2.5 py-1 rounded-full text-[10px] font-black uppercase tracking-wider ${
-                      lc.status === 'CONVERTED'
-                        ? 'bg-purple-500/10 text-purple-600 border border-purple-500/20'
-                        : lc.status === 'ACCEPTED'
-                          ? 'bg-emerald-500/10 text-emerald-600 border border-emerald-500/20'
-                          : lc.status === 'QUOTES_GENERATED'
-                            ? 'bg-blue-500/10 text-blue-600 border border-blue-500/20'
-                            : 'bg-primary/10 text-primary border border-primary/20'
-                    }`}
-                  >
-                    {lc.status}
-                  </span>
+                {/* Embedded Quotes Table matching Motor */}
+                <div className="overflow-x-auto rounded-lg border">
+                  <table className="w-full min-w-[980px] text-xs">
+                    <thead className="bg-muted/60 text-muted-foreground">
+                      <tr className="text-left">
+                        <th className="px-3 py-3 font-semibold">Insurer / Quote</th>
+                        <th className="px-3 py-3 font-semibold">Plan Category</th>
+                        <th className="px-3 py-3 text-right font-semibold">Sum Assured</th>
+                        <th className="px-3 py-3 text-right font-semibold">Term / PPT</th>
+                        <th className="px-3 py-3 text-right font-semibold">Premium</th>
+                        <th className="px-3 py-3 font-semibold">Status</th>
+                        <th className="px-3 py-3 font-semibold">Updated</th>
+                        <th className="px-3 py-3 font-semibold">Actions</th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y">
+                      {quotes.length === 0 ? (
+                        <tr>
+                          <td colSpan={8} className="px-4 py-6 text-center text-muted-foreground">
+                            No quotations created yet for this proposal case.{' '}
+                            <button
+                              type="button"
+                              onClick={() => router.push(`/sales/life-quotations/${lc.id}`)}
+                              className="font-bold text-primary hover:underline ml-1"
+                            >
+                              Add first insurer quote →
+                            </button>
+                          </td>
+                        </tr>
+                      ) : (
+                        quotes.map((quote: any) => {
+                          const isSelected = quote.id === lc.selectedQuoteId;
+                          const submitted = Boolean((quote as any).backOfficeSubmittedAt);
+                          const quoteCategory = resolveQuotePlanCategory(quote, lc.planCategory);
+                          return (
+                            <tr key={quote.id} className={`hover:bg-muted/30 ${isSelected ? 'bg-emerald-500/[0.03]' : ''}`}>
+                              <td className="px-3 py-3">
+                                <div className="font-semibold text-foreground flex items-center gap-1.5">
+                                  <Building2 className="h-3.5 w-3.5 text-primary shrink-0" />
+                                  <span>{quote.insurerName || 'Insurer not recorded'}</span>
+                                </div>
+                                <div className="font-mono text-[10px] text-muted-foreground">{quote.quotationCode}</div>
+                              </td>
+                              <td className="px-3 py-3">
+                                <span className={`inline-flex items-center gap-1 px-2 py-0.5 rounded text-[10px] font-bold border ${getCategoryBadgeStyle(quoteCategory)}`}>
+                                  <Tag className="h-3 w-3" />
+                                  <span>{getLifeCategoryLabel(quoteCategory)}</span>
+                                </span>
+                              </td>
+                              <td className="px-3 py-3 text-right tabular-nums font-medium">
+                                ₹{Number(quote.sumInsured || 0).toLocaleString('en-IN')}
+                              </td>
+                              <td className="px-3 py-3 text-right tabular-nums text-muted-foreground">
+                                {quote.policyTenure}y / {quote.premiumPayingTermYears || quote.policyTenure}y
+                              </td>
+                              <td className="px-3 py-3 text-right font-bold tabular-nums text-foreground">
+                                ₹{Number(quote.totalPremium || 0).toLocaleString('en-IN')}
+                              </td>
+                              <td className="px-3 py-3">
+                                <span className={`inline-flex rounded-full border px-2 py-0.5 text-[10px] font-semibold ${
+                                  isSelected ? 'bg-emerald-500/10 text-emerald-600 border-emerald-500/30 font-bold' : 'bg-muted text-foreground'
+                                }`}>
+                                  {isSelected ? 'SELECTED' : String(quote.status || 'DRAFT').replaceAll('_', ' ')}
+                                </span>
+                                {submitted && <div className="mt-0.5 text-[10px] text-emerald-700 font-medium">Sent to Back Office</div>}
+                              </td>
+                              <td className="px-3 py-3 text-muted-foreground whitespace-nowrap">
+                                {quote.updatedAt ? new Date(quote.updatedAt).toLocaleDateString('en-IN') : '—'}
+                              </td>
+                              <td className="px-3 py-3">
+                                <button
+                                  type="button"
+                                  onClick={() => router.push(`/sales/life-quotations/${lc.id}`)}
+                                  className="cursor-pointer rounded border px-2.5 py-1 text-[11px] font-semibold transition-all hover:bg-muted active:scale-[0.97]"
+                                >
+                                  {isSelected ? 'Manage Proposal' : 'View / Select'}
+                                </button>
+                              </td>
+                            </tr>
+                          );
+                        })
+                      )}
+                    </tbody>
+                  </table>
                 </div>
               </div>
-
-              <div className="grid grid-cols-2 gap-2 text-xs border-t border-border pt-3 mt-auto">
-                <div>
-                  <div className="text-muted-foreground text-[10px] uppercase font-bold">Policy Form</div>
-                  <div className="font-semibold text-foreground">{labelOf(POLICY_FORMS, lc.policyForm)}</div>
-                </div>
-                <div>
-                  <div className="text-muted-foreground text-[10px] uppercase font-bold">Smoker / Health</div>
-                  <div className="font-semibold text-foreground">
-                    {lc.smokerStatus === 'SMOKER' ? 'Smoker' : 'Non-Smoker'} • {lc.heightCm}cm, {lc.weightKg}kg
-                  </div>
-                </div>
-                <div className="col-span-2 flex items-center justify-between mt-2 pt-2 border-t border-border/60">
-                  <div className="flex items-center gap-1.5 text-xs font-semibold text-muted-foreground">
-                    <User className="h-3.5 w-3.5" />
-                    <span>Nominee: {lc.nomineeName || 'Pending'}</span>
-                  </div>
-                  <div className="flex items-center gap-1.5 text-xs font-bold text-primary">
-                    <FileText className="h-3.5 w-3.5" />
-                    <span>{lc.quotations?.length || 0} Quotes Attached</span>
-                  </div>
-                </div>
-              </div>
-            </div>
-          ))}
+            );
+          })}
         </div>
       )}
 

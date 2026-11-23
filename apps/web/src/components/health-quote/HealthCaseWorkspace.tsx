@@ -21,6 +21,7 @@ import {
   UserCheck,
   Wallet,
   X,
+  Building2,
 } from 'lucide-react';
 import { useAuthStore } from '../../store/auth-store';
 import { Address } from '../../types';
@@ -565,152 +566,109 @@ export function HealthCaseWorkspace({ caseId }: { caseId: string }) {
           </div>
         )}
 
-        <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
-          {hc.quotations.map((q: any) => {
-            const p = q.healthMetadata?.premium ?? {};
-            const files = (checklist?.quoteDocuments ?? []).filter((d: any) => d.quotationId === q.id);
-            const selected = hc.selectedQuoteId === q.id;
-            return (
-              <div key={q.id} className={`p-4 rounded-xl border space-y-2 text-xs ${selected ? 'border-emerald-500 bg-emerald-500/5' : ''}`}>
-                <div className="flex justify-between items-start">
-                  <div>
-                    <div className="font-black text-sm">{q.insurerName}</div>
-                    <div className="text-muted-foreground">
-                      {q.healthMetadata?.planName} • {q.quotationCode}
-                    </div>
-                  </div>
-                  {selected && (
-                    <span className="flex items-center gap-1 text-emerald-600 font-black">
-                      <CheckCircle2 className="h-4 w-4" /> Selected
-                    </span>
-                  )}
-                </div>
-                {(q.healthMetadata?.indemnityType || q.healthMetadata?.roomRentCategory) && (
-                  <div className="flex flex-wrap items-center gap-1.5 pt-0.5">
-                    {q.healthMetadata?.indemnityType && (
-                      <span className="px-2 py-0.5 rounded-md bg-sky-500/10 text-sky-700 dark:text-sky-300 font-semibold text-[10px] border border-sky-500/20">
-                        {labelOf(INDEMNITY_TYPE_OPTIONS, q.healthMetadata.indemnityType)}
-                      </span>
-                    )}
-                    {q.healthMetadata?.roomRentCategory && (
-                      <span className="px-2 py-0.5 rounded-md bg-purple-500/10 text-purple-700 dark:text-purple-300 font-semibold text-[10px] border border-purple-500/20">
-                        {labelOf(ROOM_RENT_OPTIONS, q.healthMetadata.roomRentCategory)}
-                      </span>
-                    )}
-                  </div>
-                )}
-                <dl className="grid grid-cols-2 gap-x-3 gap-y-1">
-                  <dt className="text-muted-foreground">Sum insured</dt>
-                  <dd className="font-bold text-right">{inr(q.sumInsured)}</dd>
-                  <dt className="text-muted-foreground">Base premium</dt>
-                  <dd className="font-bold text-right">{inr(p.basePremium)}</dd>
-                  <dt className="text-muted-foreground">Rider premium</dt>
-                  <dd className="font-bold text-right">{inr(p.riderPremium)}</dd>
-                  <dt className="text-muted-foreground">GST ({p.gstRate !== undefined ? Math.round(p.gstRate * 100) : 18}%)</dt>
-                  <dd className="font-bold text-right">{inr(p.gstAmount)}</dd>
-                  <dt className="text-muted-foreground">Total premium</dt>
-                  <dd className="font-black text-right">{inr(p.totalPremium)}</dd>
-                  <dt className="text-muted-foreground">Commission ({p.commissionPercent ?? 0}%)</dt>
-                  <dd className="font-bold text-right">{inr(p.commissionAmount)}</dd>
-                  <dt className="text-muted-foreground">Net payable</dt>
-                  <dd className="font-bold text-right">{inr(p.netPayable)}</dd>
-                </dl>
-                {(q.healthMetadata?.riders ?? []).length > 0 && (
-                  <p className="text-muted-foreground">
-                    Riders: {q.healthMetadata.riders.map((r: any) => `${labelOf(RIDERS, r.rider)} (${inr(r.premium)})`).join(', ')}
-                  </p>
-                )}
-                <div className="space-y-1">
-                  {files.map((f: any) => (
-                    <div key={f.id} className="flex items-center gap-1 text-[11px]">
-                      <FileText className="h-3.5 w-3.5 text-primary" /> {f.document?.originalFileName}
-                      <span className={`ml-auto px-2 rounded-full ${statusStyle[f.verificationStatus === 'VERIFIED' ? 'VERIFIED' : 'UPLOADED']}`}>
-                        {f.verificationStatus}
-                      </span>
-                    </div>
-                  ))}
-                </div>
-                {selected && (
-                  <div className="pt-2 border-t space-y-2">
-                    {q.motorPaymentRecord?.status === 'PAID' ? (
-                      <div className="p-2.5 rounded-xl bg-emerald-500/10 border border-emerald-500/20 text-emerald-700 space-y-1">
-                        <div className="flex items-center justify-between font-bold">
-                          <span className="flex items-center gap-1">
-                            <CheckCircle2 className="h-3.5 w-3.5 text-emerald-600" /> Premium Paid & Reconciled
+        <div className="overflow-x-auto rounded-xl border bg-card shadow-xs">
+          <table className="w-full min-w-[980px] text-xs">
+            <thead className="bg-muted/60 text-muted-foreground">
+              <tr className="text-left">
+                <th className="px-3 py-3 font-semibold">Insurer / Quote</th>
+                <th className="px-3 py-3 font-semibold">Cover / Plan</th>
+                <th className="px-3 py-3 text-right font-semibold">Sum Insured</th>
+                <th className="px-3 py-3 text-right font-semibold">Base Premium</th>
+                <th className="px-3 py-3 text-right font-semibold">Riders</th>
+                <th className="px-3 py-3 text-right font-semibold">GST</th>
+                <th className="px-3 py-3 text-right font-semibold">Total Premium</th>
+                <th className="px-3 py-3 font-semibold">Status</th>
+                <th className="px-3 py-3 font-semibold">Actions</th>
+              </tr>
+            </thead>
+            <tbody className="divide-y">
+              {hc.quotations.map((q: any) => {
+                const p = q.healthMetadata?.premium ?? {};
+                const files = (checklist?.quoteDocuments ?? []).filter((d: any) => d.quotationId === q.id);
+                const selected = hc.selectedQuoteId === q.id;
+                const submitted = Boolean(q.backOfficeSubmittedAt);
+                return (
+                  <tr key={q.id} className={`hover:bg-muted/30 ${selected ? 'bg-emerald-500/[0.04]' : ''}`}>
+                    <td className="px-3 py-3">
+                      <div className="font-semibold text-foreground flex items-center gap-1.5">
+                        <Building2 className="h-3.5 w-3.5 text-primary shrink-0" />
+                        <span>{q.insurerName || 'Insurer not recorded'}</span>
+                      </div>
+                      <div className="font-mono text-[10px] text-muted-foreground">{q.quotationCode}</div>
+                      {files.length > 0 && (
+                        <div className="flex items-center gap-1 text-[10px] text-muted-foreground mt-1">
+                          <FileText className="h-3 w-3 text-primary" />
+                          <span>{files.length} document{files.length === 1 ? '' : 's'}</span>
+                        </div>
+                      )}
+                    </td>
+                    <td className="px-3 py-3">
+                      <div className="font-medium text-foreground">{q.healthMetadata?.planName || q.productType || 'Health Plan'}</div>
+                      <div className="flex flex-wrap items-center gap-1 mt-1">
+                        {q.healthMetadata?.indemnityType && (
+                          <span className="px-1.5 py-0.5 rounded text-[9px] font-semibold bg-sky-500/10 text-sky-700 dark:text-sky-300 border border-sky-500/20">
+                            {labelOf(INDEMNITY_TYPE_OPTIONS, q.healthMetadata.indemnityType)}
                           </span>
-                          <span className="font-mono">{inr(Number(q.motorPaymentRecord.amount))}</span>
-                        </div>
-                        <div className="text-[10px] text-muted-foreground flex flex-wrap gap-x-2">
-                          <span>Mode: <b>{q.motorPaymentRecord.paymentMethod}</b></span>
-                          <span>Ref: <b className="font-mono">{q.motorPaymentRecord.referenceNumber}</b></span>
-                          {q.motorPaymentRecord.paidAt && (
-                            <span>Date: <b>{new Date(q.motorPaymentRecord.paidAt).toLocaleDateString('en-IN')}</b></span>
-                          )}
-                        </div>
-                      </div>
-                    ) : q.motorPaymentRecord?.status === 'UNDER_PROCESS' ? (
-                      <div className="p-2.5 rounded-xl bg-amber-500/10 border border-amber-500/20 text-amber-700 space-y-1">
-                        <div className="flex items-center justify-between font-bold">
-                          <span className="flex items-center gap-1">
-                            <Clock className="h-3.5 w-3.5 text-amber-600" /> Payment Under Verification
+                        )}
+                        {q.healthMetadata?.roomRentCategory && (
+                          <span className="px-1.5 py-0.5 rounded text-[9px] font-semibold bg-purple-500/10 text-purple-700 dark:text-purple-300 border border-purple-500/20">
+                            {labelOf(ROOM_RENT_OPTIONS, q.healthMetadata.roomRentCategory)}
                           </span>
-                          <span className="font-mono">{inr(Number(q.motorPaymentRecord.amount))}</span>
-                        </div>
-                        <div className="text-[10px] text-muted-foreground flex flex-wrap gap-x-2">
-                          <span>Mode: <b>{q.motorPaymentRecord.paymentMethod}</b></span>
-                          <span>Ref: <b className="font-mono">{q.motorPaymentRecord.referenceNumber}</b></span>
-                        </div>
+                        )}
                       </div>
-                    ) : (
-                      <div className="p-2.5 rounded-xl bg-rose-500/10 border border-rose-500/20 text-rose-700 flex items-center justify-between">
-                        <span className="flex items-center gap-1 font-bold">
-                          <AlertCircle className="h-3.5 w-3.5 text-rose-600" /> Payment Pending
-                        </span>
-                        <span className="text-[10px] text-muted-foreground">Due: {inr(p.totalPremium || q.totalPremium)}</span>
+                    </td>
+                    <td className="px-3 py-3 text-right tabular-nums font-medium">
+                      {inr(q.sumInsured)}
+                    </td>
+                    <td className="px-3 py-3 text-right tabular-nums text-muted-foreground">
+                      {inr(p.basePremium)}
+                    </td>
+                    <td className="px-3 py-3 text-right tabular-nums text-muted-foreground">
+                      {inr(p.riderPremium)}
+                    </td>
+                    <td className="px-3 py-3 text-right tabular-nums text-muted-foreground">
+                      {inr(p.gstAmount)}
+                    </td>
+                    <td className="px-3 py-3 text-right font-bold tabular-nums text-foreground">
+                      {inr(p.totalPremium || q.totalPremium)}
+                    </td>
+                    <td className="px-3 py-3">
+                      <span className={`inline-flex rounded-full border px-2 py-0.5 text-[10px] font-semibold ${
+                        selected ? 'bg-emerald-500/10 text-emerald-600 border-emerald-500/30 font-bold' : 'bg-muted text-foreground'
+                      }`}>
+                        {selected ? 'SELECTED' : String(q.status || 'DRAFT').replaceAll('_', ' ')}
+                      </span>
+                      {submitted && <div className="mt-0.5 text-[10px] text-emerald-700 font-medium">Sent to Back Office</div>}
+                    </td>
+                    <td className="px-3 py-3">
+                      <div className="flex flex-wrap items-center gap-1.5">
+                        <UploadButton
+                          label="Upload Quote"
+                          busy={uploadingKey === q.id}
+                          onFile={(file) => upload(q.id, file, 'QUOTE_DOCUMENT', q.id)}
+                        />
+                        {hc.status === 'QUOTED' && !selected && (
+                          <button
+                            type="button"
+                            disabled={selectMutation.isPending}
+                            onClick={() => selectMutation.mutate(q.id)}
+                            className="cursor-pointer rounded border border-primary text-primary hover:bg-primary hover:text-primary-foreground px-2.5 py-1 text-[11px] font-bold transition-all disabled:opacity-50"
+                          >
+                            Select
+                          </button>
+                        )}
+                        {selected && (
+                          <span className="flex items-center gap-1 text-[11px] font-bold text-emerald-600">
+                            <CheckCircle2 className="h-3.5 w-3.5" /> Winning
+                          </span>
+                        )}
                       </div>
-                    )}
-                    {canQuotationRecordPayment(q) ? (
-                      <button
-                        type="button"
-                        onClick={() => openPaymentModal(q)}
-                        className="w-full flex items-center justify-center gap-1.5 px-3 py-1.5 rounded-lg bg-primary text-primary-foreground text-xs font-bold hover:bg-primary/90 transition shadow-sm"
-                      >
-                        <Wallet className="h-3.5 w-3.5" />
-                        {q.motorPaymentRecord?.status === 'UNDER_PROCESS'
-                          ? (isBackOfficeOrAdmin ? 'Verify & Mark Paid' : 'Update Payment Details')
-                          : 'Record Payment'}
-                      </button>
-                    ) : q.motorPaymentRecord?.status === 'PAID' ? (
-                      <div className="w-full text-center px-3 py-1.5 rounded-lg bg-emerald-500/10 text-emerald-700 text-xs font-bold border border-emerald-500/20">
-                        Payment Recorded (PAID)
-                      </div>
-                    ) : (
-                      <div className="w-full text-center px-3 py-1.5 rounded-lg bg-muted text-muted-foreground text-[11px] font-medium border">
-                        {q.backOfficeSubmittedAt ? 'Awaiting Back Office Approval' : 'Send to Back Office First'}
-                      </div>
-                    )}
-                  </div>
-                )}
-                <div className="flex gap-2 pt-1">
-                  <UploadButton
-                    label="Upload Quote"
-                    busy={uploadingKey === q.id}
-                    onFile={(file) => upload(q.id, file, 'QUOTE_DOCUMENT', q.id)}
-                  />
-                  {hc.status === 'QUOTED' && (
-                    <button
-                      type="button"
-                      disabled={selectMutation.isPending}
-                      onClick={() => selectMutation.mutate(q.id)}
-                      className="px-3 py-1.5 rounded-lg bg-primary text-primary-foreground text-[11px] font-bold disabled:opacity-50"
-                    >
-                      Select this quote
-                    </button>
-                  )}
-                </div>
-              </div>
-            );
-          })}
+                    </td>
+                  </tr>
+                );
+              })}
+            </tbody>
+          </table>
         </div>
       </div>
 

@@ -9,6 +9,7 @@ import {
   isMinor,
   labelOf,
   PLAN_CATEGORIES,
+  resolveQuotePlanCategory,
   SECTION_A_FIELDS,
 } from './lifeFormConfig';
 
@@ -102,6 +103,28 @@ describe('Life Insurance Form Config & Underwriting Helpers', () => {
     expect(getCategoryBadgeStyle('CHILD_PLAN')).toContain('text-rose-700');
     expect(getCategoryBadgeStyle('ANNUITY_PENSION')).toContain('text-teal-700');
     expect(getCategoryBadgeStyle('Term Life Insurance')).toContain('text-blue-700');
+    expect(getCategoryBadgeStyle('INDIVIDUAL_PURE_RISK')).toContain('text-blue-700');
+  });
+
+  it('resolves quote plan category safely without confusing policyType INDIVIDUAL_PURE_RISK', () => {
+    // Quote with lifeMetadata.planCategory
+    expect(
+      resolveQuotePlanCategory({ lifeMetadata: { planCategory: 'ULIP' } }, 'TERM_LIFE')
+    ).toBe('ULIP');
+
+    // Quote with lifePlanCategory from Prisma enum
+    expect(
+      resolveQuotePlanCategory({ lifePlanCategory: 'SAVINGS_PLANS' }, 'TERM_LIFE')
+    ).toBe('SAVINGS_PLANS');
+
+    // Quote with only lifePolicyType: INDIVIDUAL_PURE_RISK (must NOT return INDIVIDUAL_PURE_RISK)
+    expect(
+      resolveQuotePlanCategory({ lifePolicyType: 'INDIVIDUAL_PURE_RISK' }, 'TERM_LIFE')
+    ).toBe('TERM_LIFE');
+
+    // Quote with null/undefined values falling back to case category
+    expect(resolveQuotePlanCategory({}, 'CHILD_PLAN')).toBe('CHILD_PLAN');
+    expect(resolveQuotePlanCategory(null, 'WHOLE_LIFE')).toBe('WHOLE_LIFE');
   });
 });
 

@@ -544,9 +544,35 @@ export class LifeQuotationCaseService {
       );
     }
 
+    // Resolve plan category for this specific quote (falls back to case category)
+    const rawQuoteCategory = dto.planCategory || (dto.metadata as any)?.planCategory;
+    const categoryMap: Record<string, LifePlanCategory> = {
+      TERM_LIFE: LifePlanCategory.TERM_INSURANCE,
+      TERM_WITH_ROP: LifePlanCategory.TERM_INSURANCE,
+      ULIP: LifePlanCategory.INVESTMENT_PLANS,
+      ENDOWMENT: LifePlanCategory.SAVINGS_PLANS,
+      MONEY_BACK: LifePlanCategory.SAVINGS_PLANS,
+      WHOLE_LIFE: LifePlanCategory.WHOLE_LIFE,
+      CHILD_PLAN: LifePlanCategory.CHILD_FUTURE,
+      ANNUITY_PENSION: LifePlanCategory.ANNUITY,
+      TERM_INSURANCE: LifePlanCategory.TERM_INSURANCE,
+      INVESTMENT_PLANS: LifePlanCategory.INVESTMENT_PLANS,
+      SAVINGS_PLANS: LifePlanCategory.SAVINGS_PLANS,
+      RETIREMENT_PENSION: LifePlanCategory.RETIREMENT_PENSION,
+      CHILD_FUTURE: LifePlanCategory.CHILD_FUTURE,
+      ANNUITY: LifePlanCategory.ANNUITY,
+      GROUP_INSURANCE: LifePlanCategory.GROUP_INSURANCE,
+    };
+    const effectivePlanCategory: LifePlanCategory = rawQuoteCategory
+      ? categoryMap[rawQuoteCategory] ||
+        (Object.values(LifePlanCategory).includes(rawQuoteCategory as any)
+          ? (rawQuoteCategory as LifePlanCategory)
+          : lifeCase.planCategory)
+      : lifeCase.planCategory;
+
     // Authoritative Financial Calculation
     const calcResult = this.calculationService.calculate({
-      planCategory: lifeCase.planCategory,
+      planCategory: effectivePlanCategory,
       basePremium: dto.basePremium,
       discountAmount: dto.discountAmount,
       brokeragePercent: dto.brokeragePercent,
@@ -579,7 +605,7 @@ export class LifeQuotationCaseService {
           premiumPaymentType: dto.premiumPaymentType,
           premiumFrequency: dto.premiumFrequency,
           lifeCaseId: lifeCase.id,
-          lifePlanCategory: lifeCase.planCategory,
+          lifePlanCategory: effectivePlanCategory,
           contactId: lifeCase.contactId,
           agentId: lifeCase.agentId,
           agentExternalCodeId: lifeCase.agentExternalCodeId,
@@ -588,7 +614,10 @@ export class LifeQuotationCaseService {
           expiryDate: new Date(Date.now() + 30 * 24 * 60 * 60 * 1000), // 30-day quote validity
           calculationSnapshot: {
             ...calcResult.calculationSnapshot,
-            quotationMetadata: dto.metadata || {},
+            quotationMetadata: {
+              ...(dto.metadata || {}),
+              planCategory: rawQuoteCategory || effectivePlanCategory,
+            },
           },
           lifeMetadata: {
             insurerName: dto.insurerName,
@@ -598,6 +627,7 @@ export class LifeQuotationCaseService {
             lifePolicyType: dto.lifePolicyType,
             premiumPaymentType: dto.premiumPaymentType,
             premiumFrequency: dto.premiumFrequency,
+            planCategory: rawQuoteCategory || effectivePlanCategory,
             ...(dto.metadata || {}),
           },
         },
@@ -685,16 +715,11 @@ export class LifeQuotationCaseService {
         },
       });
 
-      // 2. Mark winning quotation as ACCEPTED and explicitly submit to Back Office
-      const now = new Date();
+      // 2. Mark winning quotation as ACCEPTED
       await tx.quotation.update({
         where: { id: quotationId },
         data: {
           status: QuotationStatus.ACCEPTED,
-          backOfficeSubmittedAt: now,
-          backOfficeSubmittedById: user.userId || user.id,
-          workflowState: 'PROPOSAL_APPROVED' as any,
-          issuanceStatus: 'PAYMENT_PENDING' as any,
         },
       });
 

@@ -77,8 +77,34 @@ const LABEL_TO_KEY_MAP: Record<string, string> = {
   'Annuity / Pension Plan': 'ANNUITY_PENSION',
 };
 
+export function resolveQuotePlanCategory(quote: any, fallbackCaseCategory?: string | null): string {
+  if (!quote) return fallbackCaseCategory || 'TERM_LIFE';
+  const meta = quote.lifeMetadata || quote.metadata || quote.calculationSnapshot?.quotationMetadata;
+  const candidate =
+    meta?.planCategory ||
+    quote.lifePlanCategory ||
+    quote.planCategory ||
+    meta?.planName ||
+    fallbackCaseCategory ||
+    'TERM_LIFE';
+
+  if (candidate === 'INDIVIDUAL_PURE_RISK' || candidate === 'GROUP_LIFE') {
+    return fallbackCaseCategory || 'TERM_LIFE';
+  }
+  if (candidate === 'JOINT_LIFE_ANNUITY') {
+    return 'ANNUITY_PENSION';
+  }
+  return candidate;
+}
+
 export function getLifeCategoryLabel(category?: string | null): string {
   if (!category) return 'Term Life Insurance';
+  if (category === 'INDIVIDUAL_PURE_RISK' || category === 'GROUP_LIFE') {
+    return 'Term Life Insurance';
+  }
+  if (category === 'JOINT_LIFE_ANNUITY') {
+    return 'Annuity / Pension Plan';
+  }
   if (PRISMA_TO_CATEGORY_LABEL_MAP[category]) {
     return PRISMA_TO_CATEGORY_LABEL_MAP[category];
   }
@@ -89,6 +115,12 @@ export function getLifeCategoryLabel(category?: string | null): string {
 
 export function getCategoryBadgeStyle(category?: string | null): string {
   if (!category) return 'bg-blue-500/10 text-blue-700 border-blue-500/20 dark:text-blue-400';
+  if (category === 'INDIVIDUAL_PURE_RISK' || category === 'GROUP_LIFE') {
+    return 'bg-blue-500/10 text-blue-700 border-blue-500/20 dark:text-blue-400';
+  }
+  if (category === 'JOINT_LIFE_ANNUITY') {
+    return 'bg-teal-500/10 text-teal-700 border-teal-500/20 dark:text-teal-400';
+  }
   const normalizedKey = LABEL_TO_KEY_MAP[category] || category;
   switch (normalizedKey) {
     case 'TERM_LIFE':
