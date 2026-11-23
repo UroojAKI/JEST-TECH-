@@ -2,6 +2,8 @@ import { describe, expect, it } from 'vitest';
 import {
   AVAILABLE_LIFE_INSURERS,
   calculateBmi,
+  getCategoryBadgeStyle,
+  getLifeCategoryLabel,
   isJointLifeAnnuity,
   isMaskedPii,
   isMinor,
@@ -83,6 +85,23 @@ describe('Life Insurance Form Config & Underwriting Helpers', () => {
     expect(names).toContain('Life Insurance Corporation of India (LIC)');
     expect(names).toContain('SBI Life Insurance Co.');
     expect(names).toContain('OTHER');
+  });
+
+  it('maps plan categories and Prisma enums to descriptive labels and badge styles', () => {
+    expect(getLifeCategoryLabel('TERM_LIFE')).toBe('Term Life Insurance');
+    expect(getLifeCategoryLabel('TERM_WITH_ROP')).toBe('Term with Return of Premium (TROP)');
+    expect(getLifeCategoryLabel('ULIP')).toBe('Unit Linked Insurance Plan (ULIP)');
+    expect(getLifeCategoryLabel('ENDOWMENT')).toBe('Endowment Plan');
+    expect(getLifeCategoryLabel('TERM_INSURANCE')).toBe('Term Life Insurance');
+    expect(getLifeCategoryLabel(null)).toBe('Term Life Insurance');
+
+    expect(getCategoryBadgeStyle('TERM_LIFE')).toContain('text-blue-700');
+    expect(getCategoryBadgeStyle('ULIP')).toContain('text-emerald-700');
+    expect(getCategoryBadgeStyle('ENDOWMENT')).toContain('text-amber-700');
+    expect(getCategoryBadgeStyle('WHOLE_LIFE')).toContain('text-purple-700');
+    expect(getCategoryBadgeStyle('CHILD_PLAN')).toContain('text-rose-700');
+    expect(getCategoryBadgeStyle('ANNUITY_PENSION')).toContain('text-teal-700');
+    expect(getCategoryBadgeStyle('Term Life Insurance')).toContain('text-blue-700');
   });
 });
 

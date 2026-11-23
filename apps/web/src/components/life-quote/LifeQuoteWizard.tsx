@@ -476,6 +476,7 @@ export function LifeQuoteWizard({
           discountAmount: quotationPricing.discountAmount,
           totalAmount: quotationPricing.totalAmount,
           payableAmount: quotationPricing.payableAmount,
+          planCategory: planCategory,
           planName: labelOf(PLAN_CATEGORIES, planCategory),
         },
       };

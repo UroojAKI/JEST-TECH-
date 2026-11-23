@@ -34,6 +34,7 @@ import {
   Calculator,
   Percent,
   FileCheck,
+  Tag,
 } from 'lucide-react';
 import { lifeQuotationRepository } from '../../repositories/life-quotation.repository';
 import { quotationsRepository } from '../../repositories/quotations.repository';
@@ -58,6 +59,8 @@ import {
   isMinor,
   calculateBmi,
   labelOf,
+  getLifeCategoryLabel,
+  getCategoryBadgeStyle,
 } from './lifeFormConfig';
 import { FieldLabel, inputCls, LifeFields, YesNo } from './LifeFields';
 
@@ -924,11 +927,29 @@ export function LifeCaseWorkspace({ caseId }: { caseId: string }) {
                   <CheckCircle2 className="h-6 w-6" />
                 </div>
                 <div>
-                  <div className="flex items-center gap-2">
+                  <div className="flex items-center gap-2 flex-wrap">
                     <span className="text-[10px] font-black uppercase tracking-wider px-2 py-0.5 rounded bg-emerald-600 text-white">
                       Selected Winning Quotation
                     </span>
                     <span className="font-mono text-xs font-bold text-foreground">{selectedQuote.quotationCode}</span>
+                    {(() => {
+                      const selectedCat =
+                        (selectedQuote as any).metadata?.planCategory ||
+                        (selectedQuote as any).planCategory ||
+                        (selectedQuote as any).metadata?.planName ||
+                        (selectedQuote as any).lifePolicyType ||
+                        lifeCase.planCategory;
+                      return (
+                        <span
+                          className={`inline-flex items-center gap-1 px-2.5 py-0.5 rounded-md text-[10px] font-bold border tracking-wide ${getCategoryBadgeStyle(
+                            selectedCat
+                          )}`}
+                        >
+                          <Tag className="h-3 w-3" />
+                          <span>{getLifeCategoryLabel(selectedCat)}</span>
+                        </span>
+                      );
+                    })()}
                   </div>
                   <h3 className="text-lg font-black text-foreground mt-1">{selectedQuote.insurerName}</h3>
                   <p className="text-xs text-muted-foreground">
@@ -1007,6 +1028,13 @@ export function LifeCaseWorkspace({ caseId }: { caseId: string }) {
               {lifeCase.quotations.map((quote: any) => {
                 const isSelected = quote.id === lifeCase.selectedQuoteId;
                 const isAccepted = quote.status === 'ACCEPTED';
+                const quoteCategory =
+                  quote.metadata?.planCategory ||
+                  quote.planCategory ||
+                  quote.metadata?.planName ||
+                  quote.lifePolicyType ||
+                  lifeCase.planCategory;
+
                 return (
                   <div
                     key={quote.id}
@@ -1018,23 +1046,37 @@ export function LifeCaseWorkspace({ caseId }: { caseId: string }) {
                   >
                     <div>
                       {/* Quote Card Header */}
-                      <div className="flex items-start justify-between gap-2 border-b border-border pb-3">
-                        <div>
-                          <div className="flex items-center gap-1.5">
-                            <Building2 className="h-3.5 w-3.5 text-primary" />
-                            <span className="font-black text-sm text-foreground">{quote.insurerName}</span>
+                      <div className="border-b border-border pb-3 space-y-2">
+                        <div className="flex items-start justify-between gap-2">
+                          <div>
+                            <div className="flex items-center gap-1.5">
+                              <Building2 className="h-3.5 w-3.5 text-primary" />
+                              <span className="font-black text-sm text-foreground">{quote.insurerName}</span>
+                            </div>
+                            <span className="font-mono text-[10px] text-muted-foreground">{quote.quotationCode}</span>
                           </div>
-                          <span className="font-mono text-[10px] text-muted-foreground">{quote.quotationCode}</span>
+                          <span
+                            className={`px-2 py-0.5 rounded-full text-[9px] font-black uppercase tracking-wider shrink-0 ${
+                              isSelected
+                                ? 'bg-emerald-500/10 text-emerald-600 border border-emerald-500/20'
+                                : 'bg-muted text-muted-foreground'
+                            }`}
+                          >
+                            {isSelected ? 'SELECTED' : quote.status}
+                          </span>
                         </div>
-                        <span
-                          className={`px-2 py-0.5 rounded-full text-[9px] font-black uppercase tracking-wider ${
-                            isSelected
-                              ? 'bg-emerald-500/10 text-emerald-600 border border-emerald-500/20'
-                              : 'bg-muted text-muted-foreground'
-                          }`}
-                        >
-                          {isSelected ? 'SELECTED' : quote.status}
-                        </span>
+
+                        {/* Plan Category Badge */}
+                        <div className="flex items-center gap-1.5 flex-wrap">
+                          <span
+                            className={`inline-flex items-center gap-1 px-2.5 py-0.5 rounded-md text-[10px] font-bold border tracking-wide ${getCategoryBadgeStyle(
+                              quoteCategory
+                            )}`}
+                          >
+                            <Tag className="h-3 w-3" />
+                            <span>{getLifeCategoryLabel(quoteCategory)}</span>
+                          </span>
+                        </div>
                       </div>
 
                       {/* Pricing Breakdown */}
@@ -2436,7 +2478,7 @@ export function LifeCaseWorkspace({ caseId }: { caseId: string }) {
               </div>
               <div className="flex justify-between">
                 <span className="text-muted-foreground">Insurer / Plan:</span>
-                <span className="font-semibold text-foreground">{selectedQuote?.insurerName} · {selectedQuote?.title || lifeCase.planCategory}</span>
+                <span className="font-semibold text-foreground">{selectedQuote?.insurerName} · {selectedQuote?.title || getLifeCategoryLabel((selectedQuote as any)?.metadata?.planCategory || lifeCase.planCategory)}</span>
               </div>
               <div className="flex justify-between">
                 <span className="text-muted-foreground">Sum Assured:</span>

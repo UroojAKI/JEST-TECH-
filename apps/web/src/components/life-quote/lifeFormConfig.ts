@@ -48,6 +48,76 @@ export const CATEGORY_TO_PRISMA_MAP: Record<string, string> = {
   GROUP_INSURANCE: 'GROUP_INSURANCE',
 };
 
+export const PRISMA_TO_CATEGORY_LABEL_MAP: Record<string, string> = {
+  TERM_LIFE: 'Term Life Insurance',
+  TERM_WITH_ROP: 'Term with Return of Premium (TROP)',
+  ULIP: 'Unit Linked Insurance Plan (ULIP)',
+  ENDOWMENT: 'Endowment Plan',
+  MONEY_BACK: 'Money Back Plan',
+  WHOLE_LIFE: 'Whole Life Insurance',
+  CHILD_PLAN: 'Child Insurance Plan',
+  ANNUITY_PENSION: 'Annuity / Pension Plan',
+  TERM_INSURANCE: 'Term Life Insurance',
+  SAVINGS_PLANS: 'Savings / Endowment Plan',
+  INVESTMENT_PLANS: 'Unit Linked Insurance Plan (ULIP)',
+  RETIREMENT_PENSION: 'Retirement / Pension Plan',
+  CHILD_FUTURE: 'Child Insurance Plan',
+  ANNUITY: 'Annuity / Pension Plan',
+  GROUP_INSURANCE: 'Group Insurance',
+};
+
+const LABEL_TO_KEY_MAP: Record<string, string> = {
+  'Term Life Insurance': 'TERM_LIFE',
+  'Term with Return of Premium (TROP)': 'TERM_WITH_ROP',
+  'Unit Linked Insurance Plan (ULIP)': 'ULIP',
+  'Endowment Plan': 'ENDOWMENT',
+  'Money Back Plan': 'MONEY_BACK',
+  'Whole Life Insurance': 'WHOLE_LIFE',
+  'Child Insurance Plan': 'CHILD_PLAN',
+  'Annuity / Pension Plan': 'ANNUITY_PENSION',
+};
+
+export function getLifeCategoryLabel(category?: string | null): string {
+  if (!category) return 'Term Life Insurance';
+  if (PRISMA_TO_CATEGORY_LABEL_MAP[category]) {
+    return PRISMA_TO_CATEGORY_LABEL_MAP[category];
+  }
+  const found = PLAN_CATEGORIES.find((c) => c.value === category);
+  if (found) return found.label;
+  return category;
+}
+
+export function getCategoryBadgeStyle(category?: string | null): string {
+  if (!category) return 'bg-blue-500/10 text-blue-700 border-blue-500/20 dark:text-blue-400';
+  const normalizedKey = LABEL_TO_KEY_MAP[category] || category;
+  switch (normalizedKey) {
+    case 'TERM_LIFE':
+    case 'TERM_INSURANCE':
+      return 'bg-blue-500/10 text-blue-700 border-blue-500/20 dark:text-blue-400';
+    case 'TERM_WITH_ROP':
+      return 'bg-indigo-500/10 text-indigo-700 border-indigo-500/20 dark:text-indigo-400';
+    case 'ULIP':
+    case 'INVESTMENT_PLANS':
+      return 'bg-emerald-500/10 text-emerald-700 border-emerald-500/20 dark:text-emerald-400';
+    case 'ENDOWMENT':
+    case 'SAVINGS_PLANS':
+      return 'bg-amber-500/10 text-amber-700 border-amber-500/20 dark:text-amber-400';
+    case 'MONEY_BACK':
+      return 'bg-cyan-500/10 text-cyan-700 border-cyan-500/20 dark:text-cyan-400';
+    case 'WHOLE_LIFE':
+      return 'bg-purple-500/10 text-purple-700 border-purple-500/20 dark:text-purple-400';
+    case 'CHILD_PLAN':
+    case 'CHILD_FUTURE':
+      return 'bg-rose-500/10 text-rose-700 border-rose-500/20 dark:text-rose-400';
+    case 'ANNUITY_PENSION':
+    case 'ANNUITY':
+    case 'RETIREMENT_PENSION':
+      return 'bg-teal-500/10 text-teal-700 border-teal-500/20 dark:text-teal-400';
+    default:
+      return 'bg-primary/10 text-primary border-primary/20';
+  }
+}
+
 export const PLAN_CATEGORIES: Option[] = [
   { value: 'TERM_LIFE', label: 'Term Life Insurance', hint: 'Pure risk death benefit protection for specified term' },
   { value: 'TERM_WITH_ROP', label: 'Term with Return of Premium (TROP)', hint: 'Pure risk cover + 100% refund of premium on survival' },
