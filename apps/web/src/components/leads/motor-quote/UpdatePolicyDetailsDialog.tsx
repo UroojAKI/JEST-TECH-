@@ -319,7 +319,6 @@ export function UpdatePolicyDetailsDialog({
           } else if (healthMeta.members && Array.isArray(healthMeta.members)) {
             setMembersList(healthMeta.members);
           }
-          }
         }
 
         // Pre-populate Structured Address (DEC-06)
