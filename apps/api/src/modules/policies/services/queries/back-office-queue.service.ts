@@ -170,7 +170,7 @@ export class BackOfficeQueueService {
           quotationId?: string;
           page?: number;
           limit?: number;
-          productType?: 'MOTOR' | 'HEALTH';
+          productType?: 'MOTOR' | 'HEALTH' | 'LIFE';
         },
     maybeParams?: {
       search?: string;
@@ -178,13 +178,13 @@ export class BackOfficeQueueService {
       quotationId?: string;
       page?: number;
       limit?: number;
-      productType?: 'MOTOR' | 'HEALTH';
+      productType?: 'MOTOR' | 'HEALTH' | 'LIFE';
     },
   ) {
     try {
       let actor: ActorContext | undefined;
       let params:
-        | { search?: string; status?: string; quotationId?: string; page?: number; limit?: number; productType?: 'MOTOR' | 'HEALTH' }
+        | { search?: string; status?: string; quotationId?: string; page?: number; limit?: number; productType?: 'MOTOR' | 'HEALTH' | 'LIFE' }
         | undefined;
 
       if (

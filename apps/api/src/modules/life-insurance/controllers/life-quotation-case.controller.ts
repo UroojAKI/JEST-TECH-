@@ -8,6 +8,7 @@ import {
   ParseUUIDPipe,
   Patch,
   Post,
+  Put,
   Query,
   UseGuards,
 } from '@nestjs/common';
@@ -59,6 +60,7 @@ export class LifeQuotationCaseController {
     return this.caseService.getCase(id, user);
   }
 
+  @Put(':id')
   @Patch(':id')
   @ApiOperation({ summary: 'Update Life proposal case details' })
   updateCase(

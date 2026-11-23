@@ -182,9 +182,11 @@ export class QuotationCompletionService {
     });
 
     const isHealth = quotation.productType === 'HEALTH' || Boolean(quotation.healthCaseId);
+    const isLife = quotation.productType === 'LIFE' || Boolean(quotation.lifeCaseId);
+    const isNonMotor = isHealth || isLife;
 
     // ── SECTION 2: Vehicle Technical Details (Motor Only) ──────────────
-    if (!isHealth) {
+    if (!isNonMotor) {
       const vehicleMissing: MissingFieldItem[] = [];
       const vehicleApplicable = 5;
       let vehicleCompleted = 0;
@@ -254,10 +256,13 @@ export class QuotationCompletionService {
       (isHealth
         ? (quotation.healthMetadata as any)?.policyForm ||
           quotation.healthPlanCategory
+        : isLife
+        ? (quotation.lifeMetadata as any)?.policyForm ||
+          quotation.lifePlanCategory
         : null);
     const normalizedPolicyType = String(effectivePolicyType || '').toUpperCase();
     const isThirdPartyOnly =
-      !isHealth &&
+      !isNonMotor &&
       (normalizedPolicyType === 'TP_ONLY' ||
         normalizedPolicyType === 'THIRD_PARTY_ONLY');
     const coverageApplicable = isThirdPartyOnly ? 2 : 3;
@@ -269,7 +274,7 @@ export class QuotationCompletionService {
       else
         coverageMissing.push({
           field: 'sumInsured',
-          label: isHealth ? 'Sum Insured' : 'Insured Declared Value (IDV)',
+          label: isHealth ? 'Sum Insured' : isLife ? 'Sum Assured' : 'Insured Declared Value (IDV)',
           requiredFor: 'QUOTATION_CREATION',
         });
     }
@@ -278,7 +283,7 @@ export class QuotationCompletionService {
     else
       coverageMissing.push({
         field: 'policyType',
-        label: isHealth ? 'Plan Form / Category Selection' : 'Policy Type Selection',
+        label: isNonMotor ? 'Plan Form / Category Selection' : 'Policy Type Selection',
         requiredFor: 'QUOTATION_CREATION',
       });
 

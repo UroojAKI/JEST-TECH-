@@ -251,6 +251,7 @@ export class QuotationController {
       include: {
         case: { select: { id: true, selectedQuoteId: true } },
         healthCase: { select: { id: true, selectedQuoteId: true } },
+        lifeCase: { select: { id: true, selectedQuoteId: true } },
       },
     });
     if (!quotation) {
@@ -260,7 +261,7 @@ export class QuotationController {
     let normalizedInsurerName = String(quotation.insurerName || '').trim().toLowerCase();
     if (!quotation.insurerId && normalizedInsurerName && normalizedInsurerName !== 'partner insurer') {
       // Auto-heal missing insurerId by resolving against active Insurer master
-      const matched = await this.prisma.insurer.findFirst({
+      let matched = await this.prisma.insurer.findFirst({
         where: {
           OR: [
             { name: { equals: quotation.insurerName.trim(), mode: 'insensitive' } },
@@ -270,6 +271,22 @@ export class QuotationController {
           isActive: true,
         },
       });
+
+      if (!matched && quotation.insurerName.trim()) {
+        const sanitizedCode = quotation.insurerName.trim().toUpperCase().replace(/[^A-Z0-9]/g, '_').slice(0, 30);
+        try {
+          matched = await this.prisma.insurer.create({
+            data: {
+              name: quotation.insurerName.trim(),
+              code: `${sanitizedCode}_${Date.now().toString(36).toUpperCase()}`,
+              isActive: true,
+            },
+          });
+        } catch {
+          matched = await this.prisma.insurer.findFirst({ where: { isActive: true } });
+        }
+      }
+
       if (matched) {
         await this.prisma.quotation.update({
           where: { id: quotation.id },
@@ -306,12 +323,26 @@ export class QuotationController {
     if (quotation.healthCase && quotation.healthCase.selectedQuoteId !== id) {
       throw new BadRequestException('Select this quotation in its health quotation case before submitting it to back office');
     }
+    if (quotation.lifeCase && quotation.lifeCase.selectedQuoteId !== id) {
+      throw new BadRequestException('Select this quotation in its life quotation case before submitting it to back office');
+    }
 
     if (!quotation.policyType && (quotation.productType === 'HEALTH' || quotation.healthCase)) {
       const pType =
         (quotation.healthMetadata as any)?.policyForm ||
         quotation.healthPlanCategory ||
         'NEW_POLICY';
+      await this.prisma.quotation.update({
+        where: { id: quotation.id },
+        data: { policyType: pType },
+      });
+      quotation.policyType = pType;
+    }
+    if (!quotation.policyType && (quotation.productType === 'LIFE' || quotation.lifeCase)) {
+      const pType =
+        (quotation.lifeMetadata as any)?.policyForm ||
+        quotation.lifePlanCategory ||
+        'TERM_LIFE';
       await this.prisma.quotation.update({
         where: { id: quotation.id },
         data: { policyType: pType },

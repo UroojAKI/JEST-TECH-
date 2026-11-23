@@ -122,7 +122,6 @@ export function LifeQuoteWizard({
     discount: 0 as number | '',
     payableAmount: '' as number | '',
   });
-  const [attachedFile, setAttachedFile] = useState<File | null>(null);
 
   // Preload contact if ID passed
   const { data: contactData } = useQuery({
@@ -465,21 +464,7 @@ export function LifeQuoteWizard({
 
       const createdQuote = await lifeQuotationRepository.addQuote(createdCase.id, quotePayload);
 
-      // 5. If quotation PDF/image was attached, upload it
-      if (attachedFile && createdQuote?.id) {
-        try {
-          await lifeQuotationRepository.uploadAndAttach(
-            createdCase.id,
-            attachedFile,
-            'INSURER_ILLUSTRATION',
-            createdQuote.id,
-          );
-        } catch (uploadErr) {
-          console.warn('Document upload warning:', uploadErr);
-        }
-      }
-
-      // 6. Select the created quotation as winning quote
+      // 5. Select the created quotation as winning quote
       if (createdQuote?.id) {
         try {
           await lifeQuotationRepository.selectQuote(createdCase.id, createdQuote.id);
@@ -1212,63 +1197,6 @@ export function LifeQuoteWizard({
                   </div>
                 )}
               </div>
-            </div>
-
-            {/* QUOTATION PDF / IMAGE ATTACHMENT */}
-            <div className="pt-6 border-t border-border space-y-3">
-              <div className="flex items-center gap-2">
-                <Upload className="h-4 w-4 text-primary" />
-                <h3 className="text-xs font-black uppercase tracking-wider text-foreground">
-                  Attach Quotation Document (PDF or Image)
-                </h3>
-              </div>
-              <p className="text-xs text-muted-foreground">
-                Attach the insurer&apos;s quotation proposal illustration, benefit summary, or screenshot (.pdf, .png, .jpg).
-              </p>
-
-              {!attachedFile ? (
-                <label className="border-2 border-dashed border-border hover:border-primary/50 bg-muted/10 hover:bg-muted/20 rounded-2xl p-6 flex flex-col items-center justify-center gap-2 cursor-pointer transition text-center">
-                  <div className="h-10 w-10 rounded-full bg-primary/10 flex items-center justify-center text-primary">
-                    <Upload className="h-5 w-5" />
-                  </div>
-                  <div>
-                    <span className="text-xs font-bold text-foreground">Click to upload quotation document</span>
-                    <span className="text-xs text-muted-foreground"> or drag and drop</span>
-                  </div>
-                  <span className="text-[10px] text-muted-foreground">PDF, PNG, JPG up to 15MB</span>
-                  <input
-                    type="file"
-                    className="hidden"
-                    accept=".pdf,image/png,image/jpeg,image/jpg"
-                    onChange={(e) => {
-                      const file = e.target.files?.[0];
-                      if (file) setAttachedFile(file);
-                    }}
-                  />
-                </label>
-              ) : (
-                <div className="p-4 rounded-xl border border-emerald-500/30 bg-emerald-500/5 flex items-center justify-between gap-3">
-                  <div className="flex items-center gap-3 min-w-0">
-                    <div className="h-9 w-9 rounded-lg bg-emerald-500/10 flex items-center justify-center text-emerald-600 shrink-0">
-                      <FileCheck className="h-5 w-5" />
-                    </div>
-                    <div className="min-w-0">
-                      <p className="text-xs font-bold text-foreground truncate">{attachedFile.name}</p>
-                      <p className="text-[10px] text-muted-foreground">
-                        {(attachedFile.size / (1024 * 1024)).toFixed(2)} MB • {attachedFile.type || 'Document'}
-                      </p>
-                    </div>
-                  </div>
-                  <button
-                    type="button"
-                    onClick={() => setAttachedFile(null)}
-                    className="p-1.5 rounded-lg text-muted-foreground hover:bg-muted hover:text-foreground transition"
-                    title="Remove file"
-                  >
-                    <X className="h-4 w-4" />
-                  </button>
-                </div>
-              )}
             </div>
           </div>
         )}

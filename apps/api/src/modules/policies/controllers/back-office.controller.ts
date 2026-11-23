@@ -49,7 +49,7 @@ export class BackOfficeController {
     @Query('status') status?: string,
     @Query('page') page?: string,
     @Query('limit') limit?: string,
-    @Query('productType') productType?: 'MOTOR' | 'HEALTH',
+    @Query('productType') productType?: 'MOTOR' | 'HEALTH' | 'LIFE',
   ) {
     return this.backOfficeQueueService.getBackOfficeQueue(user, {
       search,

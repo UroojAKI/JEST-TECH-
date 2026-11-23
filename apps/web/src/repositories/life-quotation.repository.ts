@@ -136,7 +136,20 @@ export const lifeQuotationRepository = {
   },
 
   async updateCase(caseId: string, payload: Record<string, any>): Promise<any> {
-    const response = await apiClient.put(`/life/quotation-cases/${caseId}`, payload);
+    try {
+      const response = await apiClient.patch(`/life/quotation-cases/${caseId}`, payload);
+      return response.data;
+    } catch (err: any) {
+      if (err?.response?.status === 404 || err?.response?.status === 405) {
+        const response = await apiClient.put(`/life/quotation-cases/${caseId}`, payload);
+        return response.data;
+      }
+      throw err;
+    }
+  },
+
+  async submitToBackOffice(quoteId: string): Promise<any> {
+    const response = await apiClient.post(`/quotations/${quoteId}/submit-to-back-office`);
     return response.data;
   },
 

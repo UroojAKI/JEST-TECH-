@@ -1298,6 +1298,8 @@ export function UpdatePolicyDetailsDialog({
                   <div className="text-xs font-bold truncate text-foreground">
                     {policyPdf
                       ? policyPdf.name
+                      : isLife
+                      ? 'Upload official Life Policy Schedule (PDF) *'
                       : isHealth
                       ? 'Upload official Health Policy Schedule (PDF) *'
                       : 'Upload official Motor Policy Schedule (PDF) *'}

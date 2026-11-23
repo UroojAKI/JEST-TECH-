@@ -21,6 +21,7 @@ import {
   Loader2,
   X,
   Landmark,
+  Edit3,
 } from 'lucide-react';
 import { lifeQuotationRepository } from '../../repositories/life-quotation.repository';
 import { apiClient } from '../../lib/api-client';
@@ -277,19 +278,33 @@ export function LifeQuotationsWorkspace() {
                   </div>
                 </div>
 
-                <span
-                  className={`px-2.5 py-1 rounded-full text-[10px] font-black uppercase tracking-wider ${
-                    lc.status === 'CONVERTED'
-                      ? 'bg-purple-500/10 text-purple-600 border border-purple-500/20'
-                      : lc.status === 'ACCEPTED'
-                        ? 'bg-emerald-500/10 text-emerald-600 border border-emerald-500/20'
-                        : lc.status === 'QUOTES_GENERATED'
-                          ? 'bg-blue-500/10 text-blue-600 border border-blue-500/20'
-                          : 'bg-primary/10 text-primary border border-primary/20'
-                  }`}
-                >
-                  {lc.status}
-                </span>
+                <div className="flex items-center gap-2">
+                  <button
+                    type="button"
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      router.push(`/sales/life-quotations/${lc.id}?edit=true`);
+                    }}
+                    className="flex items-center gap-1 px-2.5 py-1 rounded-lg border border-border bg-background hover:bg-muted text-[11px] font-bold text-foreground transition"
+                    title="Edit Proposal Details"
+                  >
+                    <Edit3 className="h-3 w-3 text-muted-foreground" />
+                    <span>Edit</span>
+                  </button>
+                  <span
+                    className={`px-2.5 py-1 rounded-full text-[10px] font-black uppercase tracking-wider ${
+                      lc.status === 'CONVERTED'
+                        ? 'bg-purple-500/10 text-purple-600 border border-purple-500/20'
+                        : lc.status === 'ACCEPTED'
+                          ? 'bg-emerald-500/10 text-emerald-600 border border-emerald-500/20'
+                          : lc.status === 'QUOTES_GENERATED'
+                            ? 'bg-blue-500/10 text-blue-600 border border-blue-500/20'
+                            : 'bg-primary/10 text-primary border border-primary/20'
+                    }`}
+                  >
+                    {lc.status}
+                  </span>
+                </div>
               </div>
 
               <div className="grid grid-cols-2 gap-2 text-xs border-t border-border pt-3 mt-auto">

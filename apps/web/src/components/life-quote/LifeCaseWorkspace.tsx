@@ -1,8 +1,8 @@
 'use client';
 
-import React, { useState, useMemo } from 'react';
+import React, { useState, useMemo, useEffect } from 'react';
 import Link from 'next/link';
-import { useRouter } from 'next/navigation';
+import { useRouter, useSearchParams } from 'next/navigation';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { toast } from 'sonner';
 import {
@@ -28,15 +28,30 @@ import {
   Loader2,
   Activity,
   Layers,
+  Edit3,
+  Send,
+  ArrowRight,
+  Calculator,
+  Percent,
+  FileCheck,
 } from 'lucide-react';
 import { lifeQuotationRepository } from '../../repositories/life-quotation.repository';
+import { quotationsRepository } from '../../repositories/quotations.repository';
+import { apiClient } from '../../lib/api-client';
 import {
+  AVAILABLE_LIFE_INSURERS,
+  CATEGORY_TO_PRISMA_MAP,
   FREE_LOOK_PERIODS,
+  GENDERS,
+  OCCUPATIONS,
   PLAN_CATEGORIES,
   POLICY_FORMS,
   POLICY_TYPES,
   PREMIUM_PAYMENT_TYPES,
   PREMIUM_FREQUENCIES,
+  PROPOSER_RELATIONS,
+  SECTION_A_FIELDS,
+  SMOKER_STATUSES,
   STANDARD_RIDERS,
   NOMINEE_RELATIONS,
   APPOINTEE_RELATIONS,
@@ -44,7 +59,7 @@ import {
   calculateBmi,
   labelOf,
 } from './lifeFormConfig';
-import { FieldLabel, inputCls } from './LifeFields';
+import { FieldLabel, inputCls, LifeFields, YesNo } from './LifeFields';
 
 export const LIFE_DOCUMENT_TYPES = [
   { value: 'PROPOSER_PAN', label: 'Proposer PAN Card (Optional)' },
@@ -82,6 +97,8 @@ export function LifeCaseWorkspace({ caseId }: { caseId: string }) {
   const router = useRouter();
   const queryClient = useQueryClient();
 
+  const searchParams = useSearchParams();
+
   // Active Tab
   const [activeTab, setActiveTab] = useState<'QUOTES' | 'DOCUMENTS' | 'PAYMENT_ISSUANCE' | 'DETAILS'>('QUOTES');
 
@@ -91,11 +108,13 @@ export function LifeCaseWorkspace({ caseId }: { caseId: string }) {
   const [isRejectDocModalOpen, setIsRejectDocModalOpen] = useState(false);
   const [isUploadDocModalOpen, setIsUploadDocModalOpen] = useState(false);
   const [isIssuePolicyModalOpen, setIsIssuePolicyModalOpen] = useState(false);
+  const [isEditProposalModalOpen, setIsEditProposalModalOpen] = useState(false);
   const [selectedUploadDocType, setSelectedUploadDocType] = useState('PROPOSER_PAN');
   const [targetDocId, setTargetDocId] = useState<string | null>(null);
   const [rejectionReason, setRejectionReason] = useState('');
   const [isUploadingDoc, setIsUploadingDoc] = useState(false);
   const [isIssuingPolicy, setIsIssuingPolicy] = useState(false);
+  const [issuePolicyFile, setIssuePolicyFile] = useState<File | null>(null);
 
   // Issue Policy Form State (Autofetched from lifeCase)
   const [issuePolicyForm, setIssuePolicyForm] = useState({
@@ -114,31 +133,54 @@ export function LifeCaseWorkspace({ caseId }: { caseId: string }) {
     pincode: '',
   });
 
-  // New Quote Form State (Clean placeholders without hardcoded defaults)
-  const [newQuote, setNewQuote] = useState({
-    insurerName: '',
-    productCode: '',
-    planNameAndUin: '',
-    sumInsured: '' as number | '',
+  // Edit Proposal Form State
+  const [editProposalForm, setEditProposalForm] = useState({
+    firstName: '',
+    lastName: '',
+    phone: '',
+    email: '',
+    panNumber: '',
+    aadhaarNumber: '',
+    annualIncome: '' as number | '',
+    occupation: 'SALARIED',
+    addressLine1: '',
+    addressLine2: '',
+    city: '',
+    state: '',
+    pincode: '',
+    isLifeAssuredDifferent: false,
+    proposerRelation: 'SELF',
+    lifeAssuredName: '',
+    lifeAssuredDob: '',
+    lifeAssuredGender: 'MALE',
+    smokerStatus: 'NON_SMOKER',
+    heightCm: '' as number | '',
+    weightKg: '' as number | '',
+    hasPreExistingIllness: false,
+    medicalHistoryDetails: '',
+    nomineeName: '',
+    nomineeRelation: 'SPOUSE',
+    nomineeDob: '',
+    appointeeName: '',
+    appointeeRelation: '',
+    appointeeDob: '',
+    planCategory: 'TERM_INSURANCE',
+    policyForm: 'NEW_POLICY',
+    categoryData: {} as Record<string, any>,
+  });
+
+  // Add Quote Form State (Matching Plan Category & Quotation Form)
+  const [addQuoteForm, setAddQuoteForm] = useState({
+    planCategory: 'TERM_INSURANCE',
+    categoryData: {} as Record<string, any>,
+    insurerName: 'HDFC Life Insurance Co.',
+    customInsurerName: '',
     basePremium: '' as number | '',
-    topUpPremium: '' as number | '',
-    discountAmount: '' as number | '',
-    policyTermYears: '' as number | '',
-    premiumPayingTermYears: '' as number | '',
-    lifePolicyType: 'INDIVIDUAL_PURE_RISK',
-    premiumPaymentType: 'REGULAR_PAY',
-    premiumFrequency: 'ANNUAL',
-    riskCommencementDate: new Date().toISOString().slice(0, 10),
-    freeLookPeriodDays: 15,
-    brokeragePercent: '' as number | '',
-    riders: [] as Array<{
-      riderType: string;
-      sumAssured: number | '';
-      termYears?: number | '';
-      pptYears?: number | '';
-      premium: number | '';
-      description?: string;
-    }>,
+    gstRate: 18,
+    gstAmount: '' as number | '',
+    totalAmount: '' as number | '',
+    discount: 0 as number | '',
+    payableAmount: '' as number | '',
   });
 
   // Payment Form State
@@ -158,6 +200,13 @@ export function LifeCaseWorkspace({ caseId }: { caseId: string }) {
     queryFn: () => lifeQuotationRepository.getCase(caseId),
   });
 
+  // Auto-open Edit Modal if ?edit=true is present in URL
+  useEffect(() => {
+    if (searchParams?.get('edit') === 'true' && lifeCase) {
+      openEditProposalModal();
+    }
+  }, [searchParams, lifeCase]);
+
   // Query: Checklist
   const {
     data: checklist,
@@ -175,7 +224,7 @@ export function LifeCaseWorkspace({ caseId }: { caseId: string }) {
   }, [lifeCase]);
 
   // Sync payment amount when selectedQuote changes
-  React.useEffect(() => {
+  useEffect(() => {
     if (selectedQuote) {
       setPaymentData((prev) => ({
         ...prev,
@@ -184,47 +233,227 @@ export function LifeCaseWorkspace({ caseId }: { caseId: string }) {
     }
   }, [selectedQuote]);
 
-  // Quote Live Calculation
-  const quoteCalculation = useMemo(() => {
-    const isSinglePay = newQuote.premiumPaymentType === 'SINGLE_PAY';
-    const base = Number(newQuote.basePremium || 0);
-    const topUp = isSinglePay ? Number(newQuote.topUpPremium || 0) : 0;
-    const effectiveGrossBase = base + topUp;
-    const disc = Number(newQuote.discountAmount || 0);
-    const netBase = Math.max(0, effectiveGrossBase - disc);
-    const riderSum = newQuote.riders.reduce((s, r) => s + Number(r.premium || 0), 0);
-    const subtotal = netBase + riderSum;
+  // Calculation Handlers for Add Quote Modal
+  const handleAddQuoteCategoryChange = (newCat: string) => {
+    const fields = SECTION_A_FIELDS[newCat] || [];
+    const defaults: Record<string, any> = {};
+    for (const f of fields) {
+      if (f.defaultValue !== undefined && f.type !== 'number') {
+        defaults[f.key] = f.defaultValue;
+      }
+    }
+    setAddQuoteForm((prev) => ({
+      ...prev,
+      planCategory: newCat,
+      categoryData: defaults,
+    }));
+  };
 
-    // GST rate: 1.8% for Single Premium Annuity purchase price, 18.0% for risk
-    const isSingleAnnuity =
-      (lifeCase?.planCategory === 'ANNUITY_PENSION' || lifeCase?.planCategory === 'ANNUITY') &&
-      isSinglePay;
-    const gstRate = isSingleAnnuity ? 0.018 : 0.18;
-    const gstAmount = Math.round(subtotal * gstRate * 100) / 100;
-    const total = subtotal + gstAmount;
+  const editProposalBmi = useMemo(() => {
+    return calculateBmi(
+      typeof editProposalForm.weightKg === 'number' ? editProposalForm.weightKg : null,
+      typeof editProposalForm.heightCm === 'number' ? editProposalForm.heightCm : null,
+    );
+  }, [editProposalForm.weightKg, editProposalForm.heightCm]);
 
-    const bPercent = Number(newQuote.brokeragePercent || 0);
-    const brokerageAmount = Math.round((((effectiveGrossBase + riderSum) * bPercent) / 100) * 100) / 100;
+  const handleAddQuoteBasePremiumChange = (val: string) => {
+    if (val === '') {
+      setAddQuoteForm((prev) => ({
+        ...prev,
+        basePremium: '',
+        gstAmount: '',
+        totalAmount: '',
+        payableAmount: '',
+      }));
+      return;
+    }
+    const num = Math.max(0, Number(val));
+    const rate = addQuoteForm.gstRate;
+    const gst = Math.round(num * (rate / 100));
+    const total = num + gst;
+    const disc = Number(addQuoteForm.discount || 0);
+    const payable = Math.max(0, total - disc);
+    setAddQuoteForm((prev) => ({
+      ...prev,
+      basePremium: num,
+      gstAmount: gst,
+      totalAmount: total,
+      payableAmount: payable,
+    }));
+  };
 
-    return {
-      isSinglePay,
-      effectiveGrossBase,
-      netBase,
-      riderSum,
-      subtotal,
-      gstRatePercent: (gstRate * 100).toFixed(1),
-      gstAmount,
-      total,
-      bPercent,
-      brokerageAmount,
-    };
-  }, [newQuote, lifeCase]);
+  const handleAddQuoteGstRateChange = (rate: number) => {
+    const base = typeof addQuoteForm.basePremium === 'number' ? addQuoteForm.basePremium : 0;
+    const gst = Math.round(base * (rate / 100));
+    const total = base + gst;
+    const disc = Number(addQuoteForm.discount || 0);
+    const payable = Math.max(0, total - disc);
+    setAddQuoteForm((prev) => ({
+      ...prev,
+      gstRate: rate,
+      gstAmount: base > 0 ? gst : '',
+      totalAmount: base > 0 ? total : '',
+      payableAmount: base > 0 ? payable : '',
+    }));
+  };
+
+  const handleAddQuoteGstAmountChange = (val: string) => {
+    const base = typeof addQuoteForm.basePremium === 'number' ? addQuoteForm.basePremium : 0;
+    const gst = val === '' ? 0 : Math.max(0, Number(val));
+    const total = base + gst;
+    const disc = Number(addQuoteForm.discount || 0);
+    const payable = Math.max(0, total - disc);
+    setAddQuoteForm((prev) => ({
+      ...prev,
+      gstAmount: val === '' ? '' : gst,
+      totalAmount: total > 0 ? total : '',
+      payableAmount: payable > 0 ? payable : '',
+    }));
+  };
+
+  const handleAddQuoteDiscountChange = (val: string) => {
+    const disc = val === '' ? 0 : Math.max(0, Number(val));
+    const total = typeof addQuoteForm.totalAmount === 'number' ? addQuoteForm.totalAmount : 0;
+    const payable = Math.max(0, total - disc);
+    setAddQuoteForm((prev) => ({
+      ...prev,
+      discount: val === '' ? '' : disc,
+      payableAmount: total > 0 ? payable : '',
+    }));
+  };
+
+  const handleAddQuotePayableChange = (val: string) => {
+    setAddQuoteForm((prev) => ({
+      ...prev,
+      payableAmount: val === '' ? '' : Number(val),
+    }));
+  };
+
+  const openAddQuoteModal = () => {
+    const curCat = lifeCase?.planCategory || 'TERM_INSURANCE';
+    setAddQuoteForm({
+      planCategory: curCat,
+      categoryData: { ...(lifeCase?.categoryData || {}) },
+      insurerName: 'HDFC Life Insurance Co.',
+      customInsurerName: '',
+      basePremium: '',
+      gstRate: 18,
+      gstAmount: '',
+      totalAmount: '',
+      discount: 0,
+      payableAmount: '',
+    });
+    setIsAddQuoteModalOpen(true);
+  };
+
+  const openEditProposalModal = () => {
+    if (!lifeCase) return;
+    const contact = lifeCase.contact || {};
+    const addr = (lifeCase.addressSnapshot as any) || (contact as any) || {};
+    setEditProposalForm({
+      firstName: contact.firstName || '',
+      lastName: contact.lastName || '',
+      phone: contact.phone || '',
+      email: contact.email || '',
+      panNumber: contact.panNumber || (lifeCase as any).proposerKyc?.panNumber || '',
+      aadhaarNumber: contact.aadhaarNumber || (lifeCase as any).proposerKyc?.aadhaarNumber || '',
+      annualIncome: lifeCase.annualIncome !== undefined ? Number(lifeCase.annualIncome) : '',
+      occupation: lifeCase.proposerOccupation || lifeCase.occupation || 'SALARIED',
+      addressLine1: addr.addressLine1 || addr.address || '',
+      addressLine2: addr.addressLine2 || '',
+      city: addr.city || '',
+      state: addr.state || '',
+      pincode: addr.pincode || '',
+      isLifeAssuredDifferent: Boolean(lifeCase.isLifeAssuredDifferent),
+      proposerRelation: lifeCase.proposerRelation || 'SELF',
+      lifeAssuredName: lifeCase.lifeAssuredName || `${contact.firstName || ''} ${contact.lastName || ''}`.trim(),
+      lifeAssuredDob: lifeCase.lifeAssuredDob ? String(lifeCase.lifeAssuredDob).slice(0, 10) : '',
+      lifeAssuredGender: lifeCase.lifeAssuredGender || contact.gender || 'MALE',
+      smokerStatus: lifeCase.smokerStatus || 'NON_SMOKER',
+      heightCm: lifeCase.heightCm !== undefined ? Number(lifeCase.heightCm) : '',
+      weightKg: lifeCase.weightKg !== undefined ? Number(lifeCase.weightKg) : '',
+      hasPreExistingIllness: Boolean(lifeCase.hasPreExistingIllness),
+      medicalHistoryDetails: lifeCase.medicalHistoryDetails || '',
+      nomineeName: lifeCase.nomineeName || '',
+      nomineeRelation: lifeCase.nomineeRelation || 'SPOUSE',
+      nomineeDob: lifeCase.nomineeDob ? String(lifeCase.nomineeDob).slice(0, 10) : '',
+      appointeeName: lifeCase.appointeeName || '',
+      appointeeRelation: lifeCase.appointeeRelation || '',
+      appointeeDob: lifeCase.appointeeDob ? String(lifeCase.appointeeDob).slice(0, 10) : '',
+      planCategory: lifeCase.planCategory || 'TERM_INSURANCE',
+      policyForm: lifeCase.policyForm || 'NEW_POLICY',
+      categoryData: { ...(lifeCase.categoryData || {}) },
+    });
+    setIsEditProposalModalOpen(true);
+  };
+
+  // Mutation: Update Proposal Details
+  const updateProposalMutation = useMutation({
+    mutationFn: async (form: typeof editProposalForm) => {
+      if (lifeCase?.contactId) {
+        try {
+          await apiClient.patch(`/contacts/${lifeCase.contactId}`, {
+            firstName: form.firstName.trim(),
+            lastName: form.lastName.trim(),
+            phone: form.phone.trim(),
+            email: form.email.trim() || undefined,
+            panNumber: form.panNumber.trim().toUpperCase() || undefined,
+            aadhaarNumber: form.aadhaarNumber.trim() || undefined,
+          });
+        } catch (contactErr) {
+          console.warn('Contact update warning:', contactErr);
+        }
+      }
+
+      const payload: Record<string, any> = {
+        planCategory: form.planCategory,
+        policyForm: form.policyForm,
+        occupation: form.occupation,
+        annualIncome: form.annualIncome !== '' ? Number(form.annualIncome) : undefined,
+        address: {
+          addressLine1: form.addressLine1.trim(),
+          addressLine2: form.addressLine2.trim() || undefined,
+          city: form.city.trim(),
+          state: form.state.trim(),
+          pincode: form.pincode.trim(),
+        },
+        isLifeAssuredDifferent: form.isLifeAssuredDifferent,
+        proposerRelation: form.isLifeAssuredDifferent ? form.proposerRelation : 'SELF',
+        lifeAssuredName: form.isLifeAssuredDifferent ? form.lifeAssuredName.trim() : `${form.firstName} ${form.lastName}`.trim(),
+        lifeAssuredDob: form.lifeAssuredDob || undefined,
+        lifeAssuredGender: form.lifeAssuredGender,
+        smokerStatus: form.smokerStatus,
+        heightCm: form.heightCm !== '' ? Number(form.heightCm) : undefined,
+        weightKg: form.weightKg !== '' ? Number(form.weightKg) : undefined,
+        hasPreExistingIllness: form.hasPreExistingIllness,
+        medicalHistoryDetails: form.hasPreExistingIllness ? form.medicalHistoryDetails : undefined,
+        nomineeName: form.nomineeName.trim(),
+        nomineeRelation: form.nomineeRelation,
+        nomineeDob: form.nomineeDob || undefined,
+        appointeeName: form.appointeeName.trim() || undefined,
+        appointeeRelation: form.appointeeRelation || undefined,
+        appointeeDob: form.appointeeDob || undefined,
+        categoryData: form.categoryData,
+      };
+
+      return lifeQuotationRepository.updateCase(caseId, payload);
+    },
+    onSuccess: () => {
+      toast.success('Life proposal details updated successfully!');
+      setIsEditProposalModalOpen(false);
+      refetchCase();
+      queryClient.invalidateQueries({ queryKey: ['life-case', caseId] });
+    },
+    onError: (err: any) => {
+      toast.error(err?.response?.data?.message || err?.message || 'Failed to update proposal details');
+    },
+  });
 
   // Mutation: Add Quote
   const addQuoteMutation = useMutation({
     mutationFn: (payload: any) => lifeQuotationRepository.addQuote(caseId, payload),
     onSuccess: () => {
-      toast.success('Quotation added successfully!');
+      toast.success('Quotation option added successfully!');
       setIsAddQuoteModalOpen(false);
       refetchCase();
     },
@@ -236,7 +465,7 @@ export function LifeCaseWorkspace({ caseId }: { caseId: string }) {
   // Mutation: Select Winning Quote
   const selectQuoteMutation = useMutation({
     mutationFn: (quoteId: string) => lifeQuotationRepository.selectQuote(caseId, quoteId),
-    onSuccess: (updated) => {
+    onSuccess: () => {
       toast.success('Quotation selected as winning quote!');
       refetchCase();
       queryClient.invalidateQueries({ queryKey: ['life-case', caseId] });
@@ -245,6 +474,64 @@ export function LifeCaseWorkspace({ caseId }: { caseId: string }) {
       toast.error(err?.response?.data?.message || err?.message || 'Failed to select quotation');
     },
   });
+
+  // Mutation: Submit to Back Office
+  const handoffMutation = useMutation({
+    mutationFn: async (quoteId: string) => {
+      return quotationsRepository.submitToBackOffice(quoteId);
+    },
+    onSuccess: () => {
+      toast.success('Selected quotation sent to Back Office for Policy Issuance!');
+      refetchCase();
+      queryClient.invalidateQueries({ queryKey: ['life-case', caseId] });
+    },
+    onError: (err: any) => {
+      toast.error(err?.response?.data?.message || err?.message || 'Failed to submit quotation to Back Office');
+    },
+  });
+
+  const handleAddQuoteSubmit = async () => {
+    if (addQuoteForm.basePremium === '' || Number(addQuoteForm.basePremium) <= 0) {
+      toast.error('Base Premium is required.');
+      return;
+    }
+    const effectiveInsurer = addQuoteForm.insurerName === 'OTHER' ? addQuoteForm.customInsurerName.trim() : addQuoteForm.insurerName;
+    if (!effectiveInsurer) {
+      toast.error('Insurance Company name is required.');
+      return;
+    }
+
+    const sumIns = Number(
+      addQuoteForm.categoryData.sumAssured ||
+      addQuoteForm.categoryData.sumInsured ||
+      addQuoteForm.categoryData.guaranteedDeathBenefit ||
+      1000000
+    );
+    const termYears = Number(addQuoteForm.categoryData.policyTermYears || addQuoteForm.categoryData.tenureYears || 10);
+    const pptYears = Number(addQuoteForm.categoryData.premiumPayingTermYears || addQuoteForm.categoryData.pptYears || termYears);
+
+    const payload = {
+      insurerName: effectiveInsurer,
+      sumInsured: sumIns,
+      basePremium: Number(addQuoteForm.basePremium),
+      discountAmount: Number(addQuoteForm.discount || 0),
+      policyTermYears: termYears,
+      premiumPayingTermYears: pptYears,
+      lifePolicyType: addQuoteForm.categoryData.policyType || 'INDIVIDUAL_PURE_RISK',
+      premiumPaymentType: addQuoteForm.categoryData.premiumPaymentType || 'LIMITED_PAY',
+      premiumFrequency: addQuoteForm.categoryData.premiumFrequency || 'ANNUAL',
+      metadata: {
+        gstRate: addQuoteForm.gstRate,
+        gstAmount: addQuoteForm.gstAmount,
+        totalAmount: addQuoteForm.totalAmount,
+        payableAmount: addQuoteForm.payableAmount,
+        planCategory: addQuoteForm.planCategory,
+        categoryData: addQuoteForm.categoryData,
+      },
+    };
+
+    addQuoteMutation.mutate(payload);
+  };
 
   const getErrorMessage = (err: any, fallback: string): string => {
     const data = err?.response?.data;
@@ -325,6 +612,7 @@ export function LifeCaseWorkspace({ caseId }: { caseId: string }) {
     const addrSnapshot = (lifeCase as any)?.addressSnapshot || {};
     const contactAddr = (lifeCase as any)?.contact || {};
 
+    setIssuePolicyFile(null);
     setIssuePolicyForm({
       effectiveDate: new Date().toISOString().slice(0, 10),
       actualPolicyNumber: '',
@@ -390,12 +678,40 @@ export function LifeCaseWorkspace({ caseId }: { caseId: string }) {
         pincode: form.pincode || '400001',
       };
 
+      let documentFields: Record<string, unknown> = {};
+      if (issuePolicyFile) {
+        const formData = new FormData();
+        formData.append('file', issuePolicyFile);
+        formData.append('name', `Issued Life Policy - ${(form.actualPolicyNumber || '').trim() || 'Schedule'}`);
+        formData.append('entityType', 'QUOTATION');
+        formData.append('entityId', selectedQuote.id);
+        formData.append('category', 'LIFE_POLICY_SCHEDULE');
+        formData.append('tags', 'life,policy,issued');
+
+        try {
+          const upload = await apiClient.post('/documents/upload', formData, {
+            headers: { 'Content-Type': undefined },
+          });
+          const storageKey = upload.data?.storageKey;
+          if (storageKey) {
+            documentFields = {
+              documentFileKey: storageKey,
+              documentFileName: issuePolicyFile.name,
+              documentFileSize: issuePolicyFile.size,
+            };
+          }
+        } catch (uploadErr) {
+          console.warn('Policy document upload warning:', uploadErr);
+        }
+      }
+
       const res = await lifeQuotationRepository.issuePolicy({
         quotationId: selectedQuote.id,
         issueSource: 'DIRECT_ISSUANCE',
         effectiveDate: form.effectiveDate ? new Date(form.effectiveDate).toISOString() : new Date().toISOString(),
         actualPolicyNumber: form.actualPolicyNumber?.trim() || undefined,
         structuredAddress,
+        ...documentFields,
         nominees: nomName ? [
           {
             firstName: fName,
@@ -407,6 +723,7 @@ export function LifeCaseWorkspace({ caseId }: { caseId: string }) {
       });
 
       toast.success(`Policy ${res.policyNumber || res.policy?.policyNumber || ''} issued successfully!`);
+      setIssuePolicyFile(null);
       setIsIssuePolicyModalOpen(false);
       refetchCase();
       setActiveTab('PAYMENT_ISSUANCE');
@@ -504,6 +821,15 @@ export function LifeCaseWorkspace({ caseId }: { caseId: string }) {
           </div>
 
           <div className="flex items-center gap-3 shrink-0">
+            <button
+              onClick={openEditProposalModal}
+              className="px-4 py-2.5 rounded-xl border border-border bg-background hover:bg-muted text-foreground text-xs font-bold flex items-center gap-2 shadow-xs transition"
+              title="Edit Proposal Details"
+            >
+              <Edit3 className="h-4 w-4 text-muted-foreground" />
+              <span>Edit Details</span>
+            </button>
+
             {selectedQuote && lifeCase.status !== 'CONVERTED' && (
               <button
                 onClick={openIssuePolicyModal}
@@ -516,7 +842,7 @@ export function LifeCaseWorkspace({ caseId }: { caseId: string }) {
             )}
 
             <button
-              onClick={() => setIsAddQuoteModalOpen(true)}
+              onClick={openAddQuoteModal}
               disabled={lifeCase.status === 'CONVERTED'}
               className="px-5 py-2.5 rounded-xl bg-foreground text-background text-xs font-bold flex items-center gap-2 hover:opacity-90 shadow-sm disabled:opacity-50"
             >
@@ -581,15 +907,43 @@ export function LifeCaseWorkspace({ caseId }: { caseId: string }) {
                 </div>
               </div>
 
-              <div className="text-right">
-                <div className="text-[10px] font-black uppercase tracking-wider text-muted-foreground">Total Premium (incl. GST)</div>
-                <div className="text-2xl font-black text-emerald-600">
-                  ₹{Number(selectedQuote.totalPremium || 0).toLocaleString('en-IN')}
+              <div className="flex flex-col sm:flex-row items-end sm:items-center gap-4">
+                <div className="text-right">
+                  <div className="text-[10px] font-black uppercase tracking-wider text-muted-foreground">Total Premium (incl. GST)</div>
+                  <div className="text-2xl font-black text-emerald-600">
+                    ₹{Number(selectedQuote.totalPremium || 0).toLocaleString('en-IN')}
+                  </div>
+                  <div className="text-[10px] text-muted-foreground mt-0.5">
+                    Base: ₹{Number(selectedQuote.netPremium || selectedQuote.basePremium || 0).toLocaleString('en-IN')} + GST: ₹
+                    {Number(selectedQuote.gstAmount || 0).toLocaleString('en-IN')}
+                  </div>
                 </div>
-                <div className="text-[10px] text-muted-foreground mt-0.5">
-                  Base: ₹{Number(selectedQuote.netPremium || selectedQuote.basePremium || 0).toLocaleString('en-IN')} + GST: ₹
-                  {Number(selectedQuote.gstAmount || 0).toLocaleString('en-IN')}
-                </div>
+
+                {Boolean((selectedQuote as any).backOfficeSubmittedAt) ? (
+                  <div className="flex flex-col items-end gap-1.5">
+                    <span className="flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-emerald-600/15 text-emerald-700 border border-emerald-500/30 text-xs font-bold">
+                      <CheckCircle2 className="h-4 w-4 text-emerald-600" />
+                      Sent to Back Office
+                    </span>
+                    <Link
+                      href="/workspace/(app)/operations/issuance"
+                      className="text-[11px] font-bold text-primary hover:underline flex items-center gap-1"
+                    >
+                      <span>Open Policy Issuance Queue</span>
+                      <ArrowRight className="h-3 w-3" />
+                    </Link>
+                  </div>
+                ) : (
+                  <button
+                    type="button"
+                    onClick={() => handoffMutation.mutate(selectedQuote.id)}
+                    disabled={handoffMutation.isPending || lifeCase.status === 'CONVERTED'}
+                    className="flex items-center gap-2 px-4 py-2.5 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-xs font-bold shadow-xs transition disabled:opacity-50"
+                  >
+                    {handoffMutation.isPending ? <Loader2 className="h-4 w-4 animate-spin" /> : <Send className="h-4 w-4" />}
+                    <span>Send to Back Office</span>
+                  </button>
+                )}
               </div>
             </div>
           ) : (
@@ -723,21 +1077,66 @@ export function LifeCaseWorkspace({ caseId }: { caseId: string }) {
                     </div>
 
                     {/* Card Actions */}
-                    <div className="pt-4 mt-auto">
+                    <div className="pt-4 mt-auto space-y-2">
                       {isSelected ? (
-                        <div className="w-full py-2 rounded-xl bg-emerald-500/10 border border-emerald-500/30 text-emerald-600 text-xs font-black text-center flex items-center justify-center gap-1.5">
-                          <CheckCircle2 className="h-4 w-4" />
-                          <span>Winning Quote Selected</span>
-                        </div>
+                        <>
+                          <div className="w-full py-2 rounded-xl bg-emerald-500/10 border border-emerald-500/30 text-emerald-600 text-xs font-black text-center flex items-center justify-center gap-1.5">
+                            <CheckCircle2 className="h-4 w-4" />
+                            <span>Winning Quote Selected</span>
+                          </div>
+                          {Boolean((quote as any).backOfficeSubmittedAt) ? (
+                            <div className="flex items-center justify-between gap-2 p-2 rounded-xl bg-emerald-500/5 border border-emerald-500/20 text-xs font-bold text-emerald-700">
+                              <span className="flex items-center gap-1.5">
+                                <CheckCircle2 className="h-3.5 w-3.5 text-emerald-600" />
+                                Sent to Back Office
+                              </span>
+                              <Link
+                                href="/workspace/(app)/operations/issuance"
+                                className="px-2 py-1 rounded bg-emerald-600 text-white text-[10px] font-bold hover:bg-emerald-700 transition"
+                              >
+                                View in Issuance
+                              </Link>
+                            </div>
+                          ) : (
+                            <button
+                              type="button"
+                              onClick={() => handoffMutation.mutate(quote.id)}
+                              disabled={handoffMutation.isPending || lifeCase.status === 'CONVERTED'}
+                              className="w-full py-2 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-xs font-bold transition shadow-xs flex items-center justify-center gap-1.5 disabled:opacity-50"
+                            >
+                              {handoffMutation.isPending ? (
+                                <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                              ) : (
+                                <Send className="h-3.5 w-3.5" />
+                              )}
+                              <span>Send to Back Office</span>
+                            </button>
+                          )}
+                        </>
                       ) : (
-                        <button
-                          type="button"
-                          onClick={() => selectQuoteMutation.mutate(quote.id)}
-                          disabled={selectQuoteMutation.isPending || lifeCase.status === 'CONVERTED'}
-                          className="w-full py-2 rounded-xl border border-primary text-primary hover:bg-primary hover:text-primary-foreground text-xs font-bold transition shadow-2xs disabled:opacity-50"
-                        >
-                          {selectQuoteMutation.isPending ? 'Selecting...' : 'Select as Winning Quote'}
-                        </button>
+                        <div className="flex items-center gap-2">
+                          <button
+                            type="button"
+                            onClick={() => selectQuoteMutation.mutate(quote.id)}
+                            disabled={selectQuoteMutation.isPending || lifeCase.status === 'CONVERTED'}
+                            className="flex-1 py-2 rounded-xl border border-primary text-primary hover:bg-primary hover:text-primary-foreground text-xs font-bold transition shadow-2xs disabled:opacity-50"
+                          >
+                            {selectQuoteMutation.isPending ? 'Selecting...' : 'Select as Winning'}
+                          </button>
+                          <button
+                            type="button"
+                            onClick={async () => {
+                              await selectQuoteMutation.mutateAsync(quote.id);
+                              await handoffMutation.mutateAsync(quote.id);
+                            }}
+                            disabled={selectQuoteMutation.isPending || handoffMutation.isPending || lifeCase.status === 'CONVERTED'}
+                            className="py-2 px-3 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-xs font-bold transition shadow-2xs disabled:opacity-50 flex items-center gap-1.5"
+                            title="Select quote and send to Back Office"
+                          >
+                            <Send className="h-3.5 w-3.5" />
+                            <span>Select &amp; Send</span>
+                          </button>
+                        </div>
                       )}
                     </div>
                   </div>
@@ -1095,7 +1494,23 @@ export function LifeCaseWorkspace({ caseId }: { caseId: string }) {
       {/* TAB 4: PROPOSAL & UNDERWRITING DETAILS                                    */}
       {/* ========================================================================= */}
       {activeTab === 'DETAILS' && (
-        <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
+        <div className="space-y-6">
+          <div className="flex items-center justify-between p-4 rounded-2xl border border-primary/20 bg-primary/5">
+            <div>
+              <h3 className="text-sm font-bold text-foreground">Proposal & Underwriting Particulars</h3>
+              <p className="text-xs text-muted-foreground">Review or edit Proposer, Life Assured, Underwriting, and Nominee details for this proposal.</p>
+            </div>
+            <button
+              type="button"
+              onClick={openEditProposalModal}
+              className="px-4 py-2 rounded-xl bg-primary text-primary-foreground text-xs font-bold hover:opacity-95 shadow-xs flex items-center gap-1.5 shrink-0"
+            >
+              <Edit3 className="h-4 w-4" />
+              <span>Edit Details</span>
+            </button>
+          </div>
+
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
           {/* Proposer Info */}
           <div className="p-6 rounded-2xl border border-border bg-card shadow-xs space-y-3">
             <h3 className="text-xs font-black uppercase tracking-wider text-muted-foreground">Proposer (Policyholder)</h3>
@@ -1155,412 +1570,190 @@ export function LifeCaseWorkspace({ caseId }: { caseId: string }) {
             </pre>
           </div>
         </div>
+        </div>
       )}
 
-      {/* ========================================================================= */}
-      {/* MODAL: ADD INSURER QUOTATION (FORMS i, ii, iii COMPLIANT)                 */}
+            {/* ========================================================================= */}
+      {/* MODAL: ADD INSURER QUOTATION (PLAN CATEGORY & QUOTATION COMPLIANT)        */}
       {/* ========================================================================= */}
       {isAddQuoteModalOpen && (
         <div className="fixed inset-0 z-50 bg-background/80 backdrop-blur-sm flex items-center justify-center p-4">
-          <div className="bg-card w-full max-w-2xl rounded-2xl border shadow-xl overflow-hidden flex flex-col max-h-[92vh]">
+          <div className="bg-card w-full max-w-3xl rounded-2xl border shadow-xl overflow-hidden flex flex-col max-h-[92vh]">
             <div className="flex items-center justify-between p-5 border-b border-border">
               <div>
                 <div className="flex items-center gap-2 mb-1">
+                  <Calculator className="h-5 w-5 text-primary" />
                   <h2 className="text-base font-bold text-foreground">Add Insurer Quotation</h2>
                   <span className="px-2 py-0.5 rounded-full text-[10px] font-black uppercase bg-primary/10 text-primary border border-primary/20">
-                    {newQuote.premiumPaymentType === 'SINGLE_PAY'
-                      ? 'Form (ii): Single Premium'
-                      : 'Form (i): Regular / Limited Pay'}
+                    {labelOf(PLAN_CATEGORIES, addQuoteForm.planCategory)}
                   </span>
                 </div>
-                <p className="text-xs text-muted-foreground">Attach a pricing option to proposal {lifeCase.caseCode}</p>
+                <p className="text-xs text-muted-foreground">Configure plan category, Section A parameters, and insurer pricing for proposal {lifeCase.caseCode}</p>
               </div>
               <button onClick={() => setIsAddQuoteModalOpen(false)} className="p-1 rounded-md hover:bg-muted">
                 <X className="h-5 w-5" />
               </button>
             </div>
 
-            <div className="flex-1 overflow-y-auto p-5 space-y-4">
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-                <FieldLabel label="Insurer Name" required>
-                  <input
-                    className={inputCls}
-                    placeholder="e.g. HDFC Life Insurance Co."
-                    value={newQuote.insurerName}
-                    onChange={(e) => setNewQuote({ ...newQuote, insurerName: e.target.value })}
-                  />
-                </FieldLabel>
-
-                <FieldLabel label="Plan Name & IRDAI UIN">
-                  <input
-                    className={inputCls}
-                    placeholder="e.g. Click 2 Protect Super (UIN: 101N145V01)"
-                    value={newQuote.planNameAndUin}
-                    onChange={(e) => setNewQuote({ ...newQuote, planNameAndUin: e.target.value })}
-                  />
-                </FieldLabel>
-
-                <FieldLabel label="Product Plan Code">
-                  <input
-                    className={inputCls}
-                    placeholder="e.g. C2P_SUPER_01"
-                    value={newQuote.productCode}
-                    onChange={(e) => setNewQuote({ ...newQuote, productCode: e.target.value })}
-                  />
-                </FieldLabel>
-
-                <FieldLabel label="Policy Structure" required>
-                  <select
-                    className={inputCls}
-                    value={newQuote.lifePolicyType}
-                    onChange={(e) => setNewQuote({ ...newQuote, lifePolicyType: e.target.value })}
-                  >
-                    {POLICY_TYPES.map((pt) => (
-                      <option key={pt.value} value={pt.value}>
-                        {pt.label}
-                      </option>
-                    ))}
-                  </select>
-                </FieldLabel>
-
-                <FieldLabel label="Payment Type" required>
-                  <select
-                    className={inputCls}
-                    value={newQuote.premiumPaymentType}
-                    onChange={(e) => setNewQuote({ ...newQuote, premiumPaymentType: e.target.value })}
-                  >
-                    {PREMIUM_PAYMENT_TYPES.map((ppt) => (
-                      <option key={ppt.value} value={ppt.value}>
-                        {ppt.label}
-                      </option>
-                    ))}
-                  </select>
-                </FieldLabel>
-
-                <FieldLabel label="Sum Assured (Death Benefit)" required>
-                  <input
-                    className={inputCls}
-                    type="number"
-                    step="500000"
-                    min="0"
-                    placeholder="e.g. 10000000"
-                    value={newQuote.sumInsured !== undefined ? newQuote.sumInsured : ''}
-                    onChange={(e) =>
-                      setNewQuote({
-                        ...newQuote,
-                        sumInsured: e.target.value === '' ? '' : Number(e.target.value),
-                      })
-                    }
-                  />
-                </FieldLabel>
-
-                {/* Conditional: Form (ii) Single Premium vs Form (i) Regular/Limited Pay */}
-                {newQuote.premiumPaymentType === 'SINGLE_PAY' ? (
-                  <>
-                    <FieldLabel label="Single Premium Amount (₹)" required hint="One-time upfront purchase premium">
-                      <input
-                        className={inputCls}
-                        type="number"
-                        step="10000"
-                        min="0"
-                        placeholder="e.g. 5000000"
-                        value={newQuote.basePremium !== undefined ? newQuote.basePremium : ''}
-                        onChange={(e) =>
-                          setNewQuote({
-                            ...newQuote,
-                            basePremium: e.target.value === '' ? '' : Number(e.target.value),
-                          })
-                        }
-                      />
-                    </FieldLabel>
-
-                    <FieldLabel label="Top-up Premium (₹)" hint="Optional lump-sum top up">
-                      <input
-                        className={inputCls}
-                        type="number"
-                        step="10000"
-                        min="0"
-                        placeholder="e.g. 100000"
-                        value={newQuote.topUpPremium !== undefined ? newQuote.topUpPremium : ''}
-                        onChange={(e) =>
-                          setNewQuote({
-                            ...newQuote,
-                            topUpPremium: e.target.value === '' ? '' : Number(e.target.value),
-                          })
-                        }
-                      />
-                    </FieldLabel>
-
-                    <FieldLabel label="Policy Term (Years)" required>
-                      <input
-                        className={inputCls}
-                        type="number"
-                        min="1"
-                        placeholder="e.g. 10"
-                        value={newQuote.policyTermYears !== undefined ? newQuote.policyTermYears : ''}
-                        onChange={(e) =>
-                          setNewQuote({
-                            ...newQuote,
-                            policyTermYears: e.target.value === '' ? '' : Number(e.target.value),
-                          })
-                        }
-                      />
-                    </FieldLabel>
-                  </>
-                ) : (
-                  <>
-                    <FieldLabel label="Base Premium (per installment before GST)" required>
-                      <input
-                        className={inputCls}
-                        type="number"
-                        step="1000"
-                        min="0"
-                        placeholder="e.g. 25000"
-                        value={newQuote.basePremium !== undefined ? newQuote.basePremium : ''}
-                        onChange={(e) =>
-                          setNewQuote({
-                            ...newQuote,
-                            basePremium: e.target.value === '' ? '' : Number(e.target.value),
-                          })
-                        }
-                      />
-                    </FieldLabel>
-
-                    <FieldLabel label="Installment Frequency" required>
-                      <select
-                        className={inputCls}
-                        value={newQuote.premiumFrequency}
-                        onChange={(e) => setNewQuote({ ...newQuote, premiumFrequency: e.target.value })}
-                      >
-                        {PREMIUM_FREQUENCIES.map((pf) => (
-                          <option key={pf.value} value={pf.value}>
-                            {pf.label}
-                          </option>
-                        ))}
-                      </select>
-                    </FieldLabel>
-
-                    <FieldLabel label="Policy Term (Years)" required>
-                      <input
-                        className={inputCls}
-                        type="number"
-                        min="1"
-                        placeholder="e.g. 30"
-                        value={newQuote.policyTermYears !== undefined ? newQuote.policyTermYears : ''}
-                        onChange={(e) =>
-                          setNewQuote({
-                            ...newQuote,
-                            policyTermYears: e.target.value === '' ? '' : Number(e.target.value),
-                          })
-                        }
-                      />
-                    </FieldLabel>
-
-                    <FieldLabel label="Premium Paying Term (PPT in Years)" required>
-                      <input
-                        className={inputCls}
-                        type="number"
-                        min="1"
-                        placeholder="e.g. 10"
-                        value={newQuote.premiumPayingTermYears !== undefined ? newQuote.premiumPayingTermYears : ''}
-                        onChange={(e) =>
-                          setNewQuote({
-                            ...newQuote,
-                            premiumPayingTermYears: e.target.value === '' ? '' : Number(e.target.value),
-                          })
-                        }
-                      />
-                    </FieldLabel>
-                  </>
-                )}
-
-                <FieldLabel label="Customer Discount (INR)" hint="Subtracted from customer payable">
-                  <input
-                    className={inputCls}
-                    type="number"
-                    min="0"
-                    placeholder="e.g. 0"
-                    value={newQuote.discountAmount !== undefined ? newQuote.discountAmount : ''}
-                    onChange={(e) =>
-                      setNewQuote({
-                        ...newQuote,
-                        discountAmount: e.target.value === '' ? '' : Number(e.target.value),
-                      })
-                    }
-                  />
-                </FieldLabel>
-
-                <FieldLabel label="Agency Brokerage Rate (%)" hint="Commission earned from insurer (Never deducted from customer)">
-                  <input
-                    className={inputCls}
-                    type="number"
-                    step="0.5"
-                    min="0"
-                    max="100"
-                    placeholder="e.g. 25.0"
-                    value={newQuote.brokeragePercent !== undefined ? newQuote.brokeragePercent : ''}
-                    onChange={(e) =>
-                      setNewQuote({
-                        ...newQuote,
-                        brokeragePercent: e.target.value === '' ? '' : Number(e.target.value),
-                      })
-                    }
-                  />
-                </FieldLabel>
-
-                <FieldLabel label="Risk Commencement Date" hint="Policy start date">
-                  <input
-                    className={inputCls}
-                    type="date"
-                    value={newQuote.riskCommencementDate}
-                    onChange={(e) => setNewQuote({ ...newQuote, riskCommencementDate: e.target.value })}
-                  />
-                </FieldLabel>
-
-                <FieldLabel label="Free-Look Period" hint="Statutory free-look cancellation window">
-                  <select
-                    className={inputCls}
-                    value={newQuote.freeLookPeriodDays}
-                    onChange={(e) => setNewQuote({ ...newQuote, freeLookPeriodDays: Number(e.target.value) })}
-                  >
-                    <option value={15}>15 Days (Physical Policy Contract)</option>
-                    <option value={30}>30 Days (Distance Marketing / Electronic Policy)</option>
-                  </select>
-                </FieldLabel>
-              </div>
-
-              {/* Form (iii): Line-item Riders Section */}
-              <div className="pt-3 border-t border-border">
-                <div className="flex items-center justify-between mb-2">
-                  <div>
-                    <span className="text-xs font-bold text-foreground">Form (iii): Riders & Add-on Covers</span>
-                    <p className="text-[10px] text-muted-foreground">Optional supplementary risk benefits (18% GST auto-applied)</p>
-                  </div>
-                  <button
-                    type="button"
-                    onClick={() =>
-                      setNewQuote({
-                        ...newQuote,
-                        riders: [
-                          ...newQuote.riders,
-                          {
-                            riderType: 'CRITICAL_ILLNESS',
-                            sumAssured: '' as number | '',
-                            premium: '' as number | '',
-                          },
-                        ],
-                      })
-                    }
-                    className="px-2.5 py-1 rounded-lg border border-border text-[11px] font-bold hover:bg-muted flex items-center gap-1"
-                  >
-                    <Plus className="h-3 w-3" />
-                    <span>Add Rider</span>
-                  </button>
-                </div>
-
-                {newQuote.riders.length === 0 ? (
-                  <p className="text-[11px] text-muted-foreground italic py-1">No riders added to this quotation.</p>
-                ) : (
-                  newQuote.riders.map((r, rIdx) => (
-                    <div key={rIdx} className="grid grid-cols-4 gap-2 p-2.5 rounded-xl border border-border bg-muted/20 mb-2 items-center">
-                      <select
-                        className={`${inputCls} text-[11px]`}
-                        value={r.riderType}
-                        onChange={(e) => {
-                          const updated = [...newQuote.riders];
-                          updated[rIdx].riderType = e.target.value;
-                          setNewQuote({ ...newQuote, riders: updated });
-                        }}
-                      >
-                        {STANDARD_RIDERS.map((sr) => (
-                          <option key={sr.value} value={sr.value}>
-                            {sr.label}
-                          </option>
-                        ))}
-                      </select>
-
-                      <input
-                        className={`${inputCls} text-[11px]`}
-                        type="number"
-                        step="100000"
-                        min="0"
-                        placeholder="Rider Sum Assured (e.g. 2500000)"
-                        value={r.sumAssured !== undefined ? r.sumAssured : ''}
-                        onChange={(e) => {
-                          const updated = [...newQuote.riders];
-                          updated[rIdx].sumAssured = e.target.value === '' ? '' : Number(e.target.value);
-                          setNewQuote({ ...newQuote, riders: updated });
-                        }}
-                      />
-
-                      <input
-                        className={`${inputCls} text-[11px]`}
-                        type="number"
-                        step="500"
-                        min="0"
-                        placeholder="Rider Premium (e.g. 2500)"
-                        value={r.premium !== undefined ? r.premium : ''}
-                        onChange={(e) => {
-                          const updated = [...newQuote.riders];
-                          updated[rIdx].premium = e.target.value === '' ? '' : Number(e.target.value);
-                          setNewQuote({ ...newQuote, riders: updated });
-                        }}
-                      />
-
+            <div className="flex-1 overflow-y-auto p-5 space-y-6">
+              {/* Category Selector */}
+              <div>
+                <label className="block text-xs font-bold text-foreground mb-2">
+                  Select Plan Category <span className="text-rose-500">*</span>
+                </label>
+                <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 gap-2.5">
+                  {PLAN_CATEGORIES.map((cat) => {
+                    const isSelected = addQuoteForm.planCategory === cat.value;
+                    return (
                       <button
+                        key={cat.value}
                         type="button"
-                        onClick={() => {
-                          const updated = newQuote.riders.filter((_, idx) => idx !== rIdx);
-                          setNewQuote({ ...newQuote, riders: updated });
-                        }}
-                        className="p-1.5 text-rose-500 hover:bg-rose-500/10 rounded-lg justify-self-center"
+                        onClick={() => handleAddQuoteCategoryChange(cat.value)}
+                        className={`p-3 rounded-xl border text-left transition flex flex-col justify-between ${
+                          isSelected
+                            ? 'border-primary bg-primary/5 ring-1 ring-primary shadow-xs'
+                            : 'border-border bg-background hover:bg-muted/40'
+                        }`}
                       >
-                        <Trash2 className="h-4 w-4" />
+                        <div className="flex items-start justify-between gap-1">
+                          <span className="text-xs font-bold text-foreground">{cat.label}</span>
+                          {isSelected && <CheckCircle2 className="h-3.5 w-3.5 text-primary shrink-0" />}
+                        </div>
+                        <p className="text-[10px] text-muted-foreground mt-1 line-clamp-1">{cat.hint}</p>
                       </button>
-                    </div>
-                  ))
-                )}
+                    );
+                  })}
+                </div>
               </div>
 
-              {/* Authoritative Financial Calculation Preview Box */}
-              <div className="p-4 rounded-xl border border-primary/30 bg-primary/5 space-y-1.5">
-                <div className="flex justify-between text-xs">
-                  <span className="text-muted-foreground">Gross Base Premium</span>
-                  <span className="font-mono">₹{quoteCalculation.effectiveGrossBase.toLocaleString('en-IN')}</span>
+              {/* Section A Parameters */}
+              <div className="pt-4 border-t border-border space-y-3">
+                <div className="flex items-center gap-2">
+                  <FileText className="h-4 w-4 text-primary" />
+                  <h3 className="text-xs font-black uppercase tracking-wider text-foreground">
+                    Section A: {labelOf(PLAN_CATEGORIES, addQuoteForm.planCategory)} Parameters
+                  </h3>
                 </div>
-                {Number(newQuote.discountAmount || 0) > 0 && (
-                  <div className="flex justify-between text-xs text-emerald-600">
-                    <span>Customer Discount</span>
-                    <span className="font-mono">-₹{Number(newQuote.discountAmount).toLocaleString('en-IN')}</span>
-                  </div>
-                )}
-                {quoteCalculation.riderSum > 0 && (
-                  <div className="flex justify-between text-xs">
-                    <span className="text-muted-foreground">Total Riders Premium</span>
-                    <span className="font-mono">+₹{quoteCalculation.riderSum.toLocaleString('en-IN')}</span>
-                  </div>
-                )}
-                <div className="flex justify-between text-xs">
-                  <span className="text-muted-foreground">GST ({quoteCalculation.gstRatePercent}%)</span>
-                  <span className="font-mono">₹{quoteCalculation.gstAmount.toLocaleString('en-IN')}</span>
+                <LifeFields
+                  fields={SECTION_A_FIELDS[addQuoteForm.planCategory] || []}
+                  values={addQuoteForm.categoryData}
+                  onChange={(newVals) => setAddQuoteForm((prev) => ({ ...prev, categoryData: newVals }))}
+                />
+              </div>
+
+              {/* Quotation Calculation & Pricing */}
+              <div className="pt-4 border-t border-border space-y-4">
+                <div className="flex items-center gap-2">
+                  <Calculator className="h-4 w-4 text-primary" />
+                  <h3 className="text-xs font-black uppercase tracking-wider text-foreground">
+                    Quotation Calculation & Pricing
+                  </h3>
                 </div>
-                <div className="flex justify-between text-sm font-black text-foreground pt-1.5 border-t border-primary/20">
-                  <span>Authoritative Customer Payable</span>
-                  <span className="font-mono text-primary text-base">₹{quoteCalculation.total.toLocaleString('en-IN')}</span>
-                </div>
-                {quoteCalculation.brokerageAmount > 0 && (
-                  <div className="flex justify-between text-[11px] text-muted-foreground pt-1 border-t border-dashed border-border">
-                    <span>Agency Brokerage Revenue ({quoteCalculation.bPercent}%)</span>
-                    <span className="font-mono font-bold text-foreground">₹{quoteCalculation.brokerageAmount.toLocaleString('en-IN')}</span>
+
+                <div className="p-4 rounded-xl border border-border bg-muted/20 space-y-4">
+                  {/* Insurance Company Dropdown */}
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                    <FieldLabel label="Insurance Company" required hint="Select issuing insurer">
+                      <select
+                        className={inputCls}
+                        value={addQuoteForm.insurerName}
+                        onChange={(e) => setAddQuoteForm({ ...addQuoteForm, insurerName: e.target.value })}
+                      >
+                        {AVAILABLE_LIFE_INSURERS.map((ins) => (
+                          <option key={ins.value} value={ins.value}>
+                            {ins.label}
+                          </option>
+                        ))}
+                      </select>
+                    </FieldLabel>
+
+                    {addQuoteForm.insurerName === 'OTHER' && (
+                      <FieldLabel label="Specify Insurer Name" required>
+                        <input
+                          className={inputCls}
+                          placeholder="e.g. Bandhan Life Insurance"
+                          value={addQuoteForm.customInsurerName}
+                          onChange={(e) => setAddQuoteForm({ ...addQuoteForm, customInsurerName: e.target.value })}
+                        />
+                      </FieldLabel>
+                    )}
                   </div>
-                )}
-                <p className="text-[10px] text-muted-foreground italic pt-1">
-                  * Brokerage is paid by the insurer directly to JestPolizy and is never deducted from the customer payable premium.
-                </p>
+
+                  {/* Pricing Fields: Premium, GST, Total, Discount, Payable */}
+                  <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+                    <FieldLabel label="Base Premium (₹)" required hint="Net premium before GST">
+                      <input
+                        className={inputCls}
+                        type="number"
+                        min="0"
+                        step="500"
+                        placeholder="e.g. 25000"
+                        value={addQuoteForm.basePremium !== '' ? addQuoteForm.basePremium : ''}
+                        onChange={(e) => handleAddQuoteBasePremiumChange(e.target.value)}
+                      />
+                    </FieldLabel>
+
+                    <FieldLabel label="GST Rate" hint="Statutory tax (Default: 18%)">
+                      <select
+                        className={inputCls}
+                        value={addQuoteForm.gstRate}
+                        onChange={(e) => handleAddQuoteGstRateChange(Number(e.target.value))}
+                      >
+                        <option value={18}>18% (Standard GST)</option>
+                        <option value={4.5}>4.5% (First Year Single/Annuity)</option>
+                        <option value={2.25}>2.25% (Renewal Annuity)</option>
+                        <option value={0}>0% (Exempt)</option>
+                      </select>
+                    </FieldLabel>
+
+                    <FieldLabel label="GST Amount (₹)" hint="Auto-calculated or override">
+                      <input
+                        className={inputCls}
+                        type="number"
+                        min="0"
+                        placeholder="e.g. 4500"
+                        value={addQuoteForm.gstAmount !== '' ? addQuoteForm.gstAmount : ''}
+                        onChange={(e) => handleAddQuoteGstAmountChange(e.target.value)}
+                      />
+                    </FieldLabel>
+
+                    <FieldLabel label="Total Amount (₹)" hint="Base Premium + GST">
+                      <input
+                        className={`${inputCls} bg-muted/60 font-semibold`}
+                        type="number"
+                        readOnly
+                        placeholder="Auto-calculated"
+                        value={addQuoteForm.totalAmount !== '' ? addQuoteForm.totalAmount : ''}
+                      />
+                    </FieldLabel>
+
+                    <FieldLabel label="Discount (₹)" hint="Customer concession / discount">
+                      <input
+                        className={inputCls}
+                        type="number"
+                        min="0"
+                        placeholder="0"
+                        value={addQuoteForm.discount !== '' ? addQuoteForm.discount : ''}
+                        onChange={(e) => handleAddQuoteDiscountChange(e.target.value)}
+                      />
+                    </FieldLabel>
+
+                    <FieldLabel label="Payable Amount (₹)" required hint="Final payable by customer">
+                      <input
+                        className={`${inputCls} font-bold text-emerald-600 bg-emerald-500/5 border-emerald-500/30`}
+                        type="number"
+                        min="0"
+                        placeholder="e.g. 29500"
+                        value={addQuoteForm.payableAmount !== '' ? addQuoteForm.payableAmount : ''}
+                        onChange={(e) => handleAddQuotePayableChange(e.target.value)}
+                      />
+                    </FieldLabel>
+                  </div>
+                </div>
               </div>
             </div>
 
-            <div className="p-4 border-t border-border flex items-center justify-end gap-3 bg-muted/10">
+            <div className="flex items-center justify-end gap-3 p-4 border-t border-border bg-muted/20">
               <button
                 type="button"
                 onClick={() => setIsAddQuoteModalOpen(false)}
@@ -1570,69 +1763,498 @@ export function LifeCaseWorkspace({ caseId }: { caseId: string }) {
               </button>
               <button
                 type="button"
-                onClick={() => {
-                  if (!newQuote.insurerName.trim()) {
-                    toast.error('Insurer Name is required.');
-                    return;
-                  }
-                  if (!newQuote.sumInsured || Number(newQuote.sumInsured) <= 0) {
-                    toast.error('Sum Assured is required.');
-                    return;
-                  }
-                  if (!newQuote.basePremium || Number(newQuote.basePremium) <= 0) {
-                    toast.error(
-                      newQuote.premiumPaymentType === 'SINGLE_PAY'
-                        ? 'Single Premium Amount is required.'
-                        : 'Base Premium is required.',
-                    );
-                    return;
-                  }
-
-                  const payload = {
-                    insurerName: newQuote.insurerName.trim(),
-                    productCode: newQuote.productCode.trim() || undefined,
-                    sumInsured: Number(newQuote.sumInsured),
-                    basePremium: Number(newQuote.basePremium),
-                    discountAmount: newQuote.discountAmount !== '' ? Number(newQuote.discountAmount) : 0,
-                    policyTermYears: newQuote.policyTermYears !== '' ? Number(newQuote.policyTermYears) : 10,
-                    premiumPayingTermYears:
-                      newQuote.premiumPaymentType === 'SINGLE_PAY'
-                        ? 1
-                        : newQuote.premiumPayingTermYears !== ''
-                          ? Number(newQuote.premiumPayingTermYears)
-                          : 10,
-                    lifePolicyType: newQuote.lifePolicyType,
-                    premiumPaymentType: newQuote.premiumPaymentType,
-                    premiumFrequency:
-                      newQuote.premiumPaymentType === 'SINGLE_PAY' ? 'ANNUAL' : newQuote.premiumFrequency,
-                    brokeragePercent: newQuote.brokeragePercent !== '' ? Number(newQuote.brokeragePercent) : 0,
-                    riders: newQuote.riders
-                      .filter((r) => r.premium !== '' && Number(r.premium) > 0)
-                      .map((r) => ({
-                        riderType: r.riderType,
-                        riderName: labelOf(STANDARD_RIDERS, r.riderType),
-                        sumAssured: Number(r.sumAssured || 0),
-                        basePremium: Number(r.premium || 0),
-                        termYears: r.termYears ? Number(r.termYears) : undefined,
-                        pptYears: r.pptYears ? Number(r.pptYears) : undefined,
-                      })),
-                    metadata: {
-                      planNameAndUin: newQuote.planNameAndUin.trim() || undefined,
-                      riskCommencementDate: newQuote.riskCommencementDate,
-                      freeLookPeriodDays: newQuote.freeLookPeriodDays,
-                      topUpPremium:
-                        newQuote.premiumPaymentType === 'SINGLE_PAY' && newQuote.topUpPremium !== ''
-                          ? Number(newQuote.topUpPremium)
-                          : 0,
-                    },
-                  };
-
-                  addQuoteMutation.mutate(payload);
-                }}
+                onClick={handleAddQuoteSubmit}
                 disabled={addQuoteMutation.isPending}
-                className="px-5 py-2 rounded-xl bg-primary text-primary-foreground text-xs font-bold hover:opacity-95 disabled:opacity-50"
+                className="px-5 py-2 rounded-xl bg-primary text-primary-foreground text-xs font-bold hover:opacity-95 disabled:opacity-50 flex items-center gap-2"
               >
-                {addQuoteMutation.isPending ? 'Attaching...' : 'Add Quotation'}
+                {addQuoteMutation.isPending ? <Loader2 className="h-4 w-4 animate-spin" /> : <Plus className="h-4 w-4" />}
+                <span>Add Quotation</span>
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* ========================================================================= */}
+      {/* MODAL: EDIT PROPOSAL DETAILS                                              */}
+      {/* ========================================================================= */}
+      {isEditProposalModalOpen && (
+        <div className="fixed inset-0 z-50 bg-background/80 backdrop-blur-sm flex items-center justify-center p-4">
+          <div className="bg-card w-full max-w-4xl rounded-2xl border shadow-xl overflow-hidden flex flex-col max-h-[92vh]">
+            <div className="flex items-center justify-between p-5 border-b border-border">
+              <div>
+                <div className="flex items-center gap-2 mb-1">
+                  <Edit3 className="h-5 w-5 text-primary" />
+                  <h2 className="text-base font-bold text-foreground">Edit Proposal Details</h2>
+                  <span className="px-2 py-0.5 rounded-full text-[10px] font-mono font-black uppercase bg-primary/10 text-primary border border-primary/20">
+                    {lifeCase.caseCode}
+                  </span>
+                </div>
+                <p className="text-xs text-muted-foreground">Update Proposer, Life Assured Underwriting, Nominee & Appointee, and Plan specifications.</p>
+              </div>
+              <button onClick={() => setIsEditProposalModalOpen(false)} className="p-1 rounded-md hover:bg-muted">
+                <X className="h-5 w-5" />
+              </button>
+            </div>
+
+            <div className="flex-1 overflow-y-auto p-5 space-y-6">
+              {/* 1. Proposer & Contact Information */}
+              <div className="space-y-4">
+                <div className="flex items-center gap-2 pb-2 border-b">
+                  <User className="h-4 w-4 text-primary" />
+                  <h3 className="text-xs font-black uppercase tracking-wider text-foreground">
+                    1. Proposer & Contact Details
+                  </h3>
+                </div>
+
+                <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-4 gap-4">
+                  <FieldLabel label="First Name" required>
+                    <input
+                      className={inputCls}
+                      value={editProposalForm.firstName}
+                      onChange={(e) => setEditProposalForm({ ...editProposalForm, firstName: e.target.value })}
+                    />
+                  </FieldLabel>
+
+                  <FieldLabel label="Last Name" required>
+                    <input
+                      className={inputCls}
+                      value={editProposalForm.lastName}
+                      onChange={(e) => setEditProposalForm({ ...editProposalForm, lastName: e.target.value })}
+                    />
+                  </FieldLabel>
+
+                  <FieldLabel label="Mobile Phone" required>
+                    <input
+                      className={inputCls}
+                      value={editProposalForm.phone}
+                      onChange={(e) => setEditProposalForm({ ...editProposalForm, phone: e.target.value })}
+                    />
+                  </FieldLabel>
+
+                  <FieldLabel label="Email Address">
+                    <input
+                      className={inputCls}
+                      type="email"
+                      value={editProposalForm.email}
+                      onChange={(e) => setEditProposalForm({ ...editProposalForm, email: e.target.value })}
+                    />
+                  </FieldLabel>
+
+                  <FieldLabel label="PAN Number (Optional)">
+                    <input
+                      className={`${inputCls} uppercase`}
+                      placeholder="e.g. ABCDE1234F"
+                      maxLength={10}
+                      value={editProposalForm.panNumber}
+                      onChange={(e) => setEditProposalForm({ ...editProposalForm, panNumber: e.target.value.toUpperCase() })}
+                    />
+                  </FieldLabel>
+
+                  <FieldLabel label="Aadhaar Number (Optional)">
+                    <input
+                      className={inputCls}
+                      placeholder="e.g. 123456789012"
+                      maxLength={12}
+                      value={editProposalForm.aadhaarNumber}
+                      onChange={(e) => setEditProposalForm({ ...editProposalForm, aadhaarNumber: e.target.value })}
+                    />
+                  </FieldLabel>
+
+                  <FieldLabel label="Occupation" required>
+                    <select
+                      className={inputCls}
+                      value={editProposalForm.occupation}
+                      onChange={(e) => setEditProposalForm({ ...editProposalForm, occupation: e.target.value })}
+                    >
+                      {OCCUPATIONS.map((occ) => (
+                        <option key={occ.value} value={occ.value}>
+                          {occ.label}
+                        </option>
+                      ))}
+                    </select>
+                  </FieldLabel>
+
+                  <FieldLabel label="Annual Income (₹)">
+                    <input
+                      className={inputCls}
+                      type="number"
+                      placeholder="e.g. 1200000"
+                      value={editProposalForm.annualIncome !== '' ? editProposalForm.annualIncome : ''}
+                      onChange={(e) =>
+                        setEditProposalForm({
+                          ...editProposalForm,
+                          annualIncome: e.target.value === '' ? '' : Number(e.target.value),
+                        })
+                      }
+                    />
+                  </FieldLabel>
+                </div>
+
+                <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 gap-3 pt-2">
+                  <FieldLabel label="Address Line 1" required>
+                    <input
+                      className={inputCls}
+                      placeholder="Building, Flat, Street"
+                      value={editProposalForm.addressLine1}
+                      onChange={(e) => setEditProposalForm({ ...editProposalForm, addressLine1: e.target.value })}
+                    />
+                  </FieldLabel>
+
+                  <FieldLabel label="Address Line 2 (Optional)">
+                    <input
+                      className={inputCls}
+                      placeholder="Landmark, Area"
+                      value={editProposalForm.addressLine2}
+                      onChange={(e) => setEditProposalForm({ ...editProposalForm, addressLine2: e.target.value })}
+                    />
+                  </FieldLabel>
+
+                  <FieldLabel label="City" required>
+                    <input
+                      className={inputCls}
+                      placeholder="City"
+                      value={editProposalForm.city}
+                      onChange={(e) => setEditProposalForm({ ...editProposalForm, city: e.target.value })}
+                    />
+                  </FieldLabel>
+
+                  <FieldLabel label="State" required>
+                    <input
+                      className={inputCls}
+                      placeholder="State"
+                      value={editProposalForm.state}
+                      onChange={(e) => setEditProposalForm({ ...editProposalForm, state: e.target.value })}
+                    />
+                  </FieldLabel>
+
+                  <FieldLabel label="Pincode" required>
+                    <input
+                      className={inputCls}
+                      placeholder="6-digit Pincode"
+                      maxLength={6}
+                      value={editProposalForm.pincode}
+                      onChange={(e) => setEditProposalForm({ ...editProposalForm, pincode: e.target.value })}
+                    />
+                  </FieldLabel>
+                </div>
+              </div>
+
+              {/* 2. Life Assured & Underwriting Particulars */}
+              <div className="space-y-4 pt-4 border-t border-border">
+                <div className="flex items-center gap-2 pb-2 border-b">
+                  <Heart className="h-4 w-4 text-primary" />
+                  <h3 className="text-xs font-black uppercase tracking-wider text-foreground">
+                    2. Life Assured & Underwriting Particulars
+                  </h3>
+                </div>
+
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                  <FieldLabel label="Is Life Assured someone other than the Proposer?">
+                    <YesNo
+                      value={editProposalForm.isLifeAssuredDifferent}
+                      onChange={(v) => setEditProposalForm({ ...editProposalForm, isLifeAssuredDifferent: v })}
+                    />
+                  </FieldLabel>
+
+                  {editProposalForm.isLifeAssuredDifferent && (
+                    <FieldLabel label="Proposer's Relation to Life Assured" required>
+                      <select
+                        className={inputCls}
+                        value={editProposalForm.proposerRelation}
+                        onChange={(e) => setEditProposalForm({ ...editProposalForm, proposerRelation: e.target.value })}
+                      >
+                        {PROPOSER_RELATIONS.map((pr) => (
+                          <option key={pr.value} value={pr.value}>
+                            {pr.label}
+                          </option>
+                        ))}
+                      </select>
+                    </FieldLabel>
+                  )}
+                </div>
+
+                <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-4 gap-4">
+                  <FieldLabel label="Life Assured Full Name" required>
+                    <input
+                      className={inputCls}
+                      value={editProposalForm.lifeAssuredName}
+                      onChange={(e) => setEditProposalForm({ ...editProposalForm, lifeAssuredName: e.target.value })}
+                    />
+                  </FieldLabel>
+
+                  <FieldLabel label="Date of Birth" required>
+                    <input
+                      className={inputCls}
+                      type="date"
+                      value={editProposalForm.lifeAssuredDob}
+                      onChange={(e) => setEditProposalForm({ ...editProposalForm, lifeAssuredDob: e.target.value })}
+                    />
+                  </FieldLabel>
+
+                  <FieldLabel label="Gender" required>
+                    <select
+                      className={inputCls}
+                      value={editProposalForm.lifeAssuredGender}
+                      onChange={(e) => setEditProposalForm({ ...editProposalForm, lifeAssuredGender: e.target.value })}
+                    >
+                      {GENDERS.map((g) => (
+                        <option key={g.value} value={g.value}>
+                          {g.label}
+                        </option>
+                      ))}
+                    </select>
+                  </FieldLabel>
+
+                  <FieldLabel label="Smoker Status" required>
+                    <select
+                      className={inputCls}
+                      value={editProposalForm.smokerStatus}
+                      onChange={(e) => setEditProposalForm({ ...editProposalForm, smokerStatus: e.target.value })}
+                    >
+                      {SMOKER_STATUSES.map((s) => (
+                        <option key={s.value} value={s.value}>
+                          {s.label}
+                        </option>
+                      ))}
+                    </select>
+                  </FieldLabel>
+
+                  <FieldLabel label="Height (cm)">
+                    <input
+                      className={inputCls}
+                      type="number"
+                      placeholder="e.g. 175"
+                      value={editProposalForm.heightCm !== '' ? editProposalForm.heightCm : ''}
+                      onChange={(e) =>
+                        setEditProposalForm({
+                          ...editProposalForm,
+                          heightCm: e.target.value === '' ? '' : Number(e.target.value),
+                        })
+                      }
+                    />
+                  </FieldLabel>
+
+                  <FieldLabel label="Weight (kg)">
+                    <input
+                      className={inputCls}
+                      type="number"
+                      placeholder="e.g. 72"
+                      value={editProposalForm.weightKg !== '' ? editProposalForm.weightKg : ''}
+                      onChange={(e) =>
+                        setEditProposalForm({
+                          ...editProposalForm,
+                          weightKg: e.target.value === '' ? '' : Number(e.target.value),
+                        })
+                      }
+                    />
+                  </FieldLabel>
+
+                  {editProposalBmi !== null && (
+                    <div className="flex flex-col justify-end">
+                      <div className="p-2.5 rounded-xl border bg-muted/30 flex items-center justify-between">
+                        <span className="text-[11px] font-medium text-muted-foreground">Calculated BMI:</span>
+                        <span className="text-xs font-black font-mono text-primary">
+                          {editProposalBmi}
+                        </span>
+                      </div>
+                    </div>
+                  )}
+                </div>
+
+                <div className="space-y-3 pt-2">
+                  <FieldLabel label="Does the Life Assured have any Pre-Existing Illness or Medical History?">
+                    <YesNo
+                      value={editProposalForm.hasPreExistingIllness}
+                      onChange={(v) => setEditProposalForm({ ...editProposalForm, hasPreExistingIllness: v })}
+                    />
+                  </FieldLabel>
+
+                  {editProposalForm.hasPreExistingIllness && (
+                    <FieldLabel label="Medical History & Illness Details" required>
+                      <textarea
+                        className={`${inputCls} min-h-[70px]`}
+                        placeholder="Specify medical diagnosis, treatments, medications, or surgical history..."
+                        value={editProposalForm.medicalHistoryDetails}
+                        onChange={(e) => setEditProposalForm({ ...editProposalForm, medicalHistoryDetails: e.target.value })}
+                      />
+                    </FieldLabel>
+                  )}
+                </div>
+              </div>
+
+              {/* 3. Nominee & Appointee */}
+              <div className="space-y-4 pt-4 border-t border-border">
+                <div className="flex items-center gap-2 pb-2 border-b">
+                  <ShieldCheck className="h-4 w-4 text-primary" />
+                  <h3 className="text-xs font-black uppercase tracking-wider text-foreground">
+                    3. Nominee & Appointee Details
+                  </h3>
+                </div>
+
+                <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+                  <FieldLabel label="Nominee Legal Full Name" required>
+                    <input
+                      className={inputCls}
+                      placeholder="e.g. Sunita Sharma"
+                      value={editProposalForm.nomineeName}
+                      onChange={(e) => setEditProposalForm({ ...editProposalForm, nomineeName: e.target.value })}
+                    />
+                  </FieldLabel>
+
+                  <FieldLabel label="Nominee Relationship" required>
+                    <select
+                      className={inputCls}
+                      value={editProposalForm.nomineeRelation}
+                      onChange={(e) => setEditProposalForm({ ...editProposalForm, nomineeRelation: e.target.value })}
+                    >
+                      {NOMINEE_RELATIONS.map((nr) => (
+                        <option key={nr.value} value={nr.value}>
+                          {nr.label}
+                        </option>
+                      ))}
+                    </select>
+                  </FieldLabel>
+
+                  <FieldLabel label="Nominee Date of Birth">
+                    <input
+                      className={inputCls}
+                      type="date"
+                      value={editProposalForm.nomineeDob}
+                      onChange={(e) => setEditProposalForm({ ...editProposalForm, nomineeDob: e.target.value })}
+                    />
+                  </FieldLabel>
+                </div>
+
+                {/* Minor Nominee Appointee Particulars */}
+                {isMinor(editProposalForm.nomineeDob) && (
+                  <div className="p-4 rounded-xl border border-amber-500/30 bg-amber-500/5 space-y-3">
+                    <div className="flex items-center gap-2">
+                      <AlertCircle className="h-4 w-4 text-amber-500" />
+                      <span className="text-xs font-bold text-amber-700 dark:text-amber-400">
+                        Nominee is a minor (&lt;18 years). Appointee details are legally mandatory under Sec 39 of Insurance Act.
+                      </span>
+                    </div>
+
+                    <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                      <FieldLabel label="Appointee Legal Name" required>
+                        <input
+                          className={inputCls}
+                          placeholder="e.g. Ramesh Sharma"
+                          value={editProposalForm.appointeeName}
+                          onChange={(e) => setEditProposalForm({ ...editProposalForm, appointeeName: e.target.value })}
+                        />
+                      </FieldLabel>
+
+                      <FieldLabel label="Appointee Relationship" required>
+                        <select
+                          className={inputCls}
+                          value={editProposalForm.appointeeRelation}
+                          onChange={(e) => setEditProposalForm({ ...editProposalForm, appointeeRelation: e.target.value })}
+                        >
+                          {APPOINTEE_RELATIONS.map((ar) => (
+                            <option key={ar.value} value={ar.value}>
+                              {ar.label}
+                            </option>
+                          ))}
+                        </select>
+                      </FieldLabel>
+
+                      <FieldLabel label="Appointee Date of Birth">
+                        <input
+                          className={inputCls}
+                          type="date"
+                          value={editProposalForm.appointeeDob}
+                          onChange={(e) => setEditProposalForm({ ...editProposalForm, appointeeDob: e.target.value })}
+                        />
+                      </FieldLabel>
+                    </div>
+                  </div>
+                )}
+              </div>
+
+              {/* 4. Plan Category & Parameters */}
+              <div className="space-y-4 pt-4 border-t border-border">
+                <div className="flex items-center gap-2 pb-2 border-b">
+                  <Layers className="h-4 w-4 text-primary" />
+                  <h3 className="text-xs font-black uppercase tracking-wider text-foreground">
+                    4. Plan Category & Specification Parameters
+                  </h3>
+                </div>
+
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                  <FieldLabel label="Plan Category" required>
+                    <select
+                      className={inputCls}
+                      value={editProposalForm.planCategory}
+                      onChange={(e) => {
+                        const newCat = e.target.value;
+                        const fields = SECTION_A_FIELDS[newCat] || [];
+                        const defaults: Record<string, any> = {};
+                        for (const f of fields) {
+                          if (f.defaultValue !== undefined && f.type !== 'number') {
+                            defaults[f.key] = f.defaultValue;
+                          }
+                        }
+                        setEditProposalForm({
+                          ...editProposalForm,
+                          planCategory: newCat,
+                          categoryData: defaults,
+                        });
+                      }}
+                    >
+                      {PLAN_CATEGORIES.map((cat) => (
+                        <option key={cat.value} value={cat.value}>
+                          {cat.label}
+                        </option>
+                      ))}
+                    </select>
+                  </FieldLabel>
+
+                  <FieldLabel label="Policy Proposal Form Type" required>
+                    <select
+                      className={inputCls}
+                      value={editProposalForm.policyForm}
+                      onChange={(e) => setEditProposalForm({ ...editProposalForm, policyForm: e.target.value })}
+                    >
+                      {POLICY_FORMS.map((pf) => (
+                        <option key={pf.value} value={pf.value}>
+                          {pf.label}
+                        </option>
+                      ))}
+                    </select>
+                  </FieldLabel>
+                </div>
+
+                <div className="p-4 rounded-xl border border-border bg-muted/10 space-y-3">
+                  <h4 className="text-xs font-bold text-foreground">
+                    Section A: {labelOf(PLAN_CATEGORIES, editProposalForm.planCategory)} Parameters
+                  </h4>
+                  <LifeFields
+                    fields={SECTION_A_FIELDS[editProposalForm.planCategory] || []}
+                    values={editProposalForm.categoryData}
+                    onChange={(newVals) => setEditProposalForm({ ...editProposalForm, categoryData: newVals })}
+                  />
+                </div>
+              </div>
+            </div>
+
+            <div className="flex items-center justify-end gap-3 p-4 border-t border-border bg-muted/20">
+              <button
+                type="button"
+                onClick={() => setIsEditProposalModalOpen(false)}
+                className="px-4 py-2 rounded-xl border text-xs font-bold hover:bg-muted"
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                onClick={() => updateProposalMutation.mutate(editProposalForm)}
+                disabled={updateProposalMutation.isPending}
+                className="px-5 py-2 rounded-xl bg-primary text-primary-foreground text-xs font-bold hover:opacity-95 disabled:opacity-50 flex items-center gap-2"
+              >
+                {updateProposalMutation.isPending ? <Loader2 className="h-4 w-4 animate-spin" /> : <ShieldCheck className="h-4 w-4" />}
+                <span>Save & Update Proposal</span>
               </button>
             </div>
           </div>
@@ -1921,6 +2543,71 @@ export function LifeCaseWorkspace({ caseId }: { caseId: string }) {
                     />
                   </div>
                 </div>
+              </div>
+
+              {/* Policy Schedule Document (PDF) Upload */}
+              <div className="p-3 rounded-xl border border-border bg-card space-y-2">
+                <div className="flex items-center justify-between">
+                  <div className="flex items-center gap-2">
+                    <FileText className={`h-4 w-4 ${issuePolicyFile ? 'text-emerald-600' : 'text-primary'}`} />
+                    <span className="text-xs font-bold text-foreground">
+                      Official Policy Schedule Document (PDF)
+                    </span>
+                  </div>
+                  <span className="px-2 py-0.5 rounded-full text-[9px] font-bold bg-primary/10 text-primary border border-primary/20">
+                    Policy Issuance
+                  </span>
+                </div>
+                <p className="text-[11px] text-muted-foreground">
+                  Attach official signed policy schedule PDF document for customer records.
+                </p>
+                <label className={`flex items-center justify-between gap-3 px-3 py-2.5 border-2 border-dashed rounded-xl cursor-pointer transition ${
+                  issuePolicyFile ? 'border-emerald-500/60 bg-emerald-500/10' : 'border-border/80 hover:border-primary/80 bg-muted/20'
+                }`}>
+                  <div className="flex items-center gap-2.5 min-w-0">
+                    {issuePolicyFile ? (
+                      <CheckCircle2 className="h-5 w-5 text-emerald-600 shrink-0" />
+                    ) : (
+                      <Upload className="h-5 w-5 shrink-0 text-muted-foreground" />
+                    )}
+                    <div className="min-w-0">
+                      <div className="text-xs font-bold truncate text-foreground">
+                        {issuePolicyFile ? issuePolicyFile.name : 'Upload Policy Schedule (PDF / Image)'}
+                      </div>
+                      <div className="text-[10px] text-muted-foreground">
+                        {issuePolicyFile ? `${(issuePolicyFile.size / 1024).toFixed(1)} KB • Attached` : 'PDF format or scanned copy'}
+                      </div>
+                    </div>
+                  </div>
+                  {issuePolicyFile ? (
+                    <button
+                      type="button"
+                      onClick={(e) => {
+                        e.preventDefault();
+                        e.stopPropagation();
+                        setIssuePolicyFile(null);
+                      }}
+                      className="p-1 rounded text-muted-foreground hover:text-rose-600 hover:bg-rose-500/10 transition"
+                    >
+                      <X className="h-4 w-4" />
+                    </button>
+                  ) : (
+                    <span className="px-2.5 py-1 rounded-md text-[10px] font-bold bg-primary text-primary-foreground shrink-0 shadow-xs">
+                      Browse File
+                    </span>
+                  )}
+                  <input
+                    type="file"
+                    accept="application/pdf,image/*"
+                    className="hidden"
+                    onChange={(e) => {
+                      const file = e.target.files?.[0] || null;
+                      if (file) {
+                        setIssuePolicyFile(file);
+                      }
+                    }}
+                  />
+                </label>
               </div>
             </div>
 
