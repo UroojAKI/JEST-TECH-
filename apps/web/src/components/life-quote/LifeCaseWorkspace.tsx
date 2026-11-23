@@ -39,6 +39,8 @@ import {
   PREMIUM_FREQUENCIES,
   STANDARD_RIDERS,
   NOMINEE_RELATIONS,
+  APPOINTEE_RELATIONS,
+  isMinor,
   calculateBmi,
   labelOf,
 } from './lifeFormConfig';
@@ -104,6 +106,7 @@ export function LifeCaseWorkspace({ caseId }: { caseId: string }) {
     nomineeDob: '',
     appointeeName: '',
     appointeeRelation: '',
+    appointeeDob: '',
     addressLine1: '',
     addressLine2: '',
     city: '',
@@ -330,6 +333,7 @@ export function LifeCaseWorkspace({ caseId }: { caseId: string }) {
       nomineeDob: (lifeCase as any)?.nomineeDob ? String((lifeCase as any).nomineeDob).slice(0, 10) : '',
       appointeeName: (lifeCase as any)?.appointeeName || '',
       appointeeRelation: (lifeCase as any)?.appointeeRelation || '',
+      appointeeDob: (lifeCase as any)?.appointeeDob ? String((lifeCase as any).appointeeDob).slice(0, 10) : '',
       addressLine1: addrSnapshot.addressLine1 || contactAddr.addressLine1 || contactAddr.address || 'Customer Residence, Main Road',
       addressLine2: addrSnapshot.addressLine2 || contactAddr.addressLine2 || '',
       city: addrSnapshot.city || contactAddr.city || 'Mumbai',
@@ -357,6 +361,21 @@ export function LifeCaseWorkspace({ caseId }: { caseId: string }) {
     try {
       setIsIssuingPolicy(true);
       const form = confirmedForm || issuePolicyForm;
+      if (!form.nomineeName?.trim()) {
+        toast.error('Nominee Full Legal Name is required for policy issuance.');
+        setIsIssuingPolicy(false);
+        return;
+      }
+      if (!form.nomineeRelation?.trim()) {
+        toast.error('Nominee Relationship is required for policy issuance.');
+        setIsIssuingPolicy(false);
+        return;
+      }
+      if (isMinor(form.nomineeDob) && (!form.appointeeName?.trim() || !form.appointeeRelation?.trim())) {
+        toast.error('Appointee legal name and relationship are mandatory for minor nominees.');
+        setIsIssuingPolicy(false);
+        return;
+      }
       const nomName = (form.nomineeName || (lifeCase as any)?.nomineeName || '').trim();
       const nomParts = nomName.split(' ');
       const fName = nomParts[0] || 'Nominee';
@@ -1776,11 +1795,11 @@ export function LifeCaseWorkspace({ caseId }: { caseId: string }) {
                 </FieldLabel>
               </div>
 
-              {/* Nominee Details Section (Autofetched) */}
+              {/* Nominee Details Section */}
               <div className="p-4 rounded-xl border border-border bg-muted/10 space-y-3">
                 <div className="text-xs font-bold text-foreground uppercase tracking-wider flex items-center gap-1.5">
                   <Award className="h-3.5 w-3.5 text-primary" />
-                  <span>Beneficiary / Nominee Designation (Autofetched)</span>
+                  <span>Beneficiary / Nominee Designation</span>
                 </div>
 
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
@@ -1807,17 +1826,60 @@ export function LifeCaseWorkspace({ caseId }: { caseId: string }) {
                       ))}
                     </select>
                   </FieldLabel>
+
+                  <div className="sm:col-span-2">
+                    <FieldLabel label="Nominee Date of Birth" hint="Under-18 nominees require an adult Appointee">
+                      <input
+                        className={inputCls}
+                        type="date"
+                        value={issuePolicyForm.nomineeDob}
+                        onChange={(e) => setIssuePolicyForm({ ...issuePolicyForm, nomineeDob: e.target.value })}
+                      />
+                    </FieldLabel>
+                  </div>
                 </div>
 
-                {issuePolicyForm.nomineeDob && (
-                  <div className="text-xs text-muted-foreground">
-                    Nominee DOB: <span className="font-semibold text-foreground">{issuePolicyForm.nomineeDob}</span>
-                  </div>
-                )}
+                {isMinor(issuePolicyForm.nomineeDob) && (
+                  <div className="p-3.5 rounded-xl border border-amber-500/30 bg-amber-500/5 space-y-3">
+                    <div className="text-[11px] font-bold text-amber-600 flex items-center gap-1.5">
+                      <AlertCircle className="h-3.5 w-3.5" />
+                      <span>Minor Nominee (&lt; 18) - Adult Appointee Details Required</span>
+                    </div>
 
-                {issuePolicyForm.appointeeName && (
-                  <div className="text-xs text-muted-foreground p-2 rounded-lg bg-amber-500/10 border border-amber-500/20">
-                    Appointee (for Minor Nominee): <strong className="text-foreground">{issuePolicyForm.appointeeName}</strong> ({issuePolicyForm.appointeeRelation || 'Guardian'})
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                      <FieldLabel label="Appointee Legal Name" required>
+                        <input
+                          className={inputCls}
+                          required
+                          value={issuePolicyForm.appointeeName}
+                          onChange={(e) => setIssuePolicyForm({ ...issuePolicyForm, appointeeName: e.target.value })}
+                          placeholder="e.g. Ramesh Sharma"
+                        />
+                      </FieldLabel>
+
+                      <FieldLabel label="Appointee Relationship" required>
+                        <select
+                          className={inputCls}
+                          value={issuePolicyForm.appointeeRelation}
+                          onChange={(e) => setIssuePolicyForm({ ...issuePolicyForm, appointeeRelation: e.target.value })}
+                        >
+                          {APPOINTEE_RELATIONS.map((ar) => (
+                            <option key={ar.value} value={ar.value}>
+                              {ar.label}
+                            </option>
+                          ))}
+                        </select>
+                      </FieldLabel>
+
+                      <FieldLabel label="Appointee Date of Birth">
+                        <input
+                          className={inputCls}
+                          type="date"
+                          value={issuePolicyForm.appointeeDob}
+                          onChange={(e) => setIssuePolicyForm({ ...issuePolicyForm, appointeeDob: e.target.value })}
+                        />
+                      </FieldLabel>
+                    </div>
                   </div>
                 )}
               </div>

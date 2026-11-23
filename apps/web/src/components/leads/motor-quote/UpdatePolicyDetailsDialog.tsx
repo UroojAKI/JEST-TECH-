@@ -415,8 +415,8 @@ export function UpdatePolicyDetailsDialog({
       return;
     }
 
-    if (isHealth && (!nomineeName.trim() || !nomineeRelation.trim())) {
-      toast.error('Nominee Full Name and Relationship are compulsory for Health policy issuance.');
+    if ((isHealth || isLife) && (!nomineeName.trim() || !nomineeRelation.trim())) {
+      toast.error(`Nominee Full Name and Relationship are compulsory for ${isLife ? 'Life' : 'Health'} policy issuance.`);
       return;
     }
 

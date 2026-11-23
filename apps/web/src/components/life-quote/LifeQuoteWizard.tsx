@@ -9,7 +9,6 @@ import {
   ArrowLeft,
   ArrowRight,
   Shield,
-  ShieldAlert,
   ShieldCheck,
   User,
   Heart,
@@ -19,15 +18,19 @@ import {
   Loader2,
   Activity,
   AlertCircle,
+  Building2,
+  Upload,
+  X,
+  FileCheck,
+  Calculator,
+  Percent,
 } from 'lucide-react';
 import { lifeQuotationRepository } from '../../repositories/life-quotation.repository';
 import {
   ANNUITY_OPTIONS,
-  APPOINTEE_RELATIONS,
+  AVAILABLE_LIFE_INSURERS,
   CATEGORY_TO_PRISMA_MAP,
   GENDERS,
-  LEAD_SOURCES,
-  NOMINEE_RELATIONS,
   OCCUPATIONS,
   PLAN_CATEGORIES,
   POLICY_FORMS,
@@ -36,17 +39,14 @@ import {
   SMOKER_STATUSES,
   calculateBmi,
   isJointLifeAnnuity,
-  isMinor,
   labelOf,
 } from './lifeFormConfig';
 import { FieldLabel, LifeFields, YesNo, inputCls } from './LifeFields';
 
 const STEPS = [
   'Proposer & Contact',
-  'Plan Category & Parameters',
   'Life Assured & Underwriting',
-  'Nominee & Appointee',
-  'Review & Submit',
+  'Plan Category & Quotation',
 ];
 
 export function LifeQuoteWizard({
@@ -62,8 +62,6 @@ export function LifeQuoteWizard({
 
   // Step 0: Proposer & Contact State
   const [proposer, setProposer] = useState({
-    proposalDate: new Date().toISOString().slice(0, 10),
-    leadSource: 'WALK_IN',
     firstName: '',
     lastName: '',
     phone: '',
@@ -81,15 +79,7 @@ export function LifeQuoteWizard({
     pincode: '',
   });
 
-  // Step 1: Plan Category & Parameters State
-  const [planCategory, setPlanCategory] = useState<string>('TERM_LIFE');
-  const [policyForm, setPolicyForm] = useState<string>('NEW_POLICY');
-  const [categoryData, setCategoryData] = useState<Record<string, any>>({
-    deathBenefitPayoutOption: 'LUMP_SUM',
-    terminalIllnessBenefitIncluded: true,
-  });
-
-  // Step 2: Life Assured & Underwriting State
+  // Step 1: Life Assured & Underwriting State (Swapped: Now Step 1)
   const [isLifeAssuredDifferent, setIsLifeAssuredDifferent] = useState(false);
   const [proposerRelation, setProposerRelation] = useState('SELF');
   const [lifeAssuredName, setLifeAssuredName] = useState('');
@@ -113,18 +103,26 @@ export function LifeQuoteWizard({
     medicalNotes: '',
   });
 
-  // Step 3: Nominee & Appointee State
-  const [nominee, setNominee] = useState({
-    name: '',
-    dateOfBirth: '',
-    relation: 'SPOUSE',
+  // Step 2: Plan Category & Quotation State (Swapped: Now Step 2)
+  const [planCategory, setPlanCategory] = useState<string>('TERM_LIFE');
+  const [policyForm, setPolicyForm] = useState<string>('NEW_POLICY');
+  const [categoryData, setCategoryData] = useState<Record<string, any>>({
+    deathBenefitPayoutOption: 'LUMP_SUM',
+    terminalIllnessBenefitIncluded: true,
   });
 
-  const [appointee, setAppointee] = useState({
-    name: '',
-    dateOfBirth: '',
-    relation: 'FATHER',
+  // Quotation Pricing & Calculation State
+  const [quotationPricing, setQuotationPricing] = useState({
+    insurerName: 'HDFC Life Insurance Co.',
+    customInsurerName: '',
+    basePremium: '' as number | '',
+    gstRate: 18,
+    gstAmount: '' as number | '',
+    totalAmount: '' as number | '',
+    discount: 0 as number | '',
+    payableAmount: '' as number | '',
   });
+  const [attachedFile, setAttachedFile] = useState<File | null>(null);
 
   // Preload contact if ID passed
   const { data: contactData } = useQuery({
@@ -172,18 +170,100 @@ export function LifeQuoteWizard({
     );
   }, [weightKg, heightCm]);
 
-  // Derived Nominee Minor check
-  const nomineeIsMinor = useMemo(() => {
-    return isMinor(nominee.dateOfBirth);
-  }, [nominee.dateOfBirth]);
-
   // Check if current category requires Joint Life Annuity
   const isJointAnnuity = useMemo(() => {
     return planCategory === 'ANNUITY_PENSION' && isJointLifeAnnuity(categoryData.annuityOption);
   }, [planCategory, categoryData.annuityOption]);
 
+  // Pricing calculation handlers
+  const handleBasePremiumChange = (val: string) => {
+    if (val === '') {
+      setQuotationPricing((prev) => ({
+        ...prev,
+        basePremium: '',
+        gstAmount: '',
+        totalAmount: '',
+        payableAmount: '',
+      }));
+      return;
+    }
+    const base = Number(val);
+    const rate = Number(quotationPricing.gstRate || 18);
+    const gst = Math.round(base * (rate / 100));
+    const total = base + gst;
+    const disc = typeof quotationPricing.discount === 'number' ? quotationPricing.discount : 0;
+    const payable = Math.max(0, total - disc);
+    setQuotationPricing((prev) => ({
+      ...prev,
+      basePremium: base,
+      gstAmount: gst,
+      totalAmount: total,
+      payableAmount: payable,
+    }));
+  };
+
+  const handleGstRateChange = (rateVal: number) => {
+    const base = typeof quotationPricing.basePremium === 'number' ? quotationPricing.basePremium : 0;
+    const gst = Math.round(base * (rateVal / 100));
+    const total = base + gst;
+    const disc = typeof quotationPricing.discount === 'number' ? quotationPricing.discount : 0;
+    const payable = Math.max(0, total - disc);
+    setQuotationPricing((prev) => ({
+      ...prev,
+      gstRate: rateVal,
+      gstAmount: gst,
+      totalAmount: total,
+      payableAmount: payable,
+    }));
+  };
+
+  const handleGstAmountChange = (val: string) => {
+    const gst = val === '' ? 0 : Number(val);
+    const base = typeof quotationPricing.basePremium === 'number' ? quotationPricing.basePremium : 0;
+    const total = base + gst;
+    const disc = typeof quotationPricing.discount === 'number' ? quotationPricing.discount : 0;
+    const payable = Math.max(0, total - disc);
+    setQuotationPricing((prev) => ({
+      ...prev,
+      gstAmount: val === '' ? '' : gst,
+      totalAmount: total,
+      payableAmount: payable,
+    }));
+  };
+
+  const handleDiscountChange = (val: string) => {
+    const disc = val === '' ? '' : Number(val);
+    const total = typeof quotationPricing.totalAmount === 'number' ? quotationPricing.totalAmount : 0;
+    const numDisc = typeof disc === 'number' ? disc : 0;
+    const payable = Math.max(0, total - numDisc);
+    setQuotationPricing((prev) => ({
+      ...prev,
+      discount: disc,
+      payableAmount: payable,
+    }));
+  };
+
+  const handlePayableChange = (val: string) => {
+    const payable = val === '' ? '' : Number(val);
+    const total = typeof quotationPricing.totalAmount === 'number' ? quotationPricing.totalAmount : 0;
+    if (typeof payable === 'number' && total > 0) {
+      const disc = Math.max(0, total - payable);
+      setQuotationPricing((prev) => ({
+        ...prev,
+        payableAmount: payable,
+        discount: disc,
+      }));
+    } else {
+      setQuotationPricing((prev) => ({
+        ...prev,
+        payableAmount: payable,
+      }));
+    }
+  };
+
   // Validation per step
   const validateStep = (currentStep: number): boolean => {
+    // Step 0: Proposer & Contact
     if (currentStep === 0) {
       if (!proposer.firstName.trim()) {
         toast.error('Proposer first name is required.');
@@ -197,18 +277,8 @@ export function LifeQuoteWizard({
       return true;
     }
 
+    // Step 1: Life Assured & Underwriting
     if (currentStep === 1) {
-      const fields = SECTION_A_FIELDS[planCategory] || [];
-      for (const f of fields) {
-        if (f.required && (categoryData[f.key] === undefined || categoryData[f.key] === '')) {
-          toast.error(`Please provide ${f.label}`);
-          return false;
-        }
-      }
-      return true;
-    }
-
-    if (currentStep === 2) {
       if (isLifeAssuredDifferent) {
         if (!lifeAssuredName.trim()) {
           toast.error('Please enter the Life Assured full legal name.');
@@ -232,24 +302,26 @@ export function LifeQuoteWizard({
       return true;
     }
 
-    if (currentStep === 3) {
-      if (!nominee.name.trim()) {
-        toast.error('Nominee full legal name is required.');
+    // Step 2: Plan Category & Quotation
+    if (currentStep === 2) {
+      const effectiveInsurer =
+        quotationPricing.insurerName === 'OTHER'
+          ? quotationPricing.customInsurerName.trim()
+          : quotationPricing.insurerName;
+      if (!effectiveInsurer) {
+        toast.error('Please select or specify the Insurance Company.');
         return false;
       }
-      if (!nominee.dateOfBirth) {
-        toast.error('Nominee date of birth is required.');
-        return false;
+      const fields = SECTION_A_FIELDS[planCategory] || [];
+      for (const f of fields) {
+        if (f.required && (categoryData[f.key] === undefined || categoryData[f.key] === '')) {
+          toast.error(`Please provide ${f.label}`);
+          return false;
+        }
       }
-      if (nomineeIsMinor) {
-        if (!appointee.name.trim() || !appointee.dateOfBirth) {
-          toast.error('Appointee name and date of birth are mandatory because the nominee is a minor (< 18).');
-          return false;
-        }
-        if (isMinor(appointee.dateOfBirth)) {
-          toast.error('The designated Appointee must be an adult (at least 18 years of age).');
-          return false;
-        }
+      if (!quotationPricing.basePremium || Number(quotationPricing.basePremium) <= 0) {
+        toast.error('Please enter a valid Base Premium amount.');
+        return false;
       }
       return true;
     }
@@ -300,12 +372,14 @@ export function LifeQuoteWizard({
         policyForm: canonicalPolicyForm,
         occupation: proposer.occupation,
         annualIncome: proposer.annualIncome !== '' ? Number(proposer.annualIncome) : undefined,
-        address: proposer.addressLine1 ? {
-          addressLine1: proposer.addressLine1,
-          city: proposer.city,
-          state: proposer.state,
-          pincode: proposer.pincode,
-        } : undefined,
+        address: proposer.addressLine1
+          ? {
+              addressLine1: proposer.addressLine1,
+              city: proposer.city,
+              state: proposer.state,
+              pincode: proposer.pincode,
+            }
+          : undefined,
         proposerKyc: {
           panNumber: proposer.panNumber?.trim() ? proposer.panNumber.trim().toUpperCase() : undefined,
           aadhaarNumber: proposer.aadhaarNumber?.trim() ? proposer.aadhaarNumber.trim() : undefined,
@@ -313,7 +387,9 @@ export function LifeQuoteWizard({
         },
         isLifeAssuredDifferent,
         proposerRelation: isLifeAssuredDifferent ? proposerRelation : 'SELF',
-        lifeAssuredName: isLifeAssuredDifferent ? lifeAssuredName.trim() : `${proposer.firstName} ${proposer.lastName}`.trim(),
+        lifeAssuredName: isLifeAssuredDifferent
+          ? lifeAssuredName.trim()
+          : `${proposer.firstName} ${proposer.lastName}`.trim(),
         lifeAssuredDob: (isLifeAssuredDifferent ? lifeAssuredDob : proposer.dateOfBirth) || undefined,
         lifeAssuredGender: isLifeAssuredDifferent ? lifeAssuredGender : proposer.gender,
 
@@ -325,22 +401,13 @@ export function LifeQuoteWizard({
         hasPreExistingIllness,
         medicalHistoryDetails: hasPreExistingIllness ? medicalHistoryDetails : undefined,
 
-        // Nominee
-        nomineeName: nominee.name.trim() || undefined,
-        nomineeDob: nominee.dateOfBirth || undefined,
-        nomineeRelation: nominee.relation || undefined,
-
-        // Appointee (if minor)
-        appointeeName: nomineeIsMinor && appointee.name.trim() ? appointee.name.trim() : undefined,
-        appointeeDob: nomineeIsMinor && appointee.dateOfBirth ? appointee.dateOfBirth : undefined,
-        appointeeRelation: nomineeIsMinor && appointee.relation ? appointee.relation : undefined,
-
-        // Category-Specific Parameters & Proposal Metadata
+        // Category-Specific Parameters
         categoryData: {
           ...categoryData,
-          proposalDate: proposer.proposalDate,
-          leadSource: proposer.leadSource,
-          existingLifeCoverAmount: proposer.existingLifeCoverAmount !== '' ? Number(proposer.existingLifeCoverAmount) : undefined,
+          existingLifeCoverAmount:
+            proposer.existingLifeCoverAmount !== ''
+              ? Number(proposer.existingLifeCoverAmount)
+              : undefined,
         },
       };
 
@@ -359,7 +426,69 @@ export function LifeQuoteWizard({
 
       // 3. Submit proposal case
       const createdCase = await lifeQuotationRepository.createCase(payload);
-      toast.success(`Proposal case ${createdCase.caseCode || ''} created successfully!`);
+
+      // 4. Submit Quote with calculation
+      const effectiveInsurer =
+        quotationPricing.insurerName === 'OTHER'
+          ? quotationPricing.customInsurerName.trim()
+          : quotationPricing.insurerName;
+
+      const sumIns = Number(
+        categoryData.sumAssured ||
+          categoryData.sumInsured ||
+          categoryData.guaranteedDeathBenefit ||
+          1000000,
+      );
+      const termYears = Number(categoryData.policyTermYears || categoryData.tenureYears || 10);
+      const pptYears = Number(
+        categoryData.premiumPayingTermYears || categoryData.pptYears || termYears,
+      );
+
+      const quotePayload = {
+        insurerName: effectiveInsurer,
+        sumInsured: sumIns,
+        basePremium: Number(quotationPricing.basePremium),
+        discountAmount: Number(quotationPricing.discount || 0),
+        policyTermYears: termYears,
+        premiumPayingTermYears: pptYears,
+        lifePolicyType: categoryData.policyType || 'INDIVIDUAL_PURE_RISK',
+        premiumPaymentType: categoryData.premiumPaymentType || 'LIMITED_PAY',
+        premiumFrequency: categoryData.premiumFrequency || 'ANNUAL',
+        metadata: {
+          gstRate: quotationPricing.gstRate,
+          gstAmount: quotationPricing.gstAmount,
+          totalAmount: quotationPricing.totalAmount,
+          payableAmount: quotationPricing.payableAmount,
+          planName: labelOf(PLAN_CATEGORIES, planCategory),
+        },
+      };
+
+      const createdQuote = await lifeQuotationRepository.addQuote(createdCase.id, quotePayload);
+
+      // 5. If quotation PDF/image was attached, upload it
+      if (attachedFile && createdQuote?.id) {
+        try {
+          await lifeQuotationRepository.uploadAndAttach(
+            createdCase.id,
+            attachedFile,
+            'INSURER_ILLUSTRATION',
+            createdQuote.id,
+          );
+        } catch (uploadErr) {
+          console.warn('Document upload warning:', uploadErr);
+        }
+      }
+
+      // 6. Select the created quotation as winning quote
+      if (createdQuote?.id) {
+        try {
+          await lifeQuotationRepository.selectQuote(createdCase.id, createdQuote.id);
+        } catch (selErr) {
+          console.warn('Select quote warning:', selErr);
+        }
+      }
+
+      toast.success(`Proposal case ${createdCase.caseCode || ''} created with quotation successfully!`);
       router.push(`/sales/life-quotations/${createdCase.id}`);
     } catch (err: any) {
       toast.error(err?.response?.data?.message || err?.message || 'Failed to create Life proposal case');
@@ -394,18 +523,18 @@ export function LifeQuoteWizard({
         </div>
         <h1 className="text-2xl font-black text-foreground">Create Life Insurance Proposal</h1>
         <p className="text-xs text-muted-foreground mt-1 max-w-xl">
-          Capture proposer details, underwriting metrics, category-specific terms, and nominee allocations to generate insurer quotes.
+          Capture proposer details, underwriting metrics, plan parameters, and quotation calculations to generate a verified life insurance proposal.
         </p>
 
-        {/* Wizard Stepper Tabs */}
-        <div className="grid grid-cols-5 gap-2 mt-6">
+        {/* Wizard Stepper Tabs (3 Steps) */}
+        <div className="grid grid-cols-3 gap-3 mt-6">
           {STEPS.map((s, idx) => {
             const isCompleted = idx < step;
             const isCurrent = idx === step;
             return (
               <div
                 key={s}
-                className={`flex flex-col gap-1 p-2.5 rounded-xl border transition-all text-left ${
+                className={`flex flex-col gap-1 p-3 rounded-xl border transition-all text-left ${
                   isCurrent
                     ? 'border-primary bg-primary/5 text-primary'
                     : isCompleted
@@ -418,14 +547,14 @@ export function LifeQuoteWizard({
                     <CheckCircle2 className="h-3.5 w-3.5 text-primary shrink-0" />
                   ) : (
                     <div
-                      className={`h-3.5 w-3.5 rounded-full text-[9px] font-black flex items-center justify-center shrink-0 ${
+                      className={`h-3.5 w-3.5 rounded-full flex items-center justify-center text-[9px] font-bold ${
                         isCurrent ? 'bg-primary text-primary-foreground' : 'bg-muted text-muted-foreground'
                       }`}
                     >
                       {idx + 1}
                     </div>
                   )}
-                  <span className="text-[11px] font-bold truncate">{s}</span>
+                  <span className="text-xs font-bold truncate">{s}</span>
                 </div>
               </div>
             );
@@ -600,22 +729,25 @@ export function LifeQuoteWizard({
                     />
                   </FieldLabel>
                 </div>
+
                 <FieldLabel label="City">
                   <input
                     className={inputCls}
-                    placeholder="e.g. Mumbai"
+                    placeholder="Mumbai"
                     value={proposer.city}
                     onChange={(e) => setProposer({ ...proposer, city: e.target.value })}
                   />
                 </FieldLabel>
+
                 <FieldLabel label="State">
                   <input
                     className={inputCls}
-                    placeholder="e.g. Maharashtra"
+                    placeholder="Maharashtra"
                     value={proposer.state}
                     onChange={(e) => setProposer({ ...proposer, state: e.target.value })}
                   />
                 </FieldLabel>
+
                 <FieldLabel label="Pincode (6 Digits)">
                   <input
                     className={inputCls}
@@ -631,82 +763,9 @@ export function LifeQuoteWizard({
         )}
 
         {/* ========================================================================= */}
-        {/* STEP 1: PLAN CATEGORY & PARAMETERS (SECTION A)                           */}
+        {/* STEP 1: LIFE ASSURED & UNDERWRITING (Swapped: Now Step 1)                */}
         {/* ========================================================================= */}
         {step === 1 && (
-          <div className="space-y-6">
-            <div className="flex items-center gap-2 border-b border-border pb-3">
-              <Shield className="h-5 w-5 text-primary" />
-              <div>
-                <h2 className="text-base font-bold text-foreground">Select Life Insurance Plan Category</h2>
-                <p className="text-xs text-muted-foreground">Select one of the 8 IRDAI Life Insurance categories.</p>
-              </div>
-            </div>
-
-            <div className="flex items-center gap-4">
-              <FieldLabel label="Proposal Type" required>
-                <select className={inputCls} value={policyForm} onChange={(e) => setPolicyForm(e.target.value)}>
-                  {POLICY_FORMS.map((pf) => (
-                    <option key={pf.value} value={pf.value}>
-                      {pf.label}
-                    </option>
-                  ))}
-                </select>
-              </FieldLabel>
-            </div>
-
-            {/* Plan Category Cards */}
-            <div>
-              <label className="block text-[11px] font-bold text-foreground mb-2">
-                Insurance Category <span className="text-rose-500">*</span>
-              </label>
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                {PLAN_CATEGORIES.map((cat) => {
-                  const isSelected = planCategory === cat.value;
-                  return (
-                    <button
-                      key={cat.value}
-                      type="button"
-                      onClick={() => handleCategoryChange(cat.value)}
-                      className={`p-3.5 rounded-xl border text-left transition-all flex flex-col justify-between ${
-                        isSelected
-                          ? 'border-primary bg-primary/5 ring-1 ring-primary shadow-xs'
-                          : 'border-border bg-background hover:bg-muted/40'
-                      }`}
-                    >
-                      <div className="flex items-start justify-between gap-2">
-                        <span className="text-xs font-black text-foreground">{cat.label}</span>
-                        {isSelected && <CheckCircle2 className="h-4 w-4 text-primary shrink-0" />}
-                      </div>
-                      <p className="text-[10px] text-muted-foreground mt-1">{cat.hint}</p>
-                    </button>
-                  );
-                })}
-              </div>
-            </div>
-
-            {/* Section A Fields */}
-            <div className="pt-4 border-t border-border">
-              <div className="flex items-center gap-2 mb-4">
-                <FileText className="h-4 w-4 text-primary" />
-                <h3 className="text-xs font-black uppercase tracking-wider text-foreground">
-                  Section A: {labelOf(PLAN_CATEGORIES, planCategory)} Parameters
-                </h3>
-              </div>
-
-              <LifeFields
-                fields={SECTION_A_FIELDS[planCategory] || []}
-                values={categoryData}
-                onChange={(newVals) => setCategoryData(newVals)}
-              />
-            </div>
-          </div>
-        )}
-
-        {/* ========================================================================= */}
-        {/* STEP 2: LIFE ASSURED & UNDERWRITING                                      */}
-        {/* ========================================================================= */}
-        {step === 2 && (
           <div className="space-y-6">
             <div className="flex items-center gap-2 border-b border-border pb-3">
               <Heart className="h-5 w-5 text-primary" />
@@ -777,11 +836,17 @@ export function LifeQuoteWizard({
               )}
             </div>
 
-            {/* Medical & Lifestyle Parameters */}
-            <div className="space-y-4">
-              <h3 className="text-xs font-black uppercase tracking-wider text-foreground">Mortality & Health Parameters</h3>
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-                <FieldLabel label="Tobacco / Smoker Status" required hint="Impacts mortality underwriting tables significantly">
+            {/* Underwriting Mortality Details */}
+            <div>
+              <div className="flex items-center gap-2 mb-3">
+                <Activity className="h-4 w-4 text-primary" />
+                <h3 className="text-xs font-black uppercase tracking-wider text-foreground">
+                  Underwriting & Mortality Risk Factors
+                </h3>
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+                <FieldLabel label="Tobacco / Smoker Status" required hint="Used to determine non-smoker discount table">
                   <select
                     className={inputCls}
                     value={smokerStatus}
@@ -795,114 +860,105 @@ export function LifeQuoteWizard({
                   </select>
                 </FieldLabel>
 
-                <FieldLabel label="Occupation Risk Classification">
-                  <select
-                    className={inputCls}
-                    value={occupationRiskCategory}
-                    onChange={(e) => setOccupationRiskCategory(e.target.value)}
-                  >
-                    <option value="CLASS_1_STANDARD">Class 1: White Collar / Desk / Office</option>
-                    <option value="CLASS_2_MODERATE">Class 2: Supervisors / Light Field Engineering</option>
-                    <option value="CLASS_3_HEAVY">Class 3: Industrial / Construction / Drivers</option>
-                    <option value="CLASS_4_HAZARDOUS">Class 4: Chemical / Aviation / High Voltage</option>
-                  </select>
-                </FieldLabel>
-
-                <FieldLabel label="Height (in cm)" required>
+                <FieldLabel label="Height (cm)" required>
                   <input
                     className={inputCls}
                     type="number"
-                    min={60}
-                    max={250}
-                    placeholder="e.g. 175"
+                    min="50"
+                    max="250"
+                    placeholder="175"
                     value={heightCm !== undefined ? heightCm : ''}
                     onChange={(e) => setHeightCm(e.target.value === '' ? '' : Number(e.target.value))}
                   />
                 </FieldLabel>
 
-                <FieldLabel label="Weight (in kg)" required>
+                <FieldLabel label="Weight (kg)" required>
                   <input
                     className={inputCls}
                     type="number"
-                    min={20}
-                    max={200}
-                    placeholder="e.g. 70"
+                    min="20"
+                    max="200"
+                    placeholder="70"
                     value={weightKg !== undefined ? weightKg : ''}
                     onChange={(e) => setWeightKg(e.target.value === '' ? '' : Number(e.target.value))}
                   />
                 </FieldLabel>
               </div>
 
-              {/* Live BMI Badge */}
+              {/* BMI Indicator Badge */}
               {calculatedBmi && (
-                <div className="p-3 rounded-xl border border-border bg-card flex items-center justify-between">
+                <div className="mt-3 p-3 rounded-xl bg-muted/40 border border-border flex items-center justify-between text-xs">
+                  <span className="text-muted-foreground font-semibold">Body Mass Index (BMI):</span>
                   <div className="flex items-center gap-2">
-                    <Activity className="h-4 w-4 text-primary" />
-                    <span className="text-xs font-bold text-foreground">
-                      Body Mass Index (BMI): <span className="font-mono text-sm">{calculatedBmi}</span>
+                    <span className="font-mono font-bold text-foreground">{calculatedBmi} kg/m²</span>
+                    <span
+                      className={`px-2 py-0.5 rounded-full text-[10px] font-bold ${
+                        calculatedBmi < 18.5
+                          ? 'bg-amber-500/10 text-amber-600 border border-amber-500/20'
+                          : calculatedBmi <= 24.9
+                            ? 'bg-emerald-500/10 text-emerald-600 border border-emerald-500/20'
+                            : calculatedBmi <= 29.9
+                              ? 'bg-amber-500/10 text-amber-600 border border-amber-500/20'
+                              : 'bg-rose-500/10 text-rose-600 border border-rose-500/20'
+                      }`}
+                    >
+                      {calculatedBmi < 18.5
+                        ? 'Underweight'
+                        : calculatedBmi <= 24.9
+                          ? 'Standard / Optimal'
+                          : calculatedBmi <= 29.9
+                            ? 'Overweight'
+                            : 'Obese (Underwriter Review)'}
                     </span>
                   </div>
-                  <span
-                    className={`px-2.5 py-0.5 rounded-full text-[10px] font-black uppercase ${
-                      calculatedBmi >= 18.5 && calculatedBmi <= 24.9
-                        ? 'bg-emerald-500/10 text-emerald-600 border border-emerald-500/20'
-                        : calculatedBmi < 18.5
-                          ? 'bg-amber-500/10 text-amber-600 border border-amber-500/20'
-                          : calculatedBmi <= 29.9
-                            ? 'bg-amber-500/10 text-amber-600 border border-amber-500/20'
-                            : 'bg-rose-500/10 text-rose-600 border border-rose-500/20'
-                    }`}
-                  >
-                    {calculatedBmi >= 18.5 && calculatedBmi <= 24.9
-                      ? 'Normal Range'
-                      : calculatedBmi < 18.5
-                        ? 'Underweight'
-                        : calculatedBmi <= 29.9
-                          ? 'Overweight'
-                          : 'Obese (Requires Underwriter Review)'}
-                  </span>
                 </div>
               )}
-
-              {/* Pre-existing Illness Disclosure */}
-              <div className="p-4 rounded-xl border border-border bg-muted/20 space-y-3">
-                <div className="flex items-center justify-between">
-                  <div>
-                    <span className="text-xs font-bold text-foreground">Pre-Existing Illness / Surgical History</span>
-                    <p className="text-[10px] text-muted-foreground">Any diabetes, hypertension, cardiac, or oncology diagnosis.</p>
-                  </div>
-                  <YesNo value={hasPreExistingIllness} onChange={(v) => setHasPreExistingIllness(v)} />
-                </div>
-
-                {hasPreExistingIllness && (
-                  <div className="pt-2">
-                    <FieldLabel label="Medical History Details" required hint="Provide condition name, date of onset, and ongoing medications">
-                      <textarea
-                        className={`${inputCls} min-h-[70px] resize-none`}
-                        placeholder="e.g. Type 2 Diabetes Mellitus diagnosed in 2021, controlled with Metformin 500mg daily. HbA1c: 6.8%."
-                        value={medicalHistoryDetails}
-                        onChange={(e) => setMedicalHistoryDetails(e.target.value)}
-                      />
-                    </FieldLabel>
-                  </div>
-                )}
-              </div>
             </div>
 
-            {/* Joint Life Secondary Assured Section (for Joint Life Annuity) */}
+            {/* Medical History */}
+            <div className="p-4 rounded-xl border border-border bg-muted/10 space-y-3">
+              <div className="flex items-center justify-between">
+                <div>
+                  <span className="text-xs font-bold text-foreground">Any Pre-Existing Medical Illnesses or Surgeries?</span>
+                  <p className="text-[10px] text-muted-foreground">Hypertension, Diabetes, Cardiovascular, Respiratory, etc.</p>
+                </div>
+                <YesNo value={hasPreExistingIllness} onChange={(v) => setHasPreExistingIllness(v)} />
+              </div>
+
+              {hasPreExistingIllness && (
+                <div className="pt-2 border-t border-border">
+                  <FieldLabel label="Medical Illness / History Details" required hint="Describe diagnosis year, medication, and current status">
+                    <textarea
+                      className={`${inputCls} min-h-[70px] resize-y`}
+                      placeholder="e.g. Diagnosed with Type-2 Diabetes in 2021, controlled on oral medication..."
+                      value={medicalHistoryDetails}
+                      onChange={(e) => setMedicalHistoryDetails(e.target.value)}
+                    />
+                  </FieldLabel>
+                </div>
+              )}
+            </div>
+
+            {/* Secondary Life Assured for Joint Life Annuity */}
             {isJointAnnuity && (
-              <div className="p-5 rounded-xl border border-primary/40 bg-primary/5 space-y-4">
+              <div className="p-5 rounded-xl border border-primary/20 bg-primary/5 space-y-4">
                 <div className="flex items-center gap-2">
                   <Users className="h-4 w-4 text-primary" />
-                  <h3 className="text-xs font-black uppercase tracking-wider text-foreground">
-                    Secondary Life Assured (Joint Life Annuity)
-                  </h3>
+                  <div>
+                    <h3 className="text-xs font-black uppercase tracking-wider text-primary">
+                      Secondary Life Assured (Joint Life Annuity)
+                    </h3>
+                    <p className="text-[11px] text-muted-foreground">
+                      Both lives are evaluated for joint survivorship pension benefit.
+                    </p>
+                  </div>
                 </div>
+
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-                  <FieldLabel label="Secondary Full Legal Name" required>
+                  <FieldLabel label="Secondary Life Full Name" required>
                     <input
                       className={inputCls}
-                      placeholder="e.g. Priyadarshini Sharma"
+                      placeholder="e.g. Smt. Sunita Sharma"
                       value={secondaryLife.fullName}
                       onChange={(e) => setSecondaryLife({ ...secondaryLife, fullName: e.target.value })}
                     />
@@ -951,211 +1007,274 @@ export function LifeQuoteWizard({
         )}
 
         {/* ========================================================================= */}
-        {/* STEP 3: NOMINEE & APPOINTEE                                              */}
+        {/* STEP 2: PLAN CATEGORY & QUOTATION (Swapped: Now Step 2 with Calculation) */}
         {/* ========================================================================= */}
-        {step === 3 && (
+        {step === 2 && (
           <div className="space-y-6">
             <div className="flex items-center gap-2 border-b border-border pb-3">
-              <ShieldCheck className="h-5 w-5 text-primary" />
+              <Shield className="h-5 w-5 text-primary" />
               <div>
-                <h2 className="text-base font-bold text-foreground">Nominee & Appointee Designation</h2>
-                <p className="text-xs text-muted-foreground">
-                  Beneficiary entitled to claim insurance proceeds under Section 39 of the Insurance Act.
-                </p>
+                <h2 className="text-base font-bold text-foreground">Plan Category, Parameters & Quotation Pricing</h2>
+                <p className="text-xs text-muted-foreground">Select life insurance plan parameters, configure quotation pricing, and attach quotation files.</p>
               </div>
             </div>
 
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-              <FieldLabel label="Nominee Full Legal Name" required>
-                <input
-                  className={inputCls}
-                  placeholder="e.g. Anita Sharma"
-                  value={nominee.name}
-                  onChange={(e) => setNominee({ ...nominee, name: e.target.value })}
-                />
-              </FieldLabel>
-
-              <FieldLabel label="Nominee Date of Birth" required hint="Under-18 nominees require an adult Appointee">
-                <input
-                  className={inputCls}
-                  type="date"
-                  value={nominee.dateOfBirth}
-                  onChange={(e) => setNominee({ ...nominee, dateOfBirth: e.target.value })}
-                />
-              </FieldLabel>
-
-              <FieldLabel label="Nominee Relationship to Life Assured" required>
-                <select
-                  className={inputCls}
-                  value={nominee.relation}
-                  onChange={(e) => setNominee({ ...nominee, relation: e.target.value })}
-                >
-                  {NOMINEE_RELATIONS.map((nr) => (
-                    <option key={nr.value} value={nr.value}>
-                      {nr.label}
+            <div className="flex items-center gap-4">
+              <FieldLabel label="Proposal Type" required>
+                <select className={inputCls} value={policyForm} onChange={(e) => setPolicyForm(e.target.value)}>
+                  {POLICY_FORMS.map((pf) => (
+                    <option key={pf.value} value={pf.value}>
+                      {pf.label}
                     </option>
                   ))}
                 </select>
               </FieldLabel>
+            </div>
 
-              <div className="flex items-center gap-2 sm:pt-6">
-                {nomineeIsMinor ? (
-                  <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-bold bg-amber-500/10 text-amber-600 border border-amber-500/20">
-                    <AlertCircle className="h-3.5 w-3.5" />
-                    Minor Nominee (&lt; 18) - Appointee Required
-                  </span>
-                ) : (
-                  <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-bold bg-emerald-500/10 text-emerald-600 border border-emerald-500/20">
-                    <CheckCircle2 className="h-3.5 w-3.5" />
-                    Major Nominee (Adult)
-                  </span>
-                )}
+            {/* Plan Category Cards */}
+            <div>
+              <label className="block text-[11px] font-bold text-foreground mb-2">
+                Insurance Category <span className="text-rose-500">*</span>
+              </label>
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                {PLAN_CATEGORIES.map((cat) => {
+                  const isSelected = planCategory === cat.value;
+                  return (
+                    <button
+                      key={cat.value}
+                      type="button"
+                      onClick={() => handleCategoryChange(cat.value)}
+                      className={`p-3.5 rounded-xl border text-left transition-all flex flex-col justify-between ${
+                        isSelected
+                          ? 'border-primary bg-primary/5 ring-1 ring-primary shadow-xs'
+                          : 'border-border bg-background hover:bg-muted/40'
+                      }`}
+                    >
+                      <div className="flex items-start justify-between gap-2">
+                        <span className="text-xs font-black text-foreground">{cat.label}</span>
+                        {isSelected && <CheckCircle2 className="h-4 w-4 text-primary shrink-0" />}
+                      </div>
+                      <p className="text-[10px] text-muted-foreground mt-1">{cat.hint}</p>
+                    </button>
+                  );
+                })}
               </div>
             </div>
 
-            {/* Appointee Section (Mandatory if Nominee is Minor) */}
-            {nomineeIsMinor && (
-              <div className="p-5 rounded-xl border border-amber-500/30 bg-amber-500/5 space-y-4">
-                <div className="flex items-start gap-2.5">
-                  <ShieldAlert className="h-5 w-5 text-amber-600 shrink-0 mt-0.5" />
-                  <div>
-                    <h3 className="text-xs font-black uppercase tracking-wider text-amber-900 dark:text-amber-300">
-                      Mandatory Appointee Required
-                    </h3>
-                    <p className="text-[11px] text-muted-foreground mt-0.5">
-                      Because the nominee is under 18 years old, an adult appointee (&ge; 18) must be appointed to receive policy benefits on their behalf.
-                    </p>
-                  </div>
+            {/* Section A Fields */}
+            <div className="pt-4 border-t border-border">
+              <div className="flex items-center gap-2 mb-4">
+                <FileText className="h-4 w-4 text-primary" />
+                <h3 className="text-xs font-black uppercase tracking-wider text-foreground">
+                  Section A: {labelOf(PLAN_CATEGORIES, planCategory)} Parameters
+                </h3>
+              </div>
+
+              <LifeFields
+                fields={SECTION_A_FIELDS[planCategory] || []}
+                values={categoryData}
+                onChange={(newVals) => setCategoryData(newVals)}
+              />
+            </div>
+
+            {/* QUOTATION CALCULATION PART */}
+            <div className="pt-6 border-t border-border space-y-4">
+              <div className="flex items-center justify-between">
+                <div className="flex items-center gap-2">
+                  <Calculator className="h-4 w-4 text-primary" />
+                  <h3 className="text-xs font-black uppercase tracking-wider text-foreground">
+                    Quotation Calculation & Pricing
+                  </h3>
+                </div>
+                <span className="text-[11px] text-muted-foreground font-semibold">
+                  Initial Insurer Quote
+                </span>
+              </div>
+
+              <div className="p-5 rounded-2xl border border-border bg-muted/20 space-y-4">
+                {/* Company Name Dropdown */}
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                  <FieldLabel label="Insurance Company" required hint="Select issuing insurer">
+                    <div className="relative">
+                      <select
+                        className={inputCls}
+                        value={quotationPricing.insurerName}
+                        onChange={(e) => setQuotationPricing({ ...quotationPricing, insurerName: e.target.value })}
+                      >
+                        {AVAILABLE_LIFE_INSURERS.map((ins) => (
+                          <option key={ins.value} value={ins.value}>
+                            {ins.label}
+                          </option>
+                        ))}
+                      </select>
+                    </div>
+                  </FieldLabel>
+
+                  {quotationPricing.insurerName === 'OTHER' && (
+                    <FieldLabel label="Specify Insurer Name" required>
+                      <input
+                        className={inputCls}
+                        placeholder="e.g. Bandhan Life Insurance"
+                        value={quotationPricing.customInsurerName}
+                        onChange={(e) => setQuotationPricing({ ...quotationPricing, customInsurerName: e.target.value })}
+                      />
+                    </FieldLabel>
+                  )}
                 </div>
 
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 pt-2">
-                  <FieldLabel label="Appointee Full Legal Name" required>
+                {/* Pricing Fields: Premium, GST, Total, Discount, Payable */}
+                <div className="grid grid-cols-1 sm:grid-cols-3 gap-4 pt-2">
+                  <FieldLabel label="Base Premium (₹)" required hint="Net premium before GST">
                     <input
                       className={inputCls}
-                      placeholder="e.g. Ramesh Sharma"
-                      value={appointee.name}
-                      onChange={(e) => setAppointee({ ...appointee, name: e.target.value })}
+                      type="number"
+                      min="0"
+                      step="500"
+                      placeholder="e.g. 25000"
+                      value={quotationPricing.basePremium !== '' ? quotationPricing.basePremium : ''}
+                      onChange={(e) => handleBasePremiumChange(e.target.value)}
                     />
                   </FieldLabel>
 
-                  <FieldLabel label="Appointee Date of Birth" required hint="Must be at least 18 years of age">
-                    <input
-                      className={inputCls}
-                      type="date"
-                      value={appointee.dateOfBirth}
-                      onChange={(e) => setAppointee({ ...appointee, dateOfBirth: e.target.value })}
-                    />
-                  </FieldLabel>
-
-                  <FieldLabel label="Appointee Relationship to Minor Nominee" required>
+                  <FieldLabel label="GST Rate" hint="Statutory tax (Default: 18%)">
                     <select
                       className={inputCls}
-                      value={appointee.relation}
-                      onChange={(e) => setAppointee({ ...appointee, relation: e.target.value })}
+                      value={quotationPricing.gstRate}
+                      onChange={(e) => handleGstRateChange(Number(e.target.value))}
                     >
-                      {APPOINTEE_RELATIONS.map((ar) => (
-                        <option key={ar.value} value={ar.value}>
-                          {ar.label}
-                        </option>
-                      ))}
+                      <option value={18}>18% (Standard GST)</option>
+                      <option value={4.5}>4.5% (First Year Single/Annuity)</option>
+                      <option value={2.25}>2.25% (Renewal Annuity)</option>
+                      <option value={0}>0% (Exempt)</option>
                     </select>
                   </FieldLabel>
-                </div>
-              </div>
-            )}
-          </div>
-        )}
 
-        {/* ========================================================================= */}
-        {/* STEP 4: REVIEW & SUBMIT                                                  */}
-        {/* ========================================================================= */}
-        {step === 4 && (
-          <div className="space-y-6">
-            <div className="flex items-center gap-2 border-b border-border pb-3">
-              <CheckCircle2 className="h-5 w-5 text-primary" />
-              <div>
-                <h2 className="text-base font-bold text-foreground">Review Proposal Summary</h2>
-                <p className="text-xs text-muted-foreground">Verify all captured proposal data before submitting to the CRM engine.</p>
+                  <FieldLabel label="GST Amount (₹)" hint="Auto-calculated or override">
+                    <input
+                      className={inputCls}
+                      type="number"
+                      min="0"
+                      placeholder="e.g. 4500"
+                      value={quotationPricing.gstAmount !== '' ? quotationPricing.gstAmount : ''}
+                      onChange={(e) => handleGstAmountChange(e.target.value)}
+                    />
+                  </FieldLabel>
+
+                  <FieldLabel label="Total Amount (₹)" hint="Base Premium + GST">
+                    <input
+                      className={`${inputCls} bg-muted/60 font-semibold`}
+                      type="number"
+                      readOnly
+                      placeholder="Auto-calculated"
+                      value={quotationPricing.totalAmount !== '' ? quotationPricing.totalAmount : ''}
+                    />
+                  </FieldLabel>
+
+                  <FieldLabel label="Discount (₹)" hint="Customer concession / discount">
+                    <input
+                      className={inputCls}
+                      type="number"
+                      min="0"
+                      placeholder="0"
+                      value={quotationPricing.discount !== '' ? quotationPricing.discount : ''}
+                      onChange={(e) => handleDiscountChange(e.target.value)}
+                    />
+                  </FieldLabel>
+
+                  <FieldLabel label="Payable Amount (₹)" required hint="Final payable by customer">
+                    <input
+                      className={`${inputCls} font-bold text-emerald-600 bg-emerald-500/5 border-emerald-500/30`}
+                      type="number"
+                      min="0"
+                      placeholder="e.g. 29500"
+                      value={quotationPricing.payableAmount !== '' ? quotationPricing.payableAmount : ''}
+                      onChange={(e) => handlePayableChange(e.target.value)}
+                    />
+                  </FieldLabel>
+                </div>
+
+                {/* Live Summary Bar */}
+                {typeof quotationPricing.basePremium === 'number' && quotationPricing.basePremium > 0 && (
+                  <div className="p-3.5 rounded-xl bg-card border border-border flex flex-wrap items-center justify-between gap-2 text-xs">
+                    <div className="flex items-center gap-4 text-muted-foreground">
+                      <span>Base: <strong>₹{Number(quotationPricing.basePremium).toLocaleString('en-IN')}</strong></span>
+                      <span>+ GST: <strong>₹{Number(quotationPricing.gstAmount || 0).toLocaleString('en-IN')}</strong></span>
+                      {Number(quotationPricing.discount || 0) > 0 && (
+                        <span className="text-amber-600 font-semibold">- Disc: ₹{Number(quotationPricing.discount).toLocaleString('en-IN')}</span>
+                      )}
+                    </div>
+                    <div className="flex items-center gap-2">
+                      <span className="text-muted-foreground font-bold">Customer Payable:</span>
+                      <span className="text-base font-black text-emerald-600">
+                        ₹{Number(quotationPricing.payableAmount || 0).toLocaleString('en-IN')}
+                      </span>
+                    </div>
+                  </div>
+                )}
               </div>
             </div>
 
-            <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-              {/* Proposer Card */}
-              <div className="p-4 rounded-xl border border-border bg-card space-y-2">
-                <div className="text-[10px] font-black uppercase tracking-wider text-muted-foreground">Proposer (Policyholder)</div>
-                <div className="text-sm font-bold text-foreground">{proposer.firstName} {proposer.lastName}</div>
-                <div className="text-xs text-muted-foreground">{proposer.phone} • {proposer.email || 'No email'}</div>
-                <div className="text-xs font-semibold pt-1">
-                  PAN: <span className="font-mono">{proposer.panNumber || 'Not provided'}</span>
-                </div>
-                <div className="text-xs font-semibold">
-                  Income: ₹{Number(proposer.annualIncome || 0).toLocaleString('en-IN')} p.a. • {proposer.occupation}
-                </div>
+            {/* QUOTATION PDF / IMAGE ATTACHMENT */}
+            <div className="pt-6 border-t border-border space-y-3">
+              <div className="flex items-center gap-2">
+                <Upload className="h-4 w-4 text-primary" />
+                <h3 className="text-xs font-black uppercase tracking-wider text-foreground">
+                  Attach Quotation Document (PDF or Image)
+                </h3>
               </div>
+              <p className="text-xs text-muted-foreground">
+                Attach the insurer&apos;s quotation proposal illustration, benefit summary, or screenshot (.pdf, .png, .jpg).
+              </p>
 
-              {/* Plan Category Card */}
-              <div className="p-4 rounded-xl border border-border bg-card space-y-2">
-                <div className="text-[10px] font-black uppercase tracking-wider text-muted-foreground">Plan Category</div>
-                <div className="text-sm font-bold text-primary">{labelOf(PLAN_CATEGORIES, planCategory)}</div>
-                <div className="text-xs text-muted-foreground">{labelOf(POLICY_FORMS, policyForm)}</div>
-                <div className="text-xs font-semibold pt-1">
-                  {categoryData.sumAssured
-                    ? `Sum Assured: ₹${Number(categoryData.sumAssured).toLocaleString('en-IN')}`
-                    : categoryData.purchasePrice
-                      ? `Purchase Price: ₹${Number(categoryData.purchasePrice).toLocaleString('en-IN')}`
-                      : categoryData.annualInvestmentAmount
-                        ? `Annual Investment: ₹${Number(categoryData.annualInvestmentAmount).toLocaleString('en-IN')}`
-                        : ''}
-                </div>
-                <div className="text-xs text-muted-foreground">
-                  {categoryData.termYears ? `Term: ${categoryData.termYears} yrs` : ''}{' '}
-                  {categoryData.pptYears ? `• PPT: ${categoryData.pptYears} yrs` : ''}
-                </div>
-              </div>
-
-              {/* Life Assured & Underwriting Card */}
-              <div className="p-4 rounded-xl border border-border bg-card space-y-2">
-                <div className="text-[10px] font-black uppercase tracking-wider text-muted-foreground">Life Assured</div>
-                <div className="text-sm font-bold text-foreground">
-                  {isLifeAssuredDifferent ? lifeAssuredName : `${proposer.firstName} ${proposer.lastName}`}
-                  <span className="text-[10px] font-semibold text-muted-foreground ml-1.5">
-                    ({isLifeAssuredDifferent ? proposerRelation : 'Self'})
-                  </span>
-                </div>
-                <div className="text-xs text-muted-foreground">
-                  Smoker: <span className="font-bold">{smokerStatus === 'SMOKER' ? 'Yes (Smoker)' : 'Non-Smoker'}</span>
-                </div>
-                <div className="text-xs font-semibold">
-                  BMI: {calculatedBmi || 'N/A'} ({heightCm} cm, {weightKg} kg)
-                </div>
-                {hasPreExistingIllness && (
-                  <div className="text-[11px] text-amber-600 font-semibold pt-1">
-                    Medical Disclosure: {medicalHistoryDetails}
+              {!attachedFile ? (
+                <label className="border-2 border-dashed border-border hover:border-primary/50 bg-muted/10 hover:bg-muted/20 rounded-2xl p-6 flex flex-col items-center justify-center gap-2 cursor-pointer transition text-center">
+                  <div className="h-10 w-10 rounded-full bg-primary/10 flex items-center justify-center text-primary">
+                    <Upload className="h-5 w-5" />
                   </div>
-                )}
-              </div>
-
-              {/* Nominee Card */}
-              <div className="p-4 rounded-xl border border-border bg-card space-y-2">
-                <div className="text-[10px] font-black uppercase tracking-wider text-muted-foreground">Beneficiary (Nominee)</div>
-                <div className="text-sm font-bold text-foreground">{nominee.name}</div>
-                <div className="text-xs text-muted-foreground">
-                  Relation: {nominee.relation} • DOB: {nominee.dateOfBirth}
-                </div>
-                {nomineeIsMinor && (
-                  <div className="pt-2 border-t border-border mt-2">
-                    <span className="text-[10px] font-black uppercase tracking-wider text-amber-600">Appointee for Minor</span>
-                    <div className="text-xs font-bold text-foreground mt-0.5">{appointee.name} ({appointee.relation})</div>
-                    <div className="text-[10px] text-muted-foreground">DOB: {appointee.dateOfBirth}</div>
+                  <div>
+                    <span className="text-xs font-bold text-foreground">Click to upload quotation document</span>
+                    <span className="text-xs text-muted-foreground"> or drag and drop</span>
                   </div>
-                )}
-              </div>
+                  <span className="text-[10px] text-muted-foreground">PDF, PNG, JPG up to 15MB</span>
+                  <input
+                    type="file"
+                    className="hidden"
+                    accept=".pdf,image/png,image/jpeg,image/jpg"
+                    onChange={(e) => {
+                      const file = e.target.files?.[0];
+                      if (file) setAttachedFile(file);
+                    }}
+                  />
+                </label>
+              ) : (
+                <div className="p-4 rounded-xl border border-emerald-500/30 bg-emerald-500/5 flex items-center justify-between gap-3">
+                  <div className="flex items-center gap-3 min-w-0">
+                    <div className="h-9 w-9 rounded-lg bg-emerald-500/10 flex items-center justify-center text-emerald-600 shrink-0">
+                      <FileCheck className="h-5 w-5" />
+                    </div>
+                    <div className="min-w-0">
+                      <p className="text-xs font-bold text-foreground truncate">{attachedFile.name}</p>
+                      <p className="text-[10px] text-muted-foreground">
+                        {(attachedFile.size / (1024 * 1024)).toFixed(2)} MB • {attachedFile.type || 'Document'}
+                      </p>
+                    </div>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => setAttachedFile(null)}
+                    className="p-1.5 rounded-lg text-muted-foreground hover:bg-muted hover:text-foreground transition"
+                    title="Remove file"
+                  >
+                    <X className="h-4 w-4" />
+                  </button>
+                </div>
+              )}
             </div>
           </div>
         )}
 
         {/* Wizard Controls */}
-        <div className="flex items-center justify-between pt-6 mt-6 border-t border-border">
+        <div className="flex items-center justify-between pt-6 border-t border-border mt-6">
           {step > 0 ? (
             <button
               type="button"
@@ -1189,7 +1308,7 @@ export function LifeQuoteWizard({
               {isSubmitting ? (
                 <>
                   <Loader2 className="h-4 w-4 animate-spin" />
-                  <span>Creating Proposal...</span>
+                  <span>Creating Proposal & Quote...</span>
                 </>
               ) : (
                 <>
@@ -1204,4 +1323,3 @@ export function LifeQuoteWizard({
     </div>
   );
 }
-

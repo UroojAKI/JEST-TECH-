@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
+  AVAILABLE_LIFE_INSURERS,
   calculateBmi,
   isJointLifeAnnuity,
   isMaskedPii,
@@ -73,6 +74,15 @@ describe('Life Insurance Form Config & Underwriting Helpers', () => {
     expect(labelOf(PLAN_CATEGORIES, 'TERM_LIFE')).toBe('Term Life Insurance');
     expect(labelOf(PLAN_CATEGORIES, 'UNKNOWN')).toBe('UNKNOWN');
     expect(labelOf(PLAN_CATEGORIES, null)).toBe('-');
+  });
+
+  it('provides comprehensive list of available life insurers', () => {
+    expect(AVAILABLE_LIFE_INSURERS.length).toBeGreaterThan(10);
+    const names = AVAILABLE_LIFE_INSURERS.map((i) => i.value);
+    expect(names).toContain('HDFC Life Insurance Co.');
+    expect(names).toContain('Life Insurance Corporation of India (LIC)');
+    expect(names).toContain('SBI Life Insurance Co.');
+    expect(names).toContain('OTHER');
   });
 });
 

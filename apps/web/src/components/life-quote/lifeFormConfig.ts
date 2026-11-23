@@ -59,6 +59,22 @@ export const PLAN_CATEGORIES: Option[] = [
   { value: 'ANNUITY_PENSION', label: 'Annuity / Pension Plan', hint: 'Guaranteed retirement income (Immediate / Deferred / Joint Life)' },
 ];
 
+export const AVAILABLE_LIFE_INSURERS: Option[] = [
+  { value: 'HDFC Life Insurance Co.', label: 'HDFC Life Insurance Co.' },
+  { value: 'ICICI Prudential Life Insurance', label: 'ICICI Prudential Life Insurance' },
+  { value: 'SBI Life Insurance Co.', label: 'SBI Life Insurance Co.' },
+  { value: 'Max Life Insurance Co.', label: 'Max Life Insurance Co.' },
+  { value: 'Tata AIA Life Insurance Co.', label: 'Tata AIA Life Insurance Co.' },
+  { value: 'Bajaj Allianz Life Insurance Co.', label: 'Bajaj Allianz Life Insurance Co.' },
+  { value: 'Kotak Mahindra Life Insurance', label: 'Kotak Mahindra Life Insurance' },
+  { value: 'Life Insurance Corporation of India (LIC)', label: 'Life Insurance Corporation of India (LIC)' },
+  { value: 'Aditya Birla Sun Life Insurance', label: 'Aditya Birla Sun Life Insurance' },
+  { value: 'PNB MetLife India Insurance', label: 'PNB MetLife India Insurance' },
+  { value: 'Canara HSBC Life Insurance', label: 'Canara HSBC Life Insurance' },
+  { value: 'IndiaFirst Life Insurance', label: 'IndiaFirst Life Insurance' },
+  { value: 'OTHER', label: 'Other Insurer (Type custom name)' },
+];
+
 export const POLICY_FORMS: Option[] = opts(
   ['NEW_POLICY', 'New Business Proposal'],
   ['RENEWAL', 'Policy Renewal / Portability'],
