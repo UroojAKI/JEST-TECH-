@@ -16,7 +16,7 @@ import { UpdateLoanCaseDto } from '../dto/update-loan-case.dto';
 import { CreateLoanPartyDto } from '../dto/loan-party.dto';
 import { IssueLoanSanctionDto, IssueLoanDisbursementDto } from '../dto/issue-loan.dto';
 import { LoanCalculationService } from './loan-calculation.service';
-import { LoanEnquiryStatus, LoanPartyRole, LoanFacilityType } from '@prisma/client';
+import { LoanEnquiryStatus, LoanPartyRole, LoanFacilityType, DocumentVerificationStatus } from '@prisma/client';
 
 @Injectable()
 export class LoanCaseService {
@@ -407,7 +407,7 @@ export class LoanCaseService {
       }
 
       // 2. Transition case to SANCTIONED
-      return tx.loanApplicationCase.update({
+      const updatedCase = await tx.loanApplicationCase.update({
         where: { id },
         data: {
           status: LoanEnquiryStatus.SANCTIONED,
@@ -420,6 +420,26 @@ export class LoanCaseService {
           },
         },
       });
+
+      // 3. Attach sanction document to case checklist if provided
+      if (dto.sanctionLetterDocId) {
+        const existingDoc = await tx.loanDocument.findFirst({
+          where: { loanCaseId: id, documentId: dto.sanctionLetterDocId },
+        });
+        if (!existingDoc) {
+          await tx.loanDocument.create({
+            data: {
+              companyId: loanCase.companyId,
+              loanCaseId: id,
+              documentId: dto.sanctionLetterDocId,
+              documentType: 'SANCTION_LETTER',
+              verificationStatus: DocumentVerificationStatus.VERIFIED,
+            },
+          });
+        }
+      }
+
+      return updatedCase;
     });
   }
 

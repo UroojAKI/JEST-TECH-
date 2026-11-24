@@ -1,7 +1,8 @@
 'use client';
 
-import React, { useState, useMemo } from 'react';
+import React, { useState, useMemo, useEffect } from 'react';
 import Link from 'next/link';
+import { useSearchParams } from 'next/navigation';
 import { useQuery } from '@tanstack/react-query';
 import {
   Landmark,
@@ -34,6 +35,16 @@ import { LoanApplicationWizard } from './LoanApplicationWizard';
 import { LoanCaseWorkspace } from './LoanCaseWorkspace';
 
 export function LoansWorkspace() {
+  const searchParams = useSearchParams();
+  const customerIdParam = searchParams?.get('customerId') || undefined;
+  const contactIdParam = searchParams?.get('contactId') || undefined;
+  const openWizardParam = searchParams?.get('openWizard') || undefined;
+  const customerNameParam = searchParams?.get('customerName') || undefined;
+  const customerPhoneParam = searchParams?.get('customerPhone') || undefined;
+  const customerEmailParam = searchParams?.get('customerEmail') || undefined;
+  const customerPanParam = searchParams?.get('customerPan') || undefined;
+  const customerAadhaarParam = searchParams?.get('customerAadhaar') || undefined;
+
   const [searchQuery, setSearchQuery] = useState('');
   const [selectedCategory, setSelectedCategory] = useState<string>('ALL');
   const [selectedStatus, setSelectedStatus] = useState<string>('ALL');
@@ -42,6 +53,13 @@ export function LoansWorkspace() {
   // Modals state
   const [isWizardOpen, setIsWizardOpen] = useState(false);
   const [activeWorkspaceCaseId, setActiveWorkspaceCaseId] = useState<string | null>(null);
+
+  // Auto-launch wizard if requested via URL params
+  useEffect(() => {
+    if (openWizardParam === '1' || customerIdParam || contactIdParam) {
+      setIsWizardOpen(true);
+    }
+  }, [openWizardParam, customerIdParam, contactIdParam]);
 
   // Fetch Cases from API
   const {
@@ -502,6 +520,18 @@ export function LoansWorkspace() {
         <LoanApplicationWizard
           isOpen={isWizardOpen}
           onClose={() => setIsWizardOpen(false)}
+          initialContactId={contactIdParam}
+          initialCustomerId={customerIdParam}
+          initialData={{
+            firstName: customerNameParam ? customerNameParam.trim().split(' ')[0] : undefined,
+            lastName: customerNameParam && customerNameParam.trim().split(' ').length > 1
+              ? customerNameParam.trim().split(' ').slice(1).join(' ')
+              : undefined,
+            phone: customerPhoneParam,
+            email: customerEmailParam,
+            panNumber: customerPanParam,
+            aadhaarNumber: customerAadhaarParam,
+          }}
           onSuccess={(newCaseId) => {
             refetch();
             setActiveWorkspaceCaseId(newCaseId);

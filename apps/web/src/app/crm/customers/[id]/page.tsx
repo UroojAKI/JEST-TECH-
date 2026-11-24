@@ -222,6 +222,32 @@ export default function CustomerDetailPage() {
   }
   const motorQuoteUrl = `/sales/quotations?${motorQuoteParams.toString()}`;
 
+  const loanApplicationParams = new URLSearchParams();
+  loanApplicationParams.set('customerId', customer.id);
+  if (customer.contactId) {
+    loanApplicationParams.set('contactId', customer.contactId);
+  }
+  loanApplicationParams.set('openWizard', '1');
+  if (fullName) {
+    loanApplicationParams.set('customerName', fullName);
+  }
+  if (customerMobile) {
+    loanApplicationParams.set('customerPhone', customerMobile);
+  }
+  if (customerEmail) {
+    loanApplicationParams.set('customerEmail', customerEmail);
+  }
+  if (customerPan) {
+    loanApplicationParams.set('customerPan', customerPan);
+  }
+  if (customer.aadhaarNumber || (customer as any).aadhaar) {
+    loanApplicationParams.set(
+      'customerAadhaar',
+      customer.aadhaarNumber || (customer as any).aadhaar
+    );
+  }
+  const loanApplicationUrl = `/sales/loans?${loanApplicationParams.toString()}`;
+
   const getVehicleMotorQuoteUrl = (v: any) => {
     const params = new URLSearchParams();
     params.set('customerId', customer.id);
@@ -368,7 +394,7 @@ export default function CustomerDetailPage() {
                 <span>Life Proposal</span>
               </Link>
               <Link
-                href={`/sales/loans?customerId=${customer.id}&contactId=${customer.contactId || customer.id}`}
+                href={loanApplicationUrl}
                 className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-amber-600 text-white text-xs font-bold hover:bg-amber-700 shadow-xs transition"
               >
                 <Landmark className="h-3.5 w-3.5" />
@@ -464,7 +490,7 @@ export default function CustomerDetailPage() {
             { id: 'VEHICLES', label: 'Vehicles', icon: <Car className="h-3.5 w-3.5" />, count: customer.vehicles?.length },
             { id: 'QUOTATIONS', label: 'Proposals & Quotes', icon: <FileSpreadsheet className="h-3.5 w-3.5" />, count: (customer.quotations?.length || 0) + healthCases.length + lifeCases.length + loanCases.length },
             { id: 'POLICIES', label: 'Policies', icon: <ShieldCheck className="h-3.5 w-3.5" />, count: customer.policies?.length },
-            { id: 'PAYMENTS', label: 'Payments & Receipts', icon: <CreditCard className="h-3.5 w-3.5" />, count: (customer.payments?.length || 0) + (customer.receipts?.length || 0) },
+            { id: 'PAYMENTS', label: 'Payments & Receipts', icon: <CreditCard className="h-3.5 w-3.5" />, count: (customer.payments?.length || 0) + (customer.receipts?.length || 0) || (customer.policies?.length || 0) },
             { id: 'LEADS', label: 'Leads', icon: <TrendingUp className="h-3.5 w-3.5" />, count: customer.leads?.length },
             { id: 'TASKS', label: 'Tasks', icon: <Clock className="h-3.5 w-3.5" />, count: customer.tasks?.length },
             { id: 'CLAIMS', label: 'Claims', icon: <FileText className="h-3.5 w-3.5" />, count: customer.claims?.length },
@@ -803,7 +829,7 @@ export default function CustomerDetailPage() {
               )}
               {quotationTab === 'LOANS' && (
                 <Link
-                  href={`/sales/loans?customerId=${customer.id}&contactId=${customer.contactId || customer.id}`}
+                  href={loanApplicationUrl}
                   className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-amber-600 text-white text-xs font-bold hover:bg-amber-700 shadow-xs transition whitespace-nowrap"
                 >
                   <Plus className="h-3.5 w-3.5" />
@@ -1015,10 +1041,19 @@ export default function CustomerDetailPage() {
 
             {quotationTab === 'LOANS' && (
               loanCases.length === 0 ? (
-                <div className="p-12 text-center rounded-xl border bg-card space-y-2">
+                <div className="p-12 text-center rounded-xl border bg-card space-y-3">
                   <Landmark className="h-8 w-8 text-amber-600 mx-auto" />
                   <h4 className="font-bold text-sm">No Loan Applications Found</h4>
                   <p className="text-xs text-muted-foreground">Start a new loan application for this customer.</p>
+                  <div>
+                    <Link
+                      href={loanApplicationUrl}
+                      className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg bg-amber-600 text-white text-xs font-bold hover:bg-amber-700 shadow-xs transition"
+                    >
+                      <Plus className="h-3.5 w-3.5" />
+                      <span>Start Loan Application</span>
+                    </Link>
+                  </div>
                 </div>
               ) : (
                 <div className="rounded-xl border bg-card overflow-hidden shadow-xs">
@@ -1312,7 +1347,28 @@ export default function CustomerDetailPage() {
             {/* Financial Overview Metrics */}
             {(() => {
               const allReceipts = customer.receipts || [];
-              const allPayments = customer.payments || [];
+              const rawPayments = customer.payments || [];
+              const derivedPolicyPayments =
+                rawPayments.length > 0
+                  ? rawPayments
+                  : (customer.policies || [])
+                      .filter((p: any) => Number(p.actualPremium || p.premiumAmount || 0) > 0)
+                      .map((p: any) => ({
+                        id: `pol-pay-${p.id}`,
+                        policyId: p.id,
+                        policyNumber: p.policyNumber || p.actualPolicyNumber || 'POLICY',
+                        insurerName: p.insurerNameSnapshot || p.insurerName || 'Insurer',
+                        amount: Number(p.actualPremium || p.premiumAmount || 0),
+                        paymentDate: p.issueDate || p.startDate || p.createdAt,
+                        paymentMethod: p.motorMetadata?.paymentMethod || 'ONLINE / GATEWAY',
+                        transactionRef:
+                          p.motorMetadata?.transactionRef ||
+                          p.actualPolicyNumber ||
+                          p.policyNumber ||
+                          `TXN-${p.id.slice(0, 8).toUpperCase()}`,
+                        status: p.paymentStatus || 'SUCCESS',
+                      }));
+              const allPayments = derivedPolicyPayments;
               const totalReceiptAmount = allReceipts.reduce((acc: number, r: any) => acc + Number(r.amount || 0), 0);
               const totalPolicyPaymentAmount = allPayments.reduce((acc: number, p: any) => acc + Number(p.amount || 0), 0);
               const totalAmountCollected = totalReceiptAmount > 0 ? totalReceiptAmount : totalPolicyPaymentAmount;
@@ -1345,99 +1401,128 @@ export default function CustomerDetailPage() {
             })()}
 
             {/* Ledger Items */}
-            {(!customer.receipts?.length && !customer.payments?.length) ? (
-              <div className="p-12 text-center rounded-xl border bg-card space-y-2">
-                <CreditCard className="h-8 w-8 text-muted-foreground mx-auto" />
-                <h4 className="font-bold text-sm">No Payment Records Found</h4>
-                <p className="text-xs text-muted-foreground">Payments and official receipts appear here once premiums are settled.</p>
-              </div>
-            ) : (
-              <div className="rounded-xl border bg-card overflow-hidden">
-                <div className="overflow-x-auto">
-                  <table className="w-full text-left border-collapse text-xs">
-                    <thead>
-                      <tr className="bg-muted/40 text-[10px] text-muted-foreground font-bold border-b uppercase">
-                        <th className="p-3">Date</th>
-                        <th className="p-3">Record / Ref</th>
-                        <th className="p-3">Policy / Plan</th>
-                        <th className="p-3">Mode</th>
-                        <th className="p-3">Status</th>
-                        <th className="p-3 text-right">Amount</th>
-                        <th className="p-3 text-right">Action</th>
-                      </tr>
-                    </thead>
-                    <tbody className="divide-y">
-                      {(customer.receipts || []).map((r: any) => (
-                        <tr key={r.id} className="hover:bg-accent/40">
-                          <td className="p-3 whitespace-nowrap text-muted-foreground">
-                            {r.date ? new Date(r.date).toLocaleDateString('en-IN') : '—'}
-                          </td>
-                          <td className="p-3 font-mono font-bold text-foreground">
-                            <div>{r.receiptNum}</div>
-                            {r.reference && <div className="text-[10px] text-muted-foreground font-normal">Ref: {r.reference}</div>}
-                          </td>
-                          <td className="p-3 text-muted-foreground">
-                            {r.allocations?.[0]?.invoice?.policyNumber || 'General Account Receipt'}
-                          </td>
-                          <td className="p-3 uppercase font-semibold text-muted-foreground">
-                            {r.paymentMode || 'ONLINE'}
-                          </td>
-                          <td className="p-3">
-                            <span className="px-2 py-0.5 rounded text-[10px] font-bold uppercase bg-emerald-500/10 text-emerald-600">
-                              {r.status || 'CLEARED'}
-                            </span>
-                          </td>
-                          <td className="p-3 text-right font-mono font-bold text-foreground">
-                            ₹{Number(r.amount || 0).toLocaleString('en-IN')}
-                          </td>
-                          <td className="p-3 text-right">
-                            <span className="text-[10px] text-emerald-600 font-bold">Official Receipt</span>
-                          </td>
+            {(() => {
+              const allReceipts = customer.receipts || [];
+              const rawPayments = customer.payments || [];
+              const allPayments =
+                rawPayments.length > 0
+                  ? rawPayments
+                  : (customer.policies || [])
+                      .filter((p: any) => Number(p.actualPremium || p.premiumAmount || 0) > 0)
+                      .map((p: any) => ({
+                        id: `pol-pay-${p.id}`,
+                        policyId: p.id,
+                        policyNumber: p.policyNumber || p.actualPolicyNumber || 'POLICY',
+                        insurerName: p.insurerNameSnapshot || p.insurerName || 'Insurer',
+                        amount: Number(p.actualPremium || p.premiumAmount || 0),
+                        paymentDate: p.issueDate || p.startDate || p.createdAt,
+                        paymentMethod: p.motorMetadata?.paymentMethod || 'ONLINE / GATEWAY',
+                        transactionRef:
+                          p.motorMetadata?.transactionRef ||
+                          p.actualPolicyNumber ||
+                          p.policyNumber ||
+                          `TXN-${p.id.slice(0, 8).toUpperCase()}`,
+                        status: p.paymentStatus || 'SUCCESS',
+                      }));
+
+              if (!allReceipts.length && !allPayments.length) {
+                return (
+                  <div className="p-12 text-center rounded-xl border bg-card space-y-2">
+                    <CreditCard className="h-8 w-8 text-muted-foreground mx-auto" />
+                    <h4 className="font-bold text-sm">No Payment Records Found</h4>
+                    <p className="text-xs text-muted-foreground">Payments and official receipts appear here once premiums are settled.</p>
+                  </div>
+                );
+              }
+
+              return (
+                <div className="rounded-xl border bg-card overflow-hidden">
+                  <div className="overflow-x-auto">
+                    <table className="w-full text-left border-collapse text-xs">
+                      <thead>
+                        <tr className="bg-muted/40 text-[10px] text-muted-foreground font-bold border-b uppercase">
+                          <th className="p-3">Date</th>
+                          <th className="p-3">Record / Ref</th>
+                          <th className="p-3">Policy / Plan</th>
+                          <th className="p-3">Mode</th>
+                          <th className="p-3">Status</th>
+                          <th className="p-3 text-right">Amount</th>
+                          <th className="p-3 text-right">Action</th>
                         </tr>
-                      ))}
-                      {(customer.payments || []).map((p: any) => (
-                        <tr key={p.id} className="hover:bg-accent/40">
-                          <td className="p-3 whitespace-nowrap text-muted-foreground">
-                            {p.paymentDate ? new Date(p.paymentDate).toLocaleDateString('en-IN') : '—'}
-                          </td>
-                          <td className="p-3 font-mono font-bold text-foreground">
-                            <div>{p.transactionRef || p.reference || 'PAY-REF'}</div>
-                            <div className="text-[10px] text-muted-foreground font-normal">Policy Payment</div>
-                          </td>
-                          <td className="p-3">
-                            <span className="font-mono text-xs font-semibold">{p.policyNumber || 'POLICY'}</span>
-                            {p.insurerName && <div className="text-[10px] text-muted-foreground">{p.insurerName}</div>}
-                          </td>
-                          <td className="p-3 uppercase font-semibold text-muted-foreground">
-                            {p.paymentMethod || 'BANK_TRANSFER'}
-                          </td>
-                          <td className="p-3">
-                            <span className="px-2 py-0.5 rounded text-[10px] font-bold uppercase bg-primary/10 text-primary">
-                              {p.status || 'SUCCESS'}
-                            </span>
-                          </td>
-                          <td className="p-3 text-right font-mono font-bold text-foreground">
-                            ₹{Number(p.amount || 0).toLocaleString('en-IN')}
-                          </td>
-                          <td className="p-3 text-right">
-                            {p.policyId ? (
-                              <Link
-                                href={`/policies/${p.policyId}`}
-                                className="inline-flex items-center gap-1 text-primary hover:underline font-bold text-[11px]"
-                              >
-                                View Policy <ExternalLink className="h-3 w-3" />
-                              </Link>
-                            ) : (
-                              <span className="text-muted-foreground">—</span>
-                            )}
-                          </td>
-                        </tr>
-                      ))}
-                    </tbody>
-                  </table>
+                      </thead>
+                      <tbody className="divide-y">
+                        {allReceipts.map((r: any) => (
+                          <tr key={r.id} className="hover:bg-accent/40">
+                            <td className="p-3 whitespace-nowrap text-muted-foreground">
+                              {r.date ? new Date(r.date).toLocaleDateString('en-IN') : '—'}
+                            </td>
+                            <td className="p-3 font-mono font-bold text-foreground">
+                              <div>{r.receiptNum}</div>
+                              {r.reference && <div className="text-[10px] text-muted-foreground font-normal">Ref: {r.reference}</div>}
+                            </td>
+                            <td className="p-3 text-muted-foreground">
+                              {r.allocations?.[0]?.invoice?.policyNumber || 'General Account Receipt'}
+                            </td>
+                            <td className="p-3 uppercase font-semibold text-muted-foreground">
+                              {r.paymentMode || 'ONLINE'}
+                            </td>
+                            <td className="p-3">
+                              <span className="px-2 py-0.5 rounded text-[10px] font-bold uppercase bg-emerald-500/10 text-emerald-600">
+                                {r.status || 'CLEARED'}
+                              </span>
+                            </td>
+                            <td className="p-3 text-right font-mono font-bold text-foreground">
+                              ₹{Number(r.amount || 0).toLocaleString('en-IN')}
+                            </td>
+                            <td className="p-3 text-right">
+                              <span className="text-[10px] text-emerald-600 font-bold">Official Receipt</span>
+                            </td>
+                          </tr>
+                        ))}
+                        {allPayments.map((p: any) => (
+                          <tr key={p.id} className="hover:bg-accent/40">
+                            <td className="p-3 whitespace-nowrap text-muted-foreground">
+                              {p.paymentDate ? new Date(p.paymentDate).toLocaleDateString('en-IN') : '—'}
+                            </td>
+                            <td className="p-3 font-mono font-bold text-foreground">
+                              <div>{p.transactionRef || p.reference || 'PAY-REF'}</div>
+                              <div className="text-[10px] text-muted-foreground font-normal">Policy Payment</div>
+                            </td>
+                            <td className="p-3">
+                              <span className="font-mono text-xs font-semibold">{p.policyNumber || 'POLICY'}</span>
+                              {p.insurerName && <div className="text-[10px] text-muted-foreground">{p.insurerName}</div>}
+                            </td>
+                            <td className="p-3 uppercase font-semibold text-muted-foreground">
+                              {p.paymentMethod || 'BANK_TRANSFER'}
+                            </td>
+                            <td className="p-3">
+                              <span className="px-2 py-0.5 rounded text-[10px] font-bold uppercase bg-primary/10 text-primary">
+                                {p.status || 'SUCCESS'}
+                              </span>
+                            </td>
+                            <td className="p-3 text-right font-mono font-bold text-foreground">
+                              ₹{Number(p.amount || 0).toLocaleString('en-IN')}
+                            </td>
+                            <td className="p-3 text-right">
+                              {p.policyId ? (
+                                <Link
+                                  href={`/policies/${p.policyId}`}
+                                  className="inline-flex items-center gap-1 text-primary hover:underline font-bold text-[11px]"
+                                >
+                                  View Policy <ExternalLink className="h-3 w-3" />
+                                </Link>
+                              ) : (
+                                <span className="text-muted-foreground">—</span>
+                              )}
+                            </td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  </div>
                 </div>
-              </div>
-            )}
+              );
+            })()}
           </div>
         )}
 

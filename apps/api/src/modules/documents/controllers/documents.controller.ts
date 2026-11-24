@@ -102,6 +102,8 @@ export class DocumentsController {
       'INSPECTION',
       'LIFE_QUOTATION_CASE',
       'HEALTH_QUOTATION_CASE',
+      'LOAN_CASE',
+      'LOAN_OFFER',
     ];
     if (!entityType || !validEntityTypes.includes(entityType))
       throw new BadRequestException(
@@ -164,6 +166,8 @@ export class DocumentsController {
       'CUSTOMER',
       'LIFE_QUOTATION_CASE',
       'HEALTH_QUOTATION_CASE',
+      'LOAN_CASE',
+      'LOAN_OFFER',
     ];
     if (!validEntityTypes.includes(entityType))
       throw new BadRequestException(

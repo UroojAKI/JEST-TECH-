@@ -245,6 +245,37 @@ export class DocumentService {
         }
         break;
       }
+      case 'LOAN_CASE': {
+        const loanCase = await (this.prisma as any).loanApplicationCase.findUnique({
+          where: { id: entityId },
+          select: { companyId: true },
+        });
+        if (!loanCase) throw new NotFoundException(`Loan case ${entityId} not found`);
+        if (loanCase.companyId && loanCase.companyId !== actorOrg) {
+          throw new ForbiddenException(
+            'Loan case belongs to another organization',
+          );
+        }
+        break;
+      }
+      case 'LOAN_OFFER': {
+        const offer = await (this.prisma as any).loanLenderOffer.findUnique({
+          where: { id: entityId },
+          include: {
+            facility: {
+              include: { loanCase: { select: { companyId: true } } },
+            },
+          },
+        });
+        if (!offer) throw new NotFoundException(`Loan offer ${entityId} not found`);
+        const offerOrg = offer.facility?.loanCase?.companyId;
+        if (offerOrg && offerOrg !== actorOrg) {
+          throw new ForbiddenException(
+            'Loan offer belongs to another organization',
+          );
+        }
+        break;
+      }
     }
   }
 

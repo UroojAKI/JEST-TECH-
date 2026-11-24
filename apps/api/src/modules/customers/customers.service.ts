@@ -811,11 +811,33 @@ export class CustomersService {
     }
 
     let canonicalReceipts: any[] = [];
+    const customerIdsForReceipts: string[] = [customer.id];
+    if (customer.contactId) {
+      customerIdsForReceipts.push(customer.contactId);
+    }
+    const policyIds = canonicalPolicies.map((p: any) => p.id);
+    const quotationIds = canonicalQuotations.map((q: any) => q.id);
+
     if (this.prisma.receipt?.findMany) {
       try {
+        const receiptWhereOr: any[] = [
+          { customerId: { in: [...customerIdsForReceipts, ...quotationIds] } },
+        ];
+        if (policyIds.length > 0) {
+          receiptWhereOr.push({
+            allocations: {
+              some: {
+                invoice: {
+                  entityId: { in: policyIds },
+                },
+              },
+            },
+          });
+        }
+
         canonicalReceipts = await this.prisma.receipt.findMany({
           where: {
-            customerId: customer.id,
+            OR: receiptWhereOr,
           },
           include: {
             allocations: {
@@ -834,15 +856,77 @@ export class CustomersService {
       }
     }
 
-    const policyPayments = canonicalPolicies.flatMap((p: any) =>
+    // Direct policy payment records
+    const directPolicyPayments = canonicalPolicies.flatMap((p: any) =>
       (p.payments || []).map((pay: any) => ({
         ...pay,
         policyId: p.id,
-        policyNumber: p.policyNumber,
-        insurerName: p.insurerName,
-        planName: p.planName,
+        policyNumber: p.policyNumber || p.actualPolicyNumber || 'POLICY',
+        insurerName: p.insurerNameSnapshot || p.insurerName || 'Insurer',
+        planName: p.planName || p.policyType || 'Policy Premium',
       })),
     );
+
+    // Synthesized payments for issued policies that do not have separate PolicyPayment rows
+    const synthesizedPayments = canonicalPolicies
+      .filter((p: any) => {
+        const hasDirectPayment = (p.payments || []).length > 0;
+        const hasPremium = Number(p.actualPremium || p.premiumAmount || 0) > 0;
+        return !hasDirectPayment && hasPremium;
+      })
+      .map((p: any) => ({
+        id: `pol-pay-${p.id}`,
+        policyId: p.id,
+        policyNumber: p.policyNumber || p.actualPolicyNumber || 'POLICY',
+        insurerName: p.insurerNameSnapshot || p.insurerName || 'Insurer',
+        planName: p.planName || p.policyType || 'Policy Premium',
+        amount: Number(p.actualPremium || p.premiumAmount || 0),
+        paymentDate: p.issueDate || p.startDate || p.createdAt,
+        paymentMethod: p.motorMetadata?.paymentMethod || 'ONLINE / GATEWAY',
+        transactionRef:
+          p.motorMetadata?.transactionRef ||
+          p.actualPolicyNumber ||
+          p.policyNumber ||
+          `TXN-${p.id.slice(0, 8).toUpperCase()}`,
+        status: p.paymentStatus || 'SUCCESS',
+      }));
+
+    // Motor payment tracking records linked to customer quotations
+    let motorPayments: any[] = [];
+    if (this.prisma.motorPaymentRecord?.findMany && quotationIds.length > 0) {
+      try {
+        const records = await this.prisma.motorPaymentRecord.findMany({
+          where: {
+            quotationId: { in: quotationIds },
+            status: { in: ['PAID', 'UNDER_PROCESS'] },
+          },
+          include: {
+            quotation: true,
+          },
+        });
+        motorPayments = records.map((r: any) => ({
+          id: r.id,
+          policyId: null,
+          policyNumber: r.quotation?.quotationNumber || 'QUOTATION',
+          insurerName: r.quotation?.insurerName || 'Motor Insurer',
+          planName: 'Motor Premium Settlement',
+          amount: Number(r.amount || r.quotation?.totalPremium || 0),
+          paymentDate: r.paidAt || r.createdAt,
+          paymentMethod: r.paymentMethod || 'ONLINE',
+          transactionRef:
+            r.referenceNumber || `MPR-${r.id.slice(0, 8).toUpperCase()}`,
+          status: r.status === 'PAID' ? 'SUCCESS' : r.status,
+        }));
+      } catch (err) {
+        this.logger.warn(`Failed to fetch motor payments: ${err}`);
+      }
+    }
+
+    const policyPayments = [
+      ...directPolicyPayments,
+      ...synthesizedPayments,
+      ...motorPayments,
+    ];
 
     let canonicalClaims = customer.claims || [];
     if (this.prisma.claim?.findMany) {

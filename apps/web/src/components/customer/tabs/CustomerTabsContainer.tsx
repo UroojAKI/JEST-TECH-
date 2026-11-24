@@ -1214,7 +1214,7 @@ function QuotationsListView({
             <span>Life</span>
           </Link>
           <Link
-            href="/sales/loans"
+            href={`/sales/loans?customerId=${customerId}&openWizard=1`}
             className="inline-flex items-center space-x-1 px-2.5 py-1 text-[11px] font-semibold border rounded-md hover:bg-muted/50 transition-colors"
           >
             <Plus className="h-3 w-3" />

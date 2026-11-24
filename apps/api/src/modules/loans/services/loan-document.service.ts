@@ -141,6 +141,25 @@ export class LoanDocumentService {
         },
       });
 
+      // Also attach to loan case documents if not already attached
+      const existingDoc = await tx.loanDocument.findFirst({
+        where: {
+          loanCaseId: offer.facility.loanCaseId,
+          documentId,
+        },
+      });
+      if (!existingDoc) {
+        await tx.loanDocument.create({
+          data: {
+            companyId: offer.facility.loanCase.companyId,
+            loanCaseId: offer.facility.loanCaseId,
+            documentId,
+            documentType: 'SANCTION_LETTER',
+            verificationStatus: DocumentVerificationStatus.VERIFIED,
+          },
+        });
+      }
+
       return updatedOffer;
     });
   }

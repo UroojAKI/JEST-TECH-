@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useState, useMemo, useEffect } from 'react';
+import React, { useState, useMemo, useEffect, useRef } from 'react';
 import Link from 'next/link';
 import { useRouter, useSearchParams } from 'next/navigation';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
@@ -211,10 +211,18 @@ export function LifeCaseWorkspace({ caseId }: { caseId: string }) {
     queryFn: () => lifeQuotationRepository.getCase(caseId),
   });
 
-  // Auto-open Edit Modal if ?edit=true is present in URL
+  // Auto-open Edit Modal if ?edit=true is present in URL (only once on initial navigation)
+  const hasAutoOpenedEditRef = useRef(false);
   useEffect(() => {
-    if (searchParams?.get('edit') === 'true' && lifeCase) {
+    if (searchParams?.get('edit') === 'true' && lifeCase && !hasAutoOpenedEditRef.current) {
+      hasAutoOpenedEditRef.current = true;
       openEditProposalModal();
+      // Clean up ?edit=true from the URL so future refetches (e.g. document uploads) never re-trigger this
+      if (typeof window !== 'undefined') {
+        const url = new URL(window.location.href);
+        url.searchParams.delete('edit');
+        window.history.replaceState({}, '', url.pathname + (url.search ? url.search : ''));
+      }
     }
   }, [searchParams, lifeCase]);
 
