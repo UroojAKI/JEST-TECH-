@@ -78,6 +78,24 @@ export class QuotationCompletionService {
         motorPaymentRecord: true,
         documents: true,
         saodVerification: true,
+        lifeCase: {
+          include: {
+            contact: {
+              include: {
+                customer: true,
+              },
+            },
+          },
+        },
+        healthCase: {
+          include: {
+            contact: {
+              include: {
+                customer: true,
+              },
+            },
+          },
+        },
       },
     });
 
@@ -96,7 +114,18 @@ export class QuotationCompletionService {
   }
 
   evaluateQuotationCompletion(quotation: any): QuotationCompletionResult {
-    const contact = quotation.contact || {};
+    const contact =
+      quotation.contact ||
+      quotation.lifeCase?.contact ||
+      quotation.healthCase?.contact ||
+      (quotation as any).lead ||
+      {};
+    const customer =
+      (quotation.contact as any)?.customer ||
+      quotation.lifeCase?.contact?.customer ||
+      quotation.healthCase?.contact?.customer ||
+      (quotation as any).customer ||
+      {};
     const vehicle = quotation.vehicle || {};
     const previousPolicy = quotation.motorPreviousPolicy;
     const inspection = quotation.motorInspection;
@@ -110,7 +139,18 @@ export class QuotationCompletionService {
     const customerApplicable = 6;
     let customerCompleted = 0;
 
-    if (contact.firstName && contact.lastName) customerCompleted++;
+    const firstName =
+      contact.firstName ||
+      customer.firstName ||
+      (quotation.lifeMetadata as any)?.proposerName ||
+      (quotation.healthMetadata as any)?.proposerName ||
+      '';
+    const lastName = contact.lastName || customer.lastName || '';
+    const fullName = firstName
+      ? (lastName ? `${firstName} ${lastName}`.trim() : firstName.trim())
+      : '';
+
+    if (fullName) customerCompleted++;
     else
       customerMissing.push({
         field: 'customerName',
@@ -118,7 +158,13 @@ export class QuotationCompletionService {
         requiredFor: 'QUOTATION_CREATION',
       });
 
-    if (contact.phone) customerCompleted++;
+    const phone =
+      contact.phone ||
+      customer.mobile ||
+      customer.phone ||
+      (quotation.lifeMetadata as any)?.phone ||
+      (quotation.healthMetadata as any)?.phone;
+    if (phone && String(phone).trim()) customerCompleted++;
     else
       customerMissing.push({
         field: 'phone',
@@ -126,7 +172,12 @@ export class QuotationCompletionService {
         requiredFor: 'QUOTATION_CREATION',
       });
 
-    if (contact.email) customerCompleted++;
+    const email =
+      contact.email ||
+      customer.email ||
+      (quotation.lifeMetadata as any)?.email ||
+      (quotation.healthMetadata as any)?.email;
+    if (email && String(email).trim()) customerCompleted++;
     else
       customerMissing.push({
         field: 'email',
@@ -134,7 +185,13 @@ export class QuotationCompletionService {
         requiredFor: 'POLICY_ISSUANCE',
       });
 
-    if (contact.dateOfBirth) customerCompleted++;
+    const dateOfBirth =
+      contact.dateOfBirth ||
+      customer.dateOfBirth ||
+      quotation.lifeCase?.lifeAssuredDob ||
+      (quotation.lifeMetadata as any)?.lifeAssuredDob ||
+      (quotation.healthMetadata as any)?.dateOfBirth;
+    if (dateOfBirth) customerCompleted++;
     else
       customerMissing.push({
         field: 'dateOfBirth',
@@ -143,15 +200,25 @@ export class QuotationCompletionService {
       });
 
     // REQ-4: Mandatory Customer Address & PIN code validation
-    const proposer = (quotation.motorMetadata as any)?.proposerDetails || {};
-    const customer =
-      (quotation.contact as any)?.customer || (quotation as any).customer || {};
+    const motorProposer = (quotation.motorMetadata as any)?.proposerDetails || {};
+    const lifeAddress =
+      quotation.lifeCase?.addressSnapshot ||
+      (quotation.lifeMetadata as any)?.address ||
+      (quotation.lifeMetadata as any)?.proposerDetails?.address;
+    const healthAddress =
+      quotation.healthCase?.addressSnapshot ||
+      (quotation.healthMetadata as any)?.address;
+
     const address =
-      proposer.address ||
-      proposer.communicationAddress ||
+      motorProposer.address ||
+      motorProposer.communicationAddress ||
+      lifeAddress?.addressLine1 ||
+      (typeof lifeAddress === 'string' ? lifeAddress : null) ||
+      healthAddress?.addressLine1 ||
+      (typeof healthAddress === 'string' ? healthAddress : null) ||
       customer.addressLine1 ||
       (contact as any).address;
-    if (address && String(address).trim().length >= 5) customerCompleted++;
+    if (address && String(address).trim().length >= 3) customerCompleted++;
     else
       customerMissing.push({
         field: 'address',
@@ -160,8 +227,10 @@ export class QuotationCompletionService {
       });
 
     const pincode =
-      proposer.pincode ||
-      proposer.pinCode ||
+      motorProposer.pincode ||
+      motorProposer.pinCode ||
+      lifeAddress?.pincode ||
+      healthAddress?.pincode ||
       customer.pincode ||
       (contact as any).pincode;
     if (pincode && /^[1-9][0-9]{5}$/.test(String(pincode).trim())) customerCompleted++;
@@ -255,10 +324,14 @@ export class QuotationCompletionService {
       quotation.policyType ||
       (isHealth
         ? (quotation.healthMetadata as any)?.policyForm ||
-          quotation.healthPlanCategory
+          quotation.healthCase?.policyForm ||
+          quotation.healthPlanCategory ||
+          'NEW_POLICY'
         : isLife
         ? (quotation.lifeMetadata as any)?.policyForm ||
-          quotation.lifePlanCategory
+          quotation.lifeCase?.policyForm ||
+          quotation.lifePlanCategory ||
+          'TERM_INSURANCE'
         : null);
     const normalizedPolicyType = String(effectivePolicyType || '').toUpperCase();
     const isThirdPartyOnly =

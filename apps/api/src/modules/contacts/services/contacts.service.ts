@@ -481,7 +481,7 @@ export class ContactsService {
       if (conflict && conflict.id !== id)
         throw duplicateContactError(conflict.id, 'EMAIL');
     }
-    const { accountId, ...restDto } = dto;
+    const { accountId, addressLine1, addressLine2, city, state, pincode, ...restDto } = dto;
     const updateData: Prisma.ContactUpdateInput = {
       type: restDto.type,
       firstName: restDto.firstName,
@@ -506,9 +506,36 @@ export class ContactsService {
       updateData.account = accountId
         ? { connect: { id: accountId } }
         : { disconnect: true };
-    return ContactMapper.toResponse(
-      await this.contactRepository.update(id, updateData),
-    );
+
+    const updated = await this.contactRepository.update(id, updateData);
+
+    try {
+      const customer = await this.prisma.customer.findFirst({
+        where: { contactId: id, deletedAt: null },
+      });
+      if (customer) {
+        await this.prisma.customer.update({
+          where: { id: customer.id },
+          data: {
+            ...(restDto.firstName ? { firstName: restDto.firstName } : {}),
+            ...(restDto.lastName !== undefined ? { lastName: restDto.lastName || '' } : {}),
+            ...(restDto.phone ? { mobile: restDto.phone } : {}),
+            ...(restDto.email !== undefined ? { email: restDto.email } : {}),
+            ...(restDto.panNumber !== undefined ? { panNumber: restDto.panNumber } : {}),
+            ...(restDto.aadhaarNumber !== undefined ? { aadhaarNumber: restDto.aadhaarNumber } : {}),
+            ...(addressLine1 !== undefined ? { addressLine1 } : {}),
+            ...(addressLine2 !== undefined ? { addressLine2 } : {}),
+            ...(city !== undefined ? { city } : {}),
+            ...(state !== undefined ? { state } : {}),
+            ...(pincode !== undefined ? { pincode } : {}),
+          },
+        });
+      }
+    } catch {
+      // Customer sync non-blocking
+    }
+
+    return ContactMapper.toResponse(updated);
   }
 
   async deactivate(id: string, actor: ActorContext) {

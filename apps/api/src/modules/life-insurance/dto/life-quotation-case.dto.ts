@@ -245,6 +245,15 @@ export class UpdateLifeQuotationCaseDto {
   @IsEnum(LifePlanCategory)
   planCategory?: LifePlanCategory;
 
+  @ApiPropertyOptional({ enum: LifePolicyForm, default: LifePolicyForm.NEW_POLICY })
+  @IsOptional()
+  @Transform(({ value }) => {
+    if (value === 'RENEWAL_PORTABILITY') return LifePolicyForm.RENEWAL;
+    return value;
+  })
+  @IsEnum(LifePolicyForm)
+  policyForm?: LifePolicyForm;
+
   @ApiPropertyOptional({ enum: LifeCaseStatus })
   @IsOptional()
   @IsEnum(LifeCaseStatus)

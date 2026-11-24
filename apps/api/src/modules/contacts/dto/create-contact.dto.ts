@@ -9,6 +9,7 @@ import {
   Length,
   Matches,
 } from 'class-validator';
+import { Transform } from 'class-transformer';
 import { ContactType, Gender } from '@prisma/client';
 
 export class CreateContactDto {
@@ -32,6 +33,7 @@ export class CreateContactDto {
   gender?: Gender;
 
   @IsOptional()
+  @Transform(({ value }) => (typeof value === 'string' && value.trim() === '' ? undefined : value))
   @IsDateString()
   dateOfBirth?: string;
 
@@ -40,10 +42,18 @@ export class CreateContactDto {
   companyName?: string;
 
   @IsOptional()
+  @Transform(({ value }) => (typeof value === 'string' && value.trim() === '' ? undefined : value?.trim()))
   @IsEmail()
   email?: string;
 
   @IsOptional()
+  @Transform(({ value }) => {
+    if (typeof value !== 'string') return value;
+    const cleaned = value.replace(/\D/g, '');
+    if (cleaned.length === 12 && cleaned.startsWith('91')) return cleaned.slice(2);
+    if (cleaned.length === 11 && cleaned.startsWith('0')) return cleaned.slice(1);
+    return cleaned || undefined;
+  })
   @IsString()
   @Matches(/^[6-9]\d{9}$/, {
     message: 'Phone number must be a valid 10-digit Indian mobile number',
@@ -75,11 +85,17 @@ export class CreateContactDto {
   occupation?: string;
 
   @IsOptional()
+  @Transform(({ value }) => (typeof value === 'string' && value.trim() === '' ? undefined : value?.trim()?.toUpperCase()))
   @IsString()
   @Length(10, 10)
   panNumber?: string;
 
   @IsOptional()
+  @Transform(({ value }) => {
+    if (typeof value !== 'string') return value;
+    const cleaned = value.replace(/\D/g, '');
+    return cleaned || undefined;
+  })
   @IsString()
   @Length(12, 12)
   aadhaarNumber?: string;

@@ -475,12 +475,36 @@ export class LifeQuotationCaseService {
     const updateData: Prisma.LifeQuotationCaseUpdateInput = {};
 
     if (dto.planCategory) updateData.planCategory = dto.planCategory;
+    if (dto.policyForm) updateData.policyForm = dto.policyForm;
     if (dto.status) updateData.status = dto.status;
     if (dto.occupation) updateData.proposerOccupation = dto.occupation;
     if (dto.annualIncome !== undefined) {
       updateData.annualIncome = new Prisma.Decimal(dto.annualIncome);
     }
-    if (dto.address) updateData.addressSnapshot = { ...dto.address };
+    if (dto.address) {
+      updateData.addressSnapshot = { ...dto.address };
+      if (existing.contactId) {
+        try {
+          const customer = await this.prisma.customer.findFirst({
+            where: { contactId: existing.contactId, deletedAt: null },
+          });
+          if (customer) {
+            await this.prisma.customer.update({
+              where: { id: customer.id },
+              data: {
+                ...(dto.address.addressLine1 ? { addressLine1: dto.address.addressLine1 } : {}),
+                ...(dto.address.addressLine2 ? { addressLine2: dto.address.addressLine2 } : {}),
+                ...(dto.address.city ? { city: dto.address.city } : {}),
+                ...(dto.address.state ? { state: dto.address.state } : {}),
+                ...(dto.address.pincode ? { pincode: dto.address.pincode } : {}),
+              },
+            });
+          }
+        } catch {
+          // ignore sync failure
+        }
+      }
+    }
 
     if (dto.isLifeAssuredDifferent !== undefined) {
       updateData.isLifeAssuredDifferent = dto.isLifeAssuredDifferent;
@@ -598,6 +622,7 @@ export class LifeQuotationCaseService {
           discountAmount: new Prisma.Decimal(calcResult.totals.totalCustomerDiscount),
           gstAmount: new Prisma.Decimal(calcResult.totals.totalGstAmount),
           totalPremium: new Prisma.Decimal(calcResult.totals.totalPayablePremium),
+          policyType: (lifeCase.policyForm as any) || effectivePlanCategory || 'TERM_LIFE',
           policyTenure: dto.policyTermYears,
           policyTermYears: dto.policyTermYears,
           premiumPayingTermYears: dto.premiumPayingTermYears,
@@ -628,6 +653,8 @@ export class LifeQuotationCaseService {
             premiumPaymentType: dto.premiumPaymentType,
             premiumFrequency: dto.premiumFrequency,
             planCategory: rawQuoteCategory || effectivePlanCategory,
+            policyForm: lifeCase.policyForm,
+            address: lifeCase.addressSnapshot,
             ...(dto.metadata || {}),
           },
         },

@@ -321,10 +321,18 @@ export class QuotationController {
       throw new BadRequestException('Select this quotation in its motor quotation case before submitting it to back office');
     }
     if (quotation.healthCase && quotation.healthCase.selectedQuoteId !== id) {
-      throw new BadRequestException('Select this quotation in its health quotation case before submitting it to back office');
+      await this.prisma.healthQuotationCase.update({
+        where: { id: quotation.healthCase.id },
+        data: { selectedQuoteId: id, status: 'SELECTED' },
+      });
+      quotation.healthCase.selectedQuoteId = id;
     }
     if (quotation.lifeCase && quotation.lifeCase.selectedQuoteId !== id) {
-      throw new BadRequestException('Select this quotation in its life quotation case before submitting it to back office');
+      await this.prisma.lifeQuotationCase.update({
+        where: { id: quotation.lifeCase.id },
+        data: { selectedQuoteId: id, status: 'APPROVED' },
+      });
+      quotation.lifeCase.selectedQuoteId = id;
     }
 
     if (!quotation.policyType && (quotation.productType === 'HEALTH' || quotation.healthCase)) {

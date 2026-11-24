@@ -856,6 +856,11 @@ export class CustomersService {
       }
     }
 
+    // Quotation IDs covered by already issued canonical policies
+    const coveredQuotationIds = new Set(
+      canonicalPolicies.map((p: any) => p.quotationId).filter(Boolean),
+    );
+
     // Direct policy payment records
     const directPolicyPayments = canonicalPolicies.flatMap((p: any) =>
       (p.payments || []).map((pay: any) => ({
@@ -867,12 +872,44 @@ export class CustomersService {
       })),
     );
 
-    // Synthesized payments for issued policies that do not have separate PolicyPayment rows
+    // Covered policy IDs that already have direct payments
+    const coveredPolicyIdsWithDirectPayment = new Set(
+      directPolicyPayments.map((pay: any) => pay.policyId).filter(Boolean),
+    );
+
+    // Covered policy IDs and references from official receipts
+    const coveredPolicyIdsWithReceipt = new Set<string>();
+    const coveredRefsWithReceipt = new Set<string>();
+    for (const r of canonicalReceipts) {
+      if (r.reference) {
+        coveredRefsWithReceipt.add(r.reference.trim().toUpperCase());
+      }
+      for (const alloc of r.allocations || []) {
+        if (alloc.invoice?.entityId) {
+          coveredPolicyIdsWithReceipt.add(alloc.invoice.entityId);
+        }
+        if (alloc.invoice?.policyId) {
+          coveredPolicyIdsWithReceipt.add(alloc.invoice.policyId);
+        }
+      }
+    }
+
+    // Synthesized payments for issued policies that do not have separate PolicyPayment rows OR receipts
     const synthesizedPayments = canonicalPolicies
       .filter((p: any) => {
-        const hasDirectPayment = (p.payments || []).length > 0;
+        const hasDirectPayment = coveredPolicyIdsWithDirectPayment.has(p.id);
+        const hasReceipt =
+          coveredPolicyIdsWithReceipt.has(p.id) ||
+          (p.actualPolicyNumber &&
+            coveredRefsWithReceipt.has(
+              p.actualPolicyNumber.trim().toUpperCase(),
+            )) ||
+          (p.motorMetadata?.transactionRef &&
+            coveredRefsWithReceipt.has(
+              p.motorMetadata.transactionRef.trim().toUpperCase(),
+            ));
         const hasPremium = Number(p.actualPremium || p.premiumAmount || 0) > 0;
-        return !hasDirectPayment && hasPremium;
+        return !hasDirectPayment && !hasReceipt && hasPremium;
       })
       .map((p: any) => ({
         id: `pol-pay-${p.id}`,
@@ -891,7 +928,7 @@ export class CustomersService {
         status: p.paymentStatus || 'SUCCESS',
       }));
 
-    // Motor payment tracking records linked to customer quotations
+    // Motor payment tracking records linked to customer quotations (excluding quotations already issued into policies)
     let motorPayments: any[] = [];
     if (this.prisma.motorPaymentRecord?.findMany && quotationIds.length > 0) {
       try {
@@ -904,19 +941,32 @@ export class CustomersService {
             quotation: true,
           },
         });
-        motorPayments = records.map((r: any) => ({
-          id: r.id,
-          policyId: null,
-          policyNumber: r.quotation?.quotationNumber || 'QUOTATION',
-          insurerName: r.quotation?.insurerName || 'Motor Insurer',
-          planName: 'Motor Premium Settlement',
-          amount: Number(r.amount || r.quotation?.totalPremium || 0),
-          paymentDate: r.paidAt || r.createdAt,
-          paymentMethod: r.paymentMethod || 'ONLINE',
-          transactionRef:
-            r.referenceNumber || `MPR-${r.id.slice(0, 8).toUpperCase()}`,
-          status: r.status === 'PAID' ? 'SUCCESS' : r.status,
-        }));
+        motorPayments = records
+          .filter((r: any) => {
+            // Must NOT belong to an already issued policy
+            if (coveredQuotationIds.has(r.quotationId)) return false;
+            // Must NOT already be covered by an official receipt
+            if (
+              r.referenceNumber &&
+              coveredRefsWithReceipt.has(r.referenceNumber.trim().toUpperCase())
+            ) {
+              return false;
+            }
+            return true;
+          })
+          .map((r: any) => ({
+            id: r.id,
+            policyId: null,
+            policyNumber: r.quotation?.quotationNumber || 'QUOTATION',
+            insurerName: r.quotation?.insurerName || 'Motor Insurer',
+            planName: 'Motor Premium Settlement',
+            amount: Number(r.amount || r.quotation?.totalPremium || 0),
+            paymentDate: r.paidAt || r.createdAt,
+            paymentMethod: r.paymentMethod || 'ONLINE',
+            transactionRef:
+              r.referenceNumber || `MPR-${r.id.slice(0, 8).toUpperCase()}`,
+            status: r.status === 'PAID' ? 'SUCCESS' : r.status,
+          }));
       } catch (err) {
         this.logger.warn(`Failed to fetch motor payments: ${err}`);
       }
@@ -969,12 +1019,24 @@ export class CustomersService {
       canonicalLeads = [...canonicalLeads, ...extraLeads];
     }
 
+    const resolvedQuotations = (
+      canonicalQuotations.length > 0
+        ? canonicalQuotations
+        : customer.quotations || []
+    ).map((q: any) => ({
+      ...q,
+      quotationNumber: q.quotationNumber || q.quotationCode || 'QUOTE',
+      finalPremium:
+        q.finalPremium !== undefined && q.finalPremium !== null
+          ? q.finalPremium
+          : q.totalPremium !== undefined && q.totalPremium !== null
+          ? q.totalPremium
+          : q.basePremium,
+    }));
+
     return {
       ...customer,
-      quotations:
-        canonicalQuotations.length > 0
-          ? canonicalQuotations
-          : customer.quotations,
+      quotations: resolvedQuotations,
       policies: canonicalPolicies,
       claims: canonicalClaims,
       leads: canonicalLeads,
@@ -1053,10 +1115,30 @@ export class CustomersService {
       }
     }
 
-    return this.prisma.customer.update({
+    const updatedCustomer = await this.prisma.customer.update({
       where: { id },
       data: dto,
     });
+
+    if (updatedCustomer.contactId) {
+      try {
+        await this.prisma.contact.update({
+          where: { id: updatedCustomer.contactId },
+          data: {
+            ...(dto.firstName ? { firstName: dto.firstName } : {}),
+            ...(dto.lastName !== undefined ? { lastName: dto.lastName || '' } : {}),
+            ...(dto.mobile ? { phone: dto.mobile } : {}),
+            ...(dto.email !== undefined ? { email: dto.email } : {}),
+            ...(dto.panNumber !== undefined ? { panNumber: dto.panNumber } : {}),
+            ...(dto.aadhaarNumber !== undefined ? { aadhaarNumber: dto.aadhaarNumber } : {}),
+          },
+        });
+      } catch {
+        // Contact sync non-blocking
+      }
+    }
+
+    return updatedCustomer;
   }
 
   async getAlerts(customerId: string, user: RequestUser) {

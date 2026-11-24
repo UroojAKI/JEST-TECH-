@@ -439,13 +439,22 @@ export function LifeCaseWorkspace({ caseId }: { caseId: string }) {
     mutationFn: async (form: typeof editProposalForm) => {
       if (lifeCase?.contactId) {
         try {
+          const rawPhone = form.phone || '';
+          const cleanPhone = rawPhone.replace(/\D/g, '').slice(-10);
+          const rawAadhaar = form.aadhaarNumber || '';
+          const cleanAadhaar = rawAadhaar.replace(/\D/g, '');
           await apiClient.patch(`/contacts/${lifeCase.contactId}`, {
             firstName: form.firstName.trim(),
             lastName: form.lastName.trim(),
-            phone: form.phone.trim(),
+            phone: cleanPhone || undefined,
             email: form.email.trim() || undefined,
             panNumber: form.panNumber.trim().toUpperCase() || undefined,
-            aadhaarNumber: form.aadhaarNumber.trim() || undefined,
+            aadhaarNumber: cleanAadhaar.length === 12 ? cleanAadhaar : undefined,
+            addressLine1: form.addressLine1.trim() || undefined,
+            addressLine2: form.addressLine2.trim() || undefined,
+            city: form.city.trim() || undefined,
+            state: form.state.trim() || undefined,
+            pincode: form.pincode.trim() || undefined,
           });
         } catch (contactErr) {
           console.warn('Contact update warning:', contactErr);
@@ -525,6 +534,13 @@ export function LifeCaseWorkspace({ caseId }: { caseId: string }) {
   // Mutation: Submit to Back Office
   const handoffMutation = useMutation({
     mutationFn: async (quoteId: string) => {
+      if (lifeCase && lifeCase.selectedQuoteId !== quoteId) {
+        try {
+          await lifeQuotationRepository.selectQuote(caseId, quoteId);
+        } catch (selErr) {
+          console.warn('Auto-select quote warning:', selErr);
+        }
+      }
       return quotationsRepository.submitToBackOffice(quoteId);
     },
     onSuccess: () => {
@@ -851,15 +867,14 @@ export function LifeCaseWorkspace({ caseId }: { caseId: string }) {
                 {labelOf(PLAN_CATEGORIES, lifeCase.planCategory)}
               </span>
               <span
-                className={`px-2.5 py-0.5 rounded-full text-[10px] font-black uppercase tracking-wider ${
-                  lifeCase.status === 'CONVERTED'
-                    ? 'bg-purple-500/10 text-purple-600 border border-purple-500/20'
-                    : lifeCase.status === 'ACCEPTED'
-                      ? 'bg-emerald-500/10 text-emerald-600 border border-emerald-500/20'
-                      : lifeCase.status === 'QUOTES_GENERATED'
-                        ? 'bg-blue-500/10 text-blue-600 border border-blue-500/20'
-                        : 'bg-primary/10 text-primary border border-primary/20'
-                }`}
+                className={`px-2.5 py-0.5 rounded-full text-[10px] font-black uppercase tracking-wider ${lifeCase.status === 'CONVERTED'
+                  ? 'bg-purple-500/10 text-purple-600 border border-purple-500/20'
+                  : lifeCase.status === 'ACCEPTED'
+                    ? 'bg-emerald-500/10 text-emerald-600 border border-emerald-500/20'
+                    : lifeCase.status === 'QUOTES_GENERATED'
+                      ? 'bg-blue-500/10 text-blue-600 border border-blue-500/20'
+                      : 'bg-primary/10 text-primary border border-primary/20'
+                  }`}
               >
                 {lifeCase.status}
               </span>
@@ -917,11 +932,10 @@ export function LifeCaseWorkspace({ caseId }: { caseId: string }) {
             <button
               key={tab.key}
               onClick={() => setActiveTab(tab.key as any)}
-              className={`px-4 py-2.5 border-b-2 text-xs font-bold transition flex items-center gap-2 ${
-                activeTab === tab.key
-                  ? 'border-primary text-primary'
-                  : 'border-transparent text-muted-foreground hover:text-foreground'
-              }`}
+              className={`px-4 py-2.5 border-b-2 text-xs font-bold transition flex items-center gap-2 ${activeTab === tab.key
+                ? 'border-primary text-primary'
+                : 'border-transparent text-muted-foreground hover:text-foreground'
+                }`}
             >
               <span>{tab.label}</span>
               {tab.count !== undefined && (
@@ -1088,9 +1102,8 @@ export function LifeCaseWorkspace({ caseId }: { caseId: string }) {
                           ₹{Number(quote.totalPremium || 0).toLocaleString('en-IN')}
                         </td>
                         <td className="px-3 py-3">
-                          <span className={`inline-flex rounded-full border px-2 py-0.5 text-[10px] font-semibold ${
-                            isSelected ? 'bg-emerald-500/10 text-emerald-600 border-emerald-500/30 font-bold' : 'bg-muted text-foreground'
-                          }`}>
+                          <span className={`inline-flex rounded-full border px-2 py-0.5 text-[10px] font-semibold ${isSelected ? 'bg-emerald-500/10 text-emerald-600 border-emerald-500/30 font-bold' : 'bg-muted text-foreground'
+                            }`}>
                             {isSelected ? 'SELECTED' : String(quote.status || 'DRAFT').replaceAll('_', ' ')}
                           </span>
                           {submitted && <div className="mt-0.5 text-[10px] text-emerald-700 font-medium">Sent to Back Office</div>}
@@ -1174,13 +1187,12 @@ export function LifeCaseWorkspace({ caseId }: { caseId: string }) {
                 <div className="flex items-center gap-2">
                   <span className="text-xs font-black uppercase tracking-wider text-muted-foreground">Compliance Status</span>
                   <span
-                    className={`px-2.5 py-0.5 rounded-full text-[10px] font-black uppercase tracking-wider ${
-                      checklist?.complianceStatus === 'VERIFIED'
-                        ? 'bg-emerald-500/10 text-emerald-600 border border-emerald-500/20'
-                        : checklist?.complianceStatus === 'REJECTED'
-                          ? 'bg-rose-500/10 text-rose-600 border border-rose-500/20'
-                          : 'bg-amber-500/10 text-amber-600 border border-amber-500/20'
-                    }`}
+                    className={`px-2.5 py-0.5 rounded-full text-[10px] font-black uppercase tracking-wider ${checklist?.complianceStatus === 'VERIFIED'
+                      ? 'bg-emerald-500/10 text-emerald-600 border border-emerald-500/20'
+                      : checklist?.complianceStatus === 'REJECTED'
+                        ? 'bg-rose-500/10 text-rose-600 border border-rose-500/20'
+                        : 'bg-amber-500/10 text-amber-600 border border-amber-500/20'
+                      }`}
                   >
                     {checklist?.complianceStatus || 'PENDING'}
                   </span>
@@ -1318,13 +1330,12 @@ export function LifeCaseWorkspace({ caseId }: { caseId: string }) {
 
                     <div className="flex items-center gap-2">
                       <span
-                        className={`px-2.5 py-0.5 rounded-full text-[10px] font-black uppercase ${
-                          doc.verificationStatus === 'VERIFIED'
-                            ? 'bg-emerald-500/10 text-emerald-600 border border-emerald-500/20'
-                            : doc.verificationStatus === 'REJECTED'
-                              ? 'bg-rose-500/10 text-rose-600 border border-rose-500/20'
-                              : 'bg-amber-500/10 text-amber-600 border border-amber-500/20'
-                        }`}
+                        className={`px-2.5 py-0.5 rounded-full text-[10px] font-black uppercase ${doc.verificationStatus === 'VERIFIED'
+                          ? 'bg-emerald-500/10 text-emerald-600 border border-emerald-500/20'
+                          : doc.verificationStatus === 'REJECTED'
+                            ? 'bg-rose-500/10 text-rose-600 border border-rose-500/20'
+                            : 'bg-amber-500/10 text-amber-600 border border-amber-500/20'
+                          }`}
                       >
                         {doc.verificationStatus}
                       </span>
@@ -1380,11 +1391,10 @@ export function LifeCaseWorkspace({ caseId }: { caseId: string }) {
                   <h3 className="text-sm font-black uppercase tracking-wider text-foreground">Premium Payment Status</h3>
                 </div>
                 <span
-                  className={`px-2.5 py-0.5 rounded-full text-[10px] font-black uppercase ${
-                    selectedQuote?.motorPaymentRecord?.status === 'PAID'
-                      ? 'bg-emerald-500/10 text-emerald-600 border border-emerald-500/20'
-                      : 'bg-amber-500/10 text-amber-600 border border-amber-500/20'
-                  }`}
+                  className={`px-2.5 py-0.5 rounded-full text-[10px] font-black uppercase ${selectedQuote?.motorPaymentRecord?.status === 'PAID'
+                    ? 'bg-emerald-500/10 text-emerald-600 border border-emerald-500/20'
+                    : 'bg-amber-500/10 text-amber-600 border border-amber-500/20'
+                    }`}
                 >
                   {selectedQuote?.motorPaymentRecord?.status || 'AWAITING PAYMENT'}
                 </span>
@@ -1617,69 +1627,69 @@ export function LifeCaseWorkspace({ caseId }: { caseId: string }) {
           </div>
 
           <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
-          {/* Proposer Info */}
-          <div className="p-6 rounded-2xl border border-border bg-card shadow-xs space-y-3">
-            <h3 className="text-xs font-black uppercase tracking-wider text-muted-foreground">Proposer (Policyholder)</h3>
-            <div className="text-base font-bold text-foreground">
-              {lifeCase.contact?.firstName} {lifeCase.contact?.lastName}
-            </div>
-            <div className="text-xs text-muted-foreground">{lifeCase.contact?.phone} • {lifeCase.contact?.email}</div>
-            <div className="text-xs font-semibold">
-              PAN: <span className="font-mono">{lifeCase.contact?.panNumber || 'Not provided'}</span> • Aadhaar:{' '}
-              <span className="font-mono">{lifeCase.contact?.aadhaarNumber || 'Not provided'}</span>
-            </div>
-            <div className="text-xs">
-              Income: ₹{Number(lifeCase.annualIncome || 0).toLocaleString('en-IN')} p.a. • Occupation: {lifeCase.occupation}
-            </div>
-          </div>
-
-          {/* Life Assured & Underwriting Info */}
-          <div className="p-6 rounded-2xl border border-border bg-card shadow-xs space-y-3">
-            <h3 className="text-xs font-black uppercase tracking-wider text-muted-foreground">Life Assured Details</h3>
-            <div className="text-base font-bold text-foreground">
-              {lifeCase.lifeAssuredName} <span className="text-xs text-muted-foreground">({lifeCase.proposerRelation || 'SELF'})</span>
-            </div>
-            <div className="text-xs text-muted-foreground">
-              Smoker Status: <span className="font-bold text-foreground">{lifeCase.smokerStatus}</span>
-            </div>
-            <div className="text-xs font-semibold">
-              Height: {lifeCase.heightCm} cm • Weight: {lifeCase.weightKg} kg • BMI:{' '}
-              <span className="font-mono font-bold">{caseBmi || 'N/A'}</span>
-            </div>
-            {lifeCase.hasPreExistingIllness && (
-              <div className="text-xs text-amber-600 font-semibold">
-                Medical Disclosure: {lifeCase.medicalHistoryDetails || 'Yes'}
+            {/* Proposer Info */}
+            <div className="p-6 rounded-2xl border border-border bg-card shadow-xs space-y-3">
+              <h3 className="text-xs font-black uppercase tracking-wider text-muted-foreground">Proposer (Policyholder)</h3>
+              <div className="text-base font-bold text-foreground">
+                {lifeCase.contact?.firstName} {lifeCase.contact?.lastName}
               </div>
-            )}
-          </div>
-
-          {/* Nominee Info */}
-          <div className="p-6 rounded-2xl border border-border bg-card shadow-xs space-y-3">
-            <h3 className="text-xs font-black uppercase tracking-wider text-muted-foreground">Nominee Designation</h3>
-            <div className="text-base font-bold text-foreground">{lifeCase.nomineeName}</div>
-            <div className="text-xs text-muted-foreground">
-              Relation: {lifeCase.nomineeRelation} • DOB: {lifeCase.nomineeDob ? String(lifeCase.nomineeDob).slice(0, 10) : 'N/A'}
-            </div>
-            {lifeCase.appointeeName && (
-              <div className="pt-2 border-t border-border">
-                <span className="text-[10px] font-black uppercase tracking-wider text-amber-600">Minor Appointee</span>
-                <div className="text-xs font-bold text-foreground mt-0.5">{lifeCase.appointeeName} ({lifeCase.appointeeRelation})</div>
+              <div className="text-xs text-muted-foreground">{lifeCase.contact?.phone} • {lifeCase.contact?.email}</div>
+              <div className="text-xs font-semibold">
+                PAN: <span className="font-mono">{lifeCase.contact?.panNumber || 'Not provided'}</span> • Aadhaar:{' '}
+                <span className="font-mono">{lifeCase.contact?.aadhaarNumber || 'Not provided'}</span>
               </div>
-            )}
-          </div>
+              <div className="text-xs">
+                Income: ₹{Number(lifeCase.annualIncome || 0).toLocaleString('en-IN')} p.a. • Occupation: {lifeCase.occupation}
+              </div>
+            </div>
 
-          {/* Section A Metadata */}
-          <div className="p-6 rounded-2xl border border-border bg-card shadow-xs space-y-3">
-            <h3 className="text-xs font-black uppercase tracking-wider text-muted-foreground">Category Specification Snapshot</h3>
-            <pre className="p-3 rounded-xl bg-muted/40 font-mono text-[11px] text-foreground overflow-x-auto max-h-48">
-              {JSON.stringify(lifeCase.categoryData || {}, null, 2)}
-            </pre>
+            {/* Life Assured & Underwriting Info */}
+            <div className="p-6 rounded-2xl border border-border bg-card shadow-xs space-y-3">
+              <h3 className="text-xs font-black uppercase tracking-wider text-muted-foreground">Life Assured Details</h3>
+              <div className="text-base font-bold text-foreground">
+                {lifeCase.lifeAssuredName} <span className="text-xs text-muted-foreground">({lifeCase.proposerRelation || 'SELF'})</span>
+              </div>
+              <div className="text-xs text-muted-foreground">
+                Smoker Status: <span className="font-bold text-foreground">{lifeCase.smokerStatus}</span>
+              </div>
+              <div className="text-xs font-semibold">
+                Height: {lifeCase.heightCm} cm • Weight: {lifeCase.weightKg} kg • BMI:{' '}
+                <span className="font-mono font-bold">{caseBmi || 'N/A'}</span>
+              </div>
+              {lifeCase.hasPreExistingIllness && (
+                <div className="text-xs text-amber-600 font-semibold">
+                  Medical Disclosure: {lifeCase.medicalHistoryDetails || 'Yes'}
+                </div>
+              )}
+            </div>
+
+            {/* Nominee Info */}
+            <div className="p-6 rounded-2xl border border-border bg-card shadow-xs space-y-3">
+              <h3 className="text-xs font-black uppercase tracking-wider text-muted-foreground">Nominee Designation</h3>
+              <div className="text-base font-bold text-foreground">{lifeCase.nomineeName}</div>
+              <div className="text-xs text-muted-foreground">
+                Relation: {lifeCase.nomineeRelation} • DOB: {lifeCase.nomineeDob ? String(lifeCase.nomineeDob).slice(0, 10) : 'N/A'}
+              </div>
+              {lifeCase.appointeeName && (
+                <div className="pt-2 border-t border-border">
+                  <span className="text-[10px] font-black uppercase tracking-wider text-amber-600">Minor Appointee</span>
+                  <div className="text-xs font-bold text-foreground mt-0.5">{lifeCase.appointeeName} ({lifeCase.appointeeRelation})</div>
+                </div>
+              )}
+            </div>
+
+            {/* Section A Metadata */}
+            <div className="p-6 rounded-2xl border border-border bg-card shadow-xs space-y-3">
+              <h3 className="text-xs font-black uppercase tracking-wider text-muted-foreground">Category Specification Snapshot</h3>
+              <pre className="p-3 rounded-xl bg-muted/40 font-mono text-[11px] text-foreground overflow-x-auto max-h-48">
+                {JSON.stringify(lifeCase.categoryData || {}, null, 2)}
+              </pre>
+            </div>
           </div>
-        </div>
         </div>
       )}
 
-            {/* ========================================================================= */}
+      {/* ========================================================================= */}
       {/* MODAL: ADD INSURER QUOTATION (PLAN CATEGORY & QUOTATION COMPLIANT)        */}
       {/* ========================================================================= */}
       {isAddQuoteModalOpen && (
@@ -1715,11 +1725,10 @@ export function LifeCaseWorkspace({ caseId }: { caseId: string }) {
                         key={cat.value}
                         type="button"
                         onClick={() => handleAddQuoteCategoryChange(cat.value)}
-                        className={`p-3 rounded-xl border text-left transition flex flex-col justify-between ${
-                          isSelected
-                            ? 'border-primary bg-primary/5 ring-1 ring-primary shadow-xs'
-                            : 'border-border bg-background hover:bg-muted/40'
-                        }`}
+                        className={`p-3 rounded-xl border text-left transition flex flex-col justify-between ${isSelected
+                          ? 'border-primary bg-primary/5 ring-1 ring-primary shadow-xs'
+                          : 'border-border bg-background hover:bg-muted/40'
+                          }`}
                       >
                         <div className="flex items-start justify-between gap-1">
                           <span className="text-xs font-bold text-foreground">{cat.label}</span>
@@ -2688,9 +2697,8 @@ export function LifeCaseWorkspace({ caseId }: { caseId: string }) {
                 <p className="text-[11px] text-muted-foreground">
                   Attach official signed policy schedule PDF document for customer records.
                 </p>
-                <label className={`flex items-center justify-between gap-3 px-3 py-2.5 border-2 border-dashed rounded-xl cursor-pointer transition ${
-                  issuePolicyFile ? 'border-emerald-500/60 bg-emerald-500/10' : 'border-border/80 hover:border-primary/80 bg-muted/20'
-                }`}>
+                <label className={`flex items-center justify-between gap-3 px-3 py-2.5 border-2 border-dashed rounded-xl cursor-pointer transition ${issuePolicyFile ? 'border-emerald-500/60 bg-emerald-500/10' : 'border-border/80 hover:border-primary/80 bg-muted/20'
+                  }`}>
                   <div className="flex items-center gap-2.5 min-w-0">
                     {issuePolicyFile ? (
                       <CheckCircle2 className="h-5 w-5 text-emerald-600 shrink-0" />

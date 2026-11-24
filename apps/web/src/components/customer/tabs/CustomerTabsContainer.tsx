@@ -47,6 +47,13 @@ import { useMutation } from '@tanstack/react-query';
 import { toast } from 'sonner';
 import { apiClient } from '../../../lib/api-client';
 
+const formatCurrency = (val: any, fallback = '—'): string => {
+  if (val === null || val === undefined || val === '') return fallback;
+  const num = typeof val === 'number' ? val : parseFloat(String(val).replace(/,/g, '').trim());
+  if (isNaN(num)) return fallback;
+  return `₹${num.toLocaleString('en-IN')}`;
+};
+
 export function CustomerTabsContainer({ customerId }: { customerId: string }) {
   const [activeTab, setActiveTab] = useState<string>('OVERVIEW');
   const { workspace, isLoading, refetch } = useCustomerWorkspace(customerId);
@@ -65,7 +72,14 @@ export function CustomerTabsContainer({ customerId }: { customerId: string }) {
   const analytics = workspace?.analytics || {};
   const leads = workspace?.leads || [];
   const documents = workspace?.documents || [];
-  const payments = workspace?.payments || policies.flatMap((p: any) => p.payments || []);
+  const rawPayments = workspace?.payments || policies.flatMap((p: any) => p.payments || []);
+  const paymentsSeen = new Set<string>();
+  const payments = rawPayments.filter((p: any) => {
+    const key = p.policyId || p.policyNumber || p.transactionId || p.transactionRef || p.id;
+    if (paymentsSeen.has(key)) return false;
+    paymentsSeen.add(key);
+    return true;
+  });
   const renewals = workspace?.renewals || policies.flatMap((p: any) => p.renewals || []);
 
   const tabs = [
@@ -187,7 +201,7 @@ function OverviewView({
         <div className="p-4 rounded-xl border bg-card shadow-xs">
           <div className="text-[10px] uppercase font-bold text-muted-foreground">Total Premium Paid</div>
           <div className="text-xl font-black text-foreground mt-1">
-            ₹{Number(analytics.totalPremiumPaid || 0).toLocaleString('en-IN')}
+            {formatCurrency(analytics.totalPremiumPaid, '₹0')}
           </div>
           <div className="text-[10px] text-muted-foreground mt-0.5">Across all issued policies</div>
         </div>
@@ -240,7 +254,7 @@ function OverviewView({
                     <div className="text-[10px] text-muted-foreground">{p.policyType || 'Motor Policy'}</div>
                   </div>
                   <div className="text-right">
-                    <div className="font-bold text-foreground">₹{Number(p.premiumAmount || 0).toLocaleString('en-IN')}</div>
+                    <div className="font-bold text-foreground">{formatCurrency(p.premiumAmount, '₹0')}</div>
                     <StatusBadge status={p.status} />
                   </div>
                 </div>
@@ -314,7 +328,7 @@ function LeadsListView({ leads }: { leads: any[] }) {
           </div>
           <div className="flex items-center space-x-3">
             {lead.estimatedValue && (
-              <span className="font-bold text-sm">₹{Number(lead.estimatedValue).toLocaleString('en-IN')}</span>
+              <span className="font-bold text-sm">{formatCurrency(lead.estimatedValue)}</span>
             )}
             <StatusBadge status={lead.status} />
           </div>
@@ -370,7 +384,7 @@ function RenewalsListView({ renewals, policies }: { renewals: any[]; policies: a
             </div>
           </div>
           <div className="flex items-center space-x-3">
-            <span className="font-bold text-sm">₹{Number(r.premiumAmount || 0).toLocaleString('en-IN')}</span>
+            <span className="font-bold text-sm">{formatCurrency(r.premiumAmount, '₹0')}</span>
             <span className={`px-2.5 py-0.5 rounded-full text-[10px] font-bold ${
               r.status === 'OVERDUE' ? 'bg-rose-500/10 text-rose-600' : 'bg-amber-500/10 text-amber-600'
             }`}>
@@ -411,7 +425,7 @@ function PaymentsListView({ payments }: { payments: any[] }) {
           </div>
           <div className="text-right">
             <div className="font-bold text-sm text-emerald-600">
-              ₹{Number(p.amount || 0).toLocaleString('en-IN')}
+              {formatCurrency(p.amount, '₹0')}
             </div>
             <StatusBadge status={p.status || 'SUCCESS'} />
           </div>
@@ -1026,7 +1040,7 @@ function ExpandablePoliciesView({ policies }: { policies: any[] }) {
               </div>
             </div>
             <div className="flex items-center space-x-3">
-              <span className="font-bold text-sm">₹{Number(p.premiumAmount || 0).toLocaleString('en-IN')}</span>
+              <span className="font-bold text-sm">{formatCurrency(p.premiumAmount, '₹0')}</span>
               <StatusBadge status={p.status} />
             </div>
           </div>
@@ -1036,11 +1050,11 @@ function ExpandablePoliciesView({ policies }: { policies: any[] }) {
               <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
                 <div>
                   <span className="text-[10px] text-muted-foreground uppercase font-bold">Sum Insured</span>
-                  <div className="font-bold">₹{Number(p.sumInsured || 0).toLocaleString('en-IN')}</div>
+                  <div className="font-bold">{formatCurrency(p.sumInsured, '₹0')}</div>
                 </div>
                 <div>
                   <span className="text-[10px] text-muted-foreground uppercase font-bold">Premium</span>
-                  <div className="font-bold">₹{Number(p.premiumAmount || 0).toLocaleString('en-IN')}</div>
+                  <div className="font-bold">{formatCurrency(p.premiumAmount, '₹0')}</div>
                 </div>
                 <div>
                   <span className="text-[10px] text-muted-foreground uppercase font-bold">Effective Date</span>
@@ -1078,7 +1092,7 @@ function ClaimsLifecycleView({ claims }: { claims: any[] }) {
                 <Link href={`/claims?claimId=${c.id}`} className="text-primary hover:underline">Claim #{c.claimNumber}</Link> • {c.lossType || 'Claim Incident'}
               </h4>
               <span className="text-[11px] text-muted-foreground">
-                Policy: {c.policy?.id ? <Link href={`/policies/${c.policy.id}`} className="text-primary hover:underline">{c.policy.policyNumber}</Link> : c.policy?.policyNumber || 'N/A'} • Amount: ₹{Number(c.claimAmount || 0).toLocaleString('en-IN')}
+                Policy: {c.policy?.id ? <Link href={`/policies/${c.policy.id}`} className="text-primary hover:underline">{c.policy.policyNumber}</Link> : c.policy?.policyNumber || 'N/A'} • Amount: {formatCurrency(c.claimAmount, '₹0')}
               </span>
             </div>
             <StatusBadge status={c.status} />
@@ -1252,7 +1266,7 @@ function QuotationsListView({
                 </p>
               </div>
               <div className="flex items-center space-x-3">
-                <span className="font-bold text-sm">₹{Number(q.totalPremium || 0).toLocaleString('en-IN')}</span>
+                <span className="font-bold text-sm">{formatCurrency(q.totalPremium ?? q.finalPremium, '₹0')}</span>
                 <StatusBadge status={q.status} />
               </div>
             </div>
@@ -1283,7 +1297,7 @@ function QuotationsListView({
               </div>
               <div className="flex items-center space-x-3">
                 {hc.selectedQuote?.totalPremium ? (
-                  <span className="font-bold text-sm">₹{Number(hc.selectedQuote.totalPremium).toLocaleString('en-IN')}</span>
+                  <span className="font-bold text-sm">{formatCurrency(hc.selectedQuote.totalPremium)}</span>
                 ) : (
                   <span className="text-xs text-muted-foreground">Quote pending</span>
                 )}
@@ -1317,7 +1331,7 @@ function QuotationsListView({
               </div>
               <div className="flex items-center space-x-3">
                 {lc.selectedQuote?.totalPremium ? (
-                  <span className="font-bold text-sm">₹{Number(lc.selectedQuote.totalPremium).toLocaleString('en-IN')}</span>
+                  <span className="font-bold text-sm">{formatCurrency(lc.selectedQuote.totalPremium)}</span>
                 ) : (
                   <span className="text-xs text-muted-foreground">Quote pending</span>
                 )}
@@ -1346,12 +1360,12 @@ function QuotationsListView({
                 </div>
                 <p className="text-xs font-semibold mt-0.5">{loan.category?.replace(/_/g, ' ') || 'Loan Application'}</p>
                 <p className="text-[10px] text-muted-foreground">
-                  Occupation: {loan.occupationType || 'Salaried/Business'} · Monthly Income: ₹{Number(loan.monthlyIncome || 0).toLocaleString('en-IN')} · Offers: {loan.lenderOffers?.length || 0} lender offers
+                  Occupation: {loan.occupationType || 'Salaried/Business'} · Monthly Income: {formatCurrency(loan.monthlyIncome, '₹0')} · Offers: {loan.lenderOffers?.length || 0} lender offers
                 </p>
               </div>
               <div className="flex items-center space-x-3">
                 {loan.requestedAmount ? (
-                  <span className="font-bold text-sm">₹{Number(loan.requestedAmount).toLocaleString('en-IN')}</span>
+                  <span className="font-bold text-sm">{formatCurrency(loan.requestedAmount)}</span>
                 ) : (
                   <span className="text-xs text-muted-foreground">Draft</span>
                 )}
@@ -1882,7 +1896,7 @@ function VehicleCardsView({
                             <p className="text-[11px] text-muted-foreground">{q.title} • {q.insurerName || 'Insurer'}</p>
                           </div>
                           <div className="text-right">
-                            <span className="font-bold text-foreground">₹{Number(q.totalPremium || 0).toLocaleString('en-IN')}</span>
+                            <span className="font-bold text-foreground">{formatCurrency(q.totalPremium ?? q.finalPremium, '₹0')}</span>
                             <div className="mt-0.5"><StatusBadge status={q.status} /></div>
                           </div>
                         </div>
@@ -1903,7 +1917,7 @@ function VehicleCardsView({
                             <p className="text-[11px] text-muted-foreground">{p.insurerName || 'Partner Insurer'} • Exp: {p.expiryDate ? new Date(p.expiryDate).toLocaleDateString('en-IN') : 'N/A'}</p>
                           </div>
                           <div className="text-right">
-                            <span className="font-bold text-foreground">₹{Number(p.premiumAmount || 0).toLocaleString('en-IN')}</span>
+                            <span className="font-bold text-foreground">{formatCurrency(p.premiumAmount, '₹0')}</span>
                             <div className="mt-0.5"><StatusBadge status={p.status} /></div>
                           </div>
                         </div>
@@ -1924,7 +1938,7 @@ function VehicleCardsView({
                             <p className="text-[11px] text-muted-foreground">Incident: {new Date(c.incidentDate).toLocaleDateString('en-IN')}</p>
                           </div>
                           <div className="text-right">
-                            <span className="font-bold text-foreground">₹{Number(c.claimAmount || 0).toLocaleString('en-IN')}</span>
+                            <span className="font-bold text-foreground">{formatCurrency(c.claimAmount, '₹0')}</span>
                             <div className="mt-0.5"><StatusBadge status={c.status} /></div>
                           </div>
                         </div>
@@ -1945,7 +1959,7 @@ function VehicleCardsView({
                             <p className="text-[11px] text-muted-foreground">Due: {r.renewalDueDate ? new Date(r.renewalDueDate).toLocaleDateString('en-IN') : 'N/A'}</p>
                           </div>
                           <div className="text-right">
-                            <span className="font-bold text-foreground">₹{Number(r.renewalPremium || 0).toLocaleString('en-IN')}</span>
+                            <span className="font-bold text-foreground">{formatCurrency(r.renewalPremium, '₹0')}</span>
                             <div className="mt-0.5"><StatusBadge status={r.renewalStatus || 'PENDING'} /></div>
                           </div>
                         </div>
@@ -2032,11 +2046,11 @@ function CustomerAnalyticsView({ analytics, policies }: { analytics: any; polici
         </div>
         <div className="p-3 border rounded-xl bg-card">
           <span className="text-muted-foreground text-[10px] uppercase font-bold">Total Paid Premium</span>
-          <div className="text-lg font-black text-foreground">₹{Number(analytics.totalPremiumPaid || 0).toLocaleString('en-IN')}</div>
+          <div className="text-lg font-black text-foreground">{formatCurrency(analytics.totalPremiumPaid, '₹0')}</div>
         </div>
         <div className="p-3 border rounded-xl bg-card">
           <span className="text-muted-foreground text-[10px] uppercase font-bold">Claims Settled</span>
-          <div className="text-lg font-black text-emerald-600">₹{Number(analytics.totalClaimsSettled || 0).toLocaleString('en-IN')}</div>
+          <div className="text-lg font-black text-emerald-600">{formatCurrency(analytics.totalClaimsSettled, '₹0')}</div>
         </div>
       </div>
 
