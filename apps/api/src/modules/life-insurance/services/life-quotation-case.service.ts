@@ -506,6 +506,51 @@ export class LifeQuotationCaseService {
       }
     }
 
+    if (existing.contactId && (dto.firstName || dto.lastName !== undefined || dto.phone || dto.email !== undefined || dto.panNumber !== undefined || dto.aadhaarNumber !== undefined)) {
+      try {
+        await this.prisma.contact.update({
+          where: { id: existing.contactId },
+          data: {
+            ...(dto.firstName ? { firstName: dto.firstName } : {}),
+            ...(dto.lastName !== undefined ? { lastName: dto.lastName || '' } : {}),
+            ...(dto.phone ? { phone: dto.phone } : {}),
+            ...(dto.email !== undefined ? { email: dto.email } : {}),
+            ...(dto.panNumber !== undefined ? { panNumber: dto.panNumber } : {}),
+            ...(dto.aadhaarNumber !== undefined ? { aadhaarNumber: dto.aadhaarNumber } : {}),
+          },
+        });
+        const customer = await this.prisma.customer.findFirst({
+          where: { contactId: existing.contactId, deletedAt: null },
+        });
+        if (customer) {
+          await this.prisma.customer.update({
+            where: { id: customer.id },
+            data: {
+              ...(dto.firstName ? { firstName: dto.firstName } : {}),
+              ...(dto.lastName !== undefined ? { lastName: dto.lastName || '' } : {}),
+              ...(dto.phone ? { mobile: dto.phone } : {}),
+              ...(dto.email !== undefined ? { email: dto.email } : {}),
+              ...(dto.panNumber !== undefined ? { panNumber: dto.panNumber } : {}),
+              ...(dto.aadhaarNumber !== undefined ? { aadhaarNumber: dto.aadhaarNumber } : {}),
+            },
+          });
+        }
+      } catch {
+        // Contact sync non-blocking
+      }
+
+      const prevSnap = (existing.customerSnapshot as any) || {};
+      updateData.customerSnapshot = {
+        ...prevSnap,
+        ...(dto.firstName ? { firstName: dto.firstName } : {}),
+        ...(dto.lastName !== undefined ? { lastName: dto.lastName } : {}),
+        ...(dto.phone ? { phone: dto.phone, mobile: dto.phone } : {}),
+        ...(dto.email !== undefined ? { email: dto.email } : {}),
+        ...(dto.panNumber !== undefined ? { panNumber: dto.panNumber } : {}),
+        ...(dto.aadhaarNumber !== undefined ? { aadhaarNumber: dto.aadhaarNumber } : {}),
+      };
+    }
+
     if (dto.isLifeAssuredDifferent !== undefined) {
       updateData.isLifeAssuredDifferent = dto.isLifeAssuredDifferent;
     }

@@ -397,6 +397,18 @@ export function LifeCaseWorkspace({ caseId }: { caseId: string }) {
     if (!lifeCase) return;
     const contact = lifeCase.contact || {};
     const addr = (lifeCase.addressSnapshot as any) || (contact as any) || {};
+    const candidateCategory = lifeCase.planCategory || 'TERM_LIFE';
+    const reverseCategoryMap: Record<string, string> = {
+      TERM_INSURANCE: 'TERM_LIFE',
+      SAVINGS_PLANS: 'ENDOWMENT',
+      INVESTMENT_PLANS: 'ULIP',
+      CHILD_FUTURE: 'CHILD_PLAN',
+      ANNUITY: 'ANNUITY_PENSION',
+      WHOLE_LIFE: 'WHOLE_LIFE',
+      RETIREMENT_PENSION: 'ANNUITY_PENSION',
+    };
+    const mappedCategory = reverseCategoryMap[candidateCategory] || candidateCategory;
+
     setEditProposalForm({
       firstName: contact.firstName || '',
       lastName: contact.lastName || '',
@@ -427,7 +439,7 @@ export function LifeCaseWorkspace({ caseId }: { caseId: string }) {
       appointeeName: lifeCase.appointeeName || '',
       appointeeRelation: lifeCase.appointeeRelation || '',
       appointeeDob: lifeCase.appointeeDob ? String(lifeCase.appointeeDob).slice(0, 10) : '',
-      planCategory: lifeCase.planCategory || 'TERM_INSURANCE',
+      planCategory: mappedCategory,
       policyForm: lifeCase.policyForm || 'NEW_POLICY',
       categoryData: { ...(lifeCase.categoryData || {}) },
     });
@@ -437,25 +449,30 @@ export function LifeCaseWorkspace({ caseId }: { caseId: string }) {
   // Mutation: Update Proposal Details
   const updateProposalMutation = useMutation({
     mutationFn: async (form: typeof editProposalForm) => {
+      const rawPhone = form.phone || '';
+      const cleanPhone = rawPhone.replace(/\D/g, '').slice(-10);
+      const rawAadhaar = form.aadhaarNumber || '';
+      const cleanAadhaar = rawAadhaar.replace(/\D/g, '');
+      const cleanPan = (form.panNumber || '').trim().toUpperCase();
+
       if (lifeCase?.contactId) {
         try {
-          const rawPhone = form.phone || '';
-          const cleanPhone = rawPhone.replace(/\D/g, '').slice(-10);
-          const rawAadhaar = form.aadhaarNumber || '';
-          const cleanAadhaar = rawAadhaar.replace(/\D/g, '');
-          await apiClient.patch(`/contacts/${lifeCase.contactId}`, {
-            firstName: form.firstName.trim(),
-            lastName: form.lastName.trim(),
-            phone: cleanPhone || undefined,
-            email: form.email.trim() || undefined,
-            panNumber: form.panNumber.trim().toUpperCase() || undefined,
-            aadhaarNumber: cleanAadhaar.length === 12 ? cleanAadhaar : undefined,
-            addressLine1: form.addressLine1.trim() || undefined,
-            addressLine2: form.addressLine2.trim() || undefined,
-            city: form.city.trim() || undefined,
-            state: form.state.trim() || undefined,
-            pincode: form.pincode.trim() || undefined,
-          });
+          const contactPayload: Record<string, any> = {};
+          if (form.firstName?.trim()) contactPayload.firstName = form.firstName.trim();
+          if (form.lastName?.trim() !== undefined) contactPayload.lastName = form.lastName.trim();
+          if (cleanPhone && cleanPhone.length === 10 && /^[6-9]/.test(cleanPhone)) contactPayload.phone = cleanPhone;
+          if (form.email?.trim() && form.email.includes('@')) contactPayload.email = form.email.trim();
+          if (cleanPan.length === 10) contactPayload.panNumber = cleanPan;
+          if (cleanAadhaar.length === 12) contactPayload.aadhaarNumber = cleanAadhaar;
+          if (form.addressLine1?.trim()) contactPayload.addressLine1 = form.addressLine1.trim();
+          if (form.addressLine2?.trim()) contactPayload.addressLine2 = form.addressLine2.trim();
+          if (form.city?.trim()) contactPayload.city = form.city.trim();
+          if (form.state?.trim()) contactPayload.state = form.state.trim();
+          if (form.pincode?.trim()) contactPayload.pincode = form.pincode.trim();
+
+          if (Object.keys(contactPayload).length > 0) {
+            await apiClient.patch(`/contacts/${lifeCase.contactId}`, contactPayload);
+          }
         } catch (contactErr) {
           console.warn('Contact update warning:', contactErr);
         }
@@ -473,21 +490,38 @@ export function LifeCaseWorkspace({ caseId }: { caseId: string }) {
       };
       const cleanPlanCategory = categoryMap[form.planCategory] || form.planCategory;
 
+      const hasAddress = Boolean(
+        form.addressLine1?.trim() ||
+        form.city?.trim() ||
+        form.state?.trim() ||
+        form.pincode?.trim()
+      );
+
       const payload: Record<string, any> = {
-        planCategory: cleanPlanCategory,
+        firstName: form.firstName?.trim() || undefined,
+        lastName: form.lastName?.trim() || undefined,
+        phone: cleanPhone.length === 10 ? cleanPhone : undefined,
+        email: form.email?.trim() || undefined,
+        panNumber: cleanPan.length === 10 ? cleanPan : undefined,
+        aadhaarNumber: cleanAadhaar.length === 12 ? cleanAadhaar : undefined,
+        planCategory: cleanPlanCategory || undefined,
         policyForm: form.policyForm || undefined,
         occupation: form.occupation || undefined,
         annualIncome: form.annualIncome !== '' && !isNaN(Number(form.annualIncome)) ? Number(form.annualIncome) : undefined,
-        address: {
-          addressLine1: form.addressLine1.trim(),
-          addressLine2: form.addressLine2.trim() || undefined,
-          city: form.city.trim(),
-          state: form.state.trim(),
-          pincode: form.pincode.trim(),
-        },
+        address: hasAddress
+          ? {
+              addressLine1: form.addressLine1?.trim() || '',
+              addressLine2: form.addressLine2?.trim() || undefined,
+              city: form.city?.trim() || '',
+              state: form.state?.trim() || '',
+              pincode: form.pincode?.trim() || '',
+            }
+          : undefined,
         isLifeAssuredDifferent: Boolean(form.isLifeAssuredDifferent),
         proposerRelation: form.isLifeAssuredDifferent ? (form.proposerRelation || 'SELF') : 'SELF',
-        lifeAssuredName: form.isLifeAssuredDifferent ? form.lifeAssuredName.trim() : `${form.firstName} ${form.lastName}`.trim(),
+        lifeAssuredName: form.isLifeAssuredDifferent
+          ? (form.lifeAssuredName?.trim() || undefined)
+          : `${form.firstName || ''} ${form.lastName || ''}`.trim() || undefined,
         lifeAssuredDob: form.lifeAssuredDob?.trim() || undefined,
         lifeAssuredGender: form.lifeAssuredGender || undefined,
         smokerStatus: form.smokerStatus || undefined,
@@ -496,17 +530,17 @@ export function LifeCaseWorkspace({ caseId }: { caseId: string }) {
         hasPreExistingIllness: Boolean(form.hasPreExistingIllness),
         medicalHistoryDetails: form.hasPreExistingIllness ? (form.medicalHistoryDetails?.trim() || undefined) : undefined,
         nomineeName: form.nomineeName?.trim() || undefined,
-        nomineeRelation: form.nomineeRelation || undefined,
+        nomineeRelation: form.nomineeName?.trim() ? (form.nomineeRelation || undefined) : undefined,
         nomineeDob: form.nomineeDob?.trim() || undefined,
         appointeeName: form.appointeeName?.trim() || undefined,
-        appointeeRelation: form.appointeeRelation || undefined,
+        appointeeRelation: form.appointeeName?.trim() ? (form.appointeeRelation || undefined) : undefined,
         appointeeDob: form.appointeeDob?.trim() || undefined,
-        categoryData: form.categoryData || {},
+        categoryData: form.categoryData && Object.keys(form.categoryData).length > 0 ? form.categoryData : undefined,
       };
 
       const cleanPayload: Record<string, any> = {};
       for (const [key, val] of Object.entries(payload)) {
-        if (val !== undefined) {
+        if (val !== undefined && val !== '') {
           cleanPayload[key] = val;
         }
       }
@@ -1970,7 +2004,7 @@ export function LifeCaseWorkspace({ caseId }: { caseId: string }) {
                 </div>
 
                 <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-4 gap-4">
-                  <FieldLabel label="First Name" required>
+                  <FieldLabel label="First Name">
                     <input
                       className={inputCls}
                       value={editProposalForm.firstName}
@@ -1978,7 +2012,7 @@ export function LifeCaseWorkspace({ caseId }: { caseId: string }) {
                     />
                   </FieldLabel>
 
-                  <FieldLabel label="Last Name" required>
+                  <FieldLabel label="Last Name">
                     <input
                       className={inputCls}
                       value={editProposalForm.lastName}
@@ -1986,7 +2020,7 @@ export function LifeCaseWorkspace({ caseId }: { caseId: string }) {
                     />
                   </FieldLabel>
 
-                  <FieldLabel label="Mobile Phone" required>
+                  <FieldLabel label="Mobile Phone">
                     <input
                       className={inputCls}
                       value={editProposalForm.phone}
@@ -2023,7 +2057,7 @@ export function LifeCaseWorkspace({ caseId }: { caseId: string }) {
                     />
                   </FieldLabel>
 
-                  <FieldLabel label="Occupation" required>
+                  <FieldLabel label="Occupation">
                     <select
                       className={inputCls}
                       value={editProposalForm.occupation}
@@ -2054,7 +2088,7 @@ export function LifeCaseWorkspace({ caseId }: { caseId: string }) {
                 </div>
 
                 <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 gap-3 pt-2">
-                  <FieldLabel label="Address Line 1" required>
+                  <FieldLabel label="Address Line 1">
                     <input
                       className={inputCls}
                       placeholder="Building, Flat, Street"
@@ -2072,7 +2106,7 @@ export function LifeCaseWorkspace({ caseId }: { caseId: string }) {
                     />
                   </FieldLabel>
 
-                  <FieldLabel label="City" required>
+                  <FieldLabel label="City">
                     <input
                       className={inputCls}
                       placeholder="City"
@@ -2081,7 +2115,7 @@ export function LifeCaseWorkspace({ caseId }: { caseId: string }) {
                     />
                   </FieldLabel>
 
-                  <FieldLabel label="State" required>
+                  <FieldLabel label="State">
                     <input
                       className={inputCls}
                       placeholder="State"
@@ -2090,7 +2124,7 @@ export function LifeCaseWorkspace({ caseId }: { caseId: string }) {
                     />
                   </FieldLabel>
 
-                  <FieldLabel label="Pincode" required>
+                  <FieldLabel label="Pincode">
                     <input
                       className={inputCls}
                       placeholder="6-digit Pincode"
@@ -2120,7 +2154,7 @@ export function LifeCaseWorkspace({ caseId }: { caseId: string }) {
                   </FieldLabel>
 
                   {editProposalForm.isLifeAssuredDifferent && (
-                    <FieldLabel label="Proposer's Relation to Life Assured" required>
+                    <FieldLabel label="Proposer's Relation to Life Assured">
                       <select
                         className={inputCls}
                         value={editProposalForm.proposerRelation}
@@ -2137,7 +2171,7 @@ export function LifeCaseWorkspace({ caseId }: { caseId: string }) {
                 </div>
 
                 <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-4 gap-4">
-                  <FieldLabel label="Life Assured Full Name" required>
+                  <FieldLabel label="Life Assured Full Name">
                     <input
                       className={inputCls}
                       value={editProposalForm.lifeAssuredName}
@@ -2145,7 +2179,7 @@ export function LifeCaseWorkspace({ caseId }: { caseId: string }) {
                     />
                   </FieldLabel>
 
-                  <FieldLabel label="Date of Birth" required>
+                  <FieldLabel label="Date of Birth">
                     <input
                       className={inputCls}
                       type="date"
@@ -2154,7 +2188,7 @@ export function LifeCaseWorkspace({ caseId }: { caseId: string }) {
                     />
                   </FieldLabel>
 
-                  <FieldLabel label="Gender" required>
+                  <FieldLabel label="Gender">
                     <select
                       className={inputCls}
                       value={editProposalForm.lifeAssuredGender}
@@ -2168,7 +2202,7 @@ export function LifeCaseWorkspace({ caseId }: { caseId: string }) {
                     </select>
                   </FieldLabel>
 
-                  <FieldLabel label="Smoker Status" required>
+                  <FieldLabel label="Smoker Status">
                     <select
                       className={inputCls}
                       value={editProposalForm.smokerStatus}
@@ -2233,7 +2267,7 @@ export function LifeCaseWorkspace({ caseId }: { caseId: string }) {
                   </FieldLabel>
 
                   {editProposalForm.hasPreExistingIllness && (
-                    <FieldLabel label="Medical History & Illness Details" required>
+                    <FieldLabel label="Medical History & Illness Details">
                       <textarea
                         className={`${inputCls} min-h-[70px]`}
                         placeholder="Specify medical diagnosis, treatments, medications, or surgical history..."
@@ -2255,7 +2289,7 @@ export function LifeCaseWorkspace({ caseId }: { caseId: string }) {
                 </div>
 
                 <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
-                  <FieldLabel label="Nominee Legal Full Name" required>
+                  <FieldLabel label="Nominee Legal Full Name">
                     <input
                       className={inputCls}
                       placeholder="e.g. Sunita Sharma"
@@ -2264,7 +2298,7 @@ export function LifeCaseWorkspace({ caseId }: { caseId: string }) {
                     />
                   </FieldLabel>
 
-                  <FieldLabel label="Nominee Relationship" required>
+                  <FieldLabel label="Nominee Relationship">
                     <select
                       className={inputCls}
                       value={editProposalForm.nomineeRelation}
@@ -2299,7 +2333,7 @@ export function LifeCaseWorkspace({ caseId }: { caseId: string }) {
                     </div>
 
                     <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-                      <FieldLabel label="Appointee Legal Name" required>
+                      <FieldLabel label="Appointee Legal Name">
                         <input
                           className={inputCls}
                           placeholder="e.g. Ramesh Sharma"
@@ -2308,7 +2342,7 @@ export function LifeCaseWorkspace({ caseId }: { caseId: string }) {
                         />
                       </FieldLabel>
 
-                      <FieldLabel label="Appointee Relationship" required>
+                      <FieldLabel label="Appointee Relationship">
                         <select
                           className={inputCls}
                           value={editProposalForm.appointeeRelation}
@@ -2345,7 +2379,7 @@ export function LifeCaseWorkspace({ caseId }: { caseId: string }) {
                 </div>
 
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-                  <FieldLabel label="Plan Category" required>
+                  <FieldLabel label="Plan Category">
                     <select
                       className={inputCls}
                       value={editProposalForm.planCategory}
@@ -2373,7 +2407,7 @@ export function LifeCaseWorkspace({ caseId }: { caseId: string }) {
                     </select>
                   </FieldLabel>
 
-                  <FieldLabel label="Policy Proposal Form Type" required>
+                  <FieldLabel label="Policy Proposal Form Type">
                     <select
                       className={inputCls}
                       value={editProposalForm.policyForm}
@@ -2393,7 +2427,7 @@ export function LifeCaseWorkspace({ caseId }: { caseId: string }) {
                     Section A: {labelOf(PLAN_CATEGORIES, editProposalForm.planCategory)} Parameters
                   </h4>
                   <LifeFields
-                    fields={SECTION_A_FIELDS[editProposalForm.planCategory] || []}
+                    fields={(SECTION_A_FIELDS[editProposalForm.planCategory] || []).map((f) => ({ ...f, required: false }))}
                     values={editProposalForm.categoryData}
                     onChange={(newVals) => setEditProposalForm({ ...editProposalForm, categoryData: newVals })}
                   />

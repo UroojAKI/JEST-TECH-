@@ -16,15 +16,18 @@ export class CreateContactDto {
   @IsEnum(ContactType)
   type: ContactType;
 
+  @Transform(({ value }) => (typeof value === 'string' && value.trim() === '' ? undefined : value?.trim()))
   @IsString()
   @IsNotEmpty()
   firstName: string;
 
   @IsOptional()
+  @Transform(({ value }) => (typeof value === 'string' && value.trim() === '' ? undefined : value?.trim()))
   @IsString()
   middleName?: string;
 
   @IsOptional()
+  @Transform(({ value }) => (typeof value === 'string' && value.trim() === '' ? undefined : value?.trim()))
   @IsString()
   lastName?: string;
 
@@ -48,11 +51,15 @@ export class CreateContactDto {
 
   @IsOptional()
   @Transform(({ value }) => {
-    if (typeof value !== 'string') return value;
+    if (typeof value !== 'string') return undefined;
     const cleaned = value.replace(/\D/g, '');
-    if (cleaned.length === 12 && cleaned.startsWith('91')) return cleaned.slice(2);
-    if (cleaned.length === 11 && cleaned.startsWith('0')) return cleaned.slice(1);
-    return cleaned || undefined;
+    const ten =
+      cleaned.length === 12 && cleaned.startsWith('91')
+        ? cleaned.slice(2)
+        : cleaned.length === 11 && cleaned.startsWith('0')
+          ? cleaned.slice(1)
+          : cleaned;
+    return /^[6-9]\d{9}$/.test(ten) ? ten : undefined;
   })
   @IsString()
   @Matches(/^[6-9]\d{9}$/, {
@@ -85,16 +92,20 @@ export class CreateContactDto {
   occupation?: string;
 
   @IsOptional()
-  @Transform(({ value }) => (typeof value === 'string' && value.trim() === '' ? undefined : value?.trim()?.toUpperCase()))
+  @Transform(({ value }) => {
+    if (typeof value !== 'string') return undefined;
+    const cleaned = value.trim().toUpperCase();
+    return cleaned.length === 10 ? cleaned : undefined;
+  })
   @IsString()
   @Length(10, 10)
   panNumber?: string;
 
   @IsOptional()
   @Transform(({ value }) => {
-    if (typeof value !== 'string') return value;
+    if (typeof value !== 'string') return undefined;
     const cleaned = value.replace(/\D/g, '');
-    return cleaned || undefined;
+    return cleaned.length === 12 ? cleaned : undefined;
   })
   @IsString()
   @Length(12, 12)
