@@ -325,6 +325,11 @@ export class BackOfficeQueueService {
             lifeCase: {
               include: {
                 documents: true,
+                contact: {
+                  include: {
+                    customer: true,
+                  },
+                },
               },
             },
             motorPreviousPolicy: {
@@ -431,23 +436,50 @@ export class BackOfficeQueueService {
         );
         const isKycRejected = (q as any).account?.kycStatus === 'REJECTED';
 
+        const rawLifeDocsPre = [
+          ...((q as any).lifeDocuments || []),
+          ...(((q as any).lifeCase?.documents) || []),
+        ];
+        const hasVerifiedKycDoc =
+          rawLifeDocsPre.some(
+            (d: any) =>
+              d.verificationStatus === 'VERIFIED' &&
+              (d.documentType === 'PROPOSER_PAN' ||
+                d.documentType === 'PROPOSER_AADHAAR' ||
+                d.documentType === 'IDENTITY_PROOF' ||
+                d.documentType === 'KYC_DOCUMENT' ||
+                d.documentType === 'INCOME_PROOF_ITR'),
+          ) ||
+          ((q as any).healthDocuments || []).some(
+            (d: any) => d.verificationStatus === 'VERIFIED',
+          ) ||
+          ((q as any).motorDocuments || []).some(
+            (d: any) => d.verificationStatus === 'VERIFIED',
+          );
+
         // PAN and Aadhaar are optional for issuance as long as KYC is not rejected
         const hasKyc = !isKycRejected;
-        const customerPassed = hasCustomer && hasContactDetails && hasKyc;
+        const customerPassed =
+          hasCustomer &&
+          hasKyc &&
+          (hasPan || hasAadhaar || hasVerifiedKycDoc || hasContactDetails);
+
         const customerGate: GateStatus = {
           passed: customerPassed,
           status: customerPassed ? 'PASSED' : 'BLOCKED',
           detail: !hasCustomer
             ? 'Missing customer details'
-            : !hasContactDetails
-              ? 'Missing customer contact phone/email'
-              : isKycRejected
-                ? 'Customer KYC has been rejected'
-                : hasPan && hasAadhaar
-                  ? 'Customer KYC verified (PAN & Aadhaar on file)'
-                  : hasPan || hasAadhaar
-                    ? 'Customer KYC verified (PAN/Aadhaar on file)'
-                    : 'Customer contact verified (PAN & Aadhaar optional)',
+            : isKycRejected
+              ? 'Customer KYC has been rejected'
+              : hasPan && hasAadhaar
+                ? 'Customer KYC verified (PAN & Aadhaar on file)'
+                : hasPan || hasAadhaar
+                  ? 'Customer KYC verified (PAN/Aadhaar on file)'
+                  : hasVerifiedKycDoc
+                    ? 'Customer KYC verified (KYC documents on file & verified)'
+                    : hasContactDetails
+                      ? 'Customer contact verified (PAN & Aadhaar optional)'
+                      : 'Missing customer contact phone/email or KYC identity',
         };
 
         // 2. Vehicle Integrity Gate (only applicable to MOTOR)
@@ -725,6 +757,9 @@ export class BackOfficeQueueService {
             (q.motorMetadata as any)?.proposerDetails?.mobileNumber ||
             (q.case as any)?.customerSnapshot?.mobileNumber ||
             (q.healthCase as any)?.customerSnapshot?.mobileNumber ||
+            (q.lifeCase as any)?.customerSnapshot?.phone ||
+            (q.lifeCase as any)?.customerSnapshot?.mobileNumber ||
+            (q as any).lifeCase?.contact?.phone ||
             q.contact?.phone ||
             undefined,
           customerEmail:
@@ -733,6 +768,8 @@ export class BackOfficeQueueService {
             (q.case as any)?.customerSnapshot?.emailId ||
             (q.case as any)?.customerSnapshot?.email ||
             (q.healthCase as any)?.customerSnapshot?.email ||
+            (q.lifeCase as any)?.customerSnapshot?.email ||
+            (q as any).lifeCase?.contact?.email ||
             q.contact?.email ||
             undefined,
           salesAgentName,
@@ -969,7 +1006,9 @@ export class BackOfficeQueueService {
     const motorProposer = (q.motorMetadata as any)?.proposerDetails || {};
     const healthCaseAddr = (q.healthCase as any)?.addressSnapshot || {};
     const healthCustomerSnap = (q.healthCase as any)?.customerSnapshot || {};
-    const customerRecord = q.contact?.customer || (q as any).customer || {};
+    const lifeCaseAddr = (q.lifeCase as any)?.addressSnapshot || {};
+    const lifeCustomerSnap = (q.lifeCase as any)?.customerSnapshot || {};
+    const customerRecord = q.contact?.customer || (q as any).customer || (q as any).lifeCase?.contact?.customer || {};
 
     const addressLine1 =
       motorProposer.address ||
@@ -977,16 +1016,28 @@ export class BackOfficeQueueService {
       customerRecord.addressLine1 ||
       healthCaseAddr.addressLine1 ||
       healthCustomerSnap.address ||
+      lifeCaseAddr.addressLine1 ||
+      lifeCustomerSnap.address ||
       undefined;
     const customerCity =
-      motorProposer.city || customerRecord.city || healthCaseAddr.city || undefined;
+      motorProposer.city ||
+      customerRecord.city ||
+      healthCaseAddr.city ||
+      lifeCaseAddr.city ||
+      undefined;
     const customerState =
-      motorProposer.state || customerRecord.state || healthCaseAddr.state || undefined;
+      motorProposer.state ||
+      customerRecord.state ||
+      healthCaseAddr.state ||
+      lifeCaseAddr.state ||
+      undefined;
     const customerPincode =
       motorProposer.pincode ||
       motorProposer.pinCode ||
       customerRecord.pincode ||
       healthCaseAddr.pincode ||
+      lifeCaseAddr.pincode ||
+      lifeCustomerSnap.pincode ||
       undefined;
     const customerAddress = [
       addressLine1,
@@ -998,23 +1049,40 @@ export class BackOfficeQueueService {
       .filter(Boolean)
       .join(', ');
 
+    const effectivePan =
+      q.contact?.panNumber ||
+      lifeCustomerSnap.panNumber ||
+      (q as any).lifeCase?.contact?.panNumber ||
+      healthCustomerSnap.panNumber;
+    const effectiveAadhaar =
+      q.contact?.aadhaarNumber ||
+      lifeCustomerSnap.aadhaarNumber ||
+      (q as any).lifeCase?.contact?.aadhaarNumber ||
+      healthCustomerSnap.aadhaarNumber;
+    const hasPanRecorded = Boolean(
+      q.contact?.panNumber ||
+      lifeCustomerSnap.panNumber ||
+      lifeCustomerSnap.hasPan ||
+      (q as any).lifeCase?.contact?.panNumber
+    );
+
     return {
       customerAddress: customerAddress || undefined,
       customerCity,
       customerState,
       customerPincode: customerPincode ? String(customerPincode) : undefined,
-      customerDob: q.contact?.dateOfBirth
-        ? new Date(q.contact.dateOfBirth).toISOString()
+      customerDob: (q.contact?.dateOfBirth || q.lifeCase?.lifeAssuredDob)
+        ? new Date(q.contact?.dateOfBirth || q.lifeCase?.lifeAssuredDob).toISOString()
         : undefined,
-      panMasked: q.contact?.panNumber
-        ? EncryptionUtil.maskPan(q.contact.panNumber) || undefined
+      panMasked: effectivePan
+        ? EncryptionUtil.maskPan(effectivePan) || undefined
         : undefined,
-      aadhaarMasked: q.contact?.aadhaarNumber
-        ? EncryptionUtil.maskAadhaar(q.contact.aadhaarNumber) || undefined
+      aadhaarMasked: effectiveAadhaar
+        ? EncryptionUtil.maskAadhaar(effectiveAadhaar) || undefined
         : undefined,
       kycStatus:
         q.account?.kycStatus ||
-        (q.contact?.panNumber ? 'VERIFIED' : 'NOT_REQUIRED'),
+        (hasPanRecorded || effectiveAadhaar ? 'VERIFIED' : 'NOT_REQUIRED'),
     };
   }
 

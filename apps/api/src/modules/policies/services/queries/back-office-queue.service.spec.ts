@@ -302,7 +302,13 @@ describe('BackOfficeQueueService (G021 Multi-Gate Policy Issuance Queue)', () =>
   it('validateIssuanceGates throws BadRequestException when customer KYC gate fails', async () => {
     const missingKycQuote = {
       ...baseQuote,
-      contact: { ...baseQuote.contact, phone: null, email: null },
+      contact: {
+        ...baseQuote.contact,
+        phone: null,
+        email: null,
+        panNumber: null,
+        aadhaarNumber: null,
+      },
     };
 
     mockPrisma.quotation.findMany.mockResolvedValue([missingKycQuote]);
@@ -311,6 +317,44 @@ describe('BackOfficeQueueService (G021 Multi-Gate Policy Issuance Queue)', () =>
     await expect(service.validateIssuanceGates('quote-100')).rejects.toThrow(
       /Customer Gate/,
     );
+  });
+
+  it('evaluates customer gate as PASSED when customer has PAN/Aadhaar or verified KYC docs even without phone/email', async () => {
+    const lifeQuoteWithKyc = {
+      ...baseQuote,
+      contact: {
+        ...baseQuote.contact,
+        phone: null,
+        email: null,
+        panNumber: 'ABCDE1234F',
+        aadhaarNumber: '123456789012',
+      },
+      lifeCase: {
+        customerSnapshot: {
+          firstName: 'vinit',
+          lastName: 'Customer',
+          hasPan: true,
+          hasAadhaar: true,
+          panNumber: 'ABCDE1234F',
+          aadhaarNumber: '123456789012',
+        },
+        documents: [
+          {
+            id: 'doc-pan',
+            documentType: 'PROPOSER_PAN',
+            verificationStatus: DocumentVerificationStatus.VERIFIED,
+          },
+        ],
+      },
+    };
+
+    mockPrisma.quotation.findMany.mockResolvedValue([lifeQuoteWithKyc]);
+    mockPrisma.document.findMany.mockResolvedValue([]);
+
+    const result = await service.getBackOfficeQueue();
+    expect(result.data[0].gates.customer.passed).toBe(true);
+    expect(result.data[0].gates.customer.status).toBe('PASSED');
+    expect(result.data[0].gates.customer.detail).toContain('Customer KYC verified');
   });
 
   it('validateIssuanceGates throws BadRequestException when vehicle plate gate fails', async () => {
