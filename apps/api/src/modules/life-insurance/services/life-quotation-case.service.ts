@@ -46,12 +46,43 @@ const caseInclude = {
     },
   },
   lead: { select: { id: true, leadCode: true, title: true } },
-  agent: { select: { id: true, agentCode: true, userId: true } },
+  agent: {
+    select: {
+      id: true,
+      agentCode: true,
+      userId: true,
+      user: {
+        select: {
+          id: true,
+          firstName: true,
+          lastName: true,
+          email: true,
+          phone: true,
+        },
+      },
+    },
+  },
   quotations: {
     include: {
       lifeRiders: true,
       motorPaymentRecord: true,
       policy: true,
+      agent: {
+        select: {
+          id: true,
+          agentCode: true,
+          userId: true,
+          user: {
+            select: {
+              id: true,
+              firstName: true,
+              lastName: true,
+              email: true,
+              phone: true,
+            },
+          },
+        },
+      },
     },
     orderBy: { createdAt: 'desc' as const },
   },
@@ -60,6 +91,22 @@ const caseInclude = {
       lifeRiders: true,
       motorPaymentRecord: true,
       policy: true,
+      agent: {
+        select: {
+          id: true,
+          agentCode: true,
+          userId: true,
+          user: {
+            select: {
+              id: true,
+              firstName: true,
+              lastName: true,
+              email: true,
+              phone: true,
+            },
+          },
+        },
+      },
     },
   },
   documents: {
@@ -604,11 +651,31 @@ export class LifeQuotationCaseService {
 
     if (dto.categoryData) updateData.categoryData = { ...dto.categoryData };
 
+    let assignedAgentId: string | null | undefined = undefined;
+    if (dto.agentId !== undefined) {
+      if (dto.agentId) {
+        await this.tenantAuthService.assertAssignableAgent(dto.agentId, user);
+        const canonical = await this.agentIdentityResolver.validateAgentOwnership(dto.agentId, user.companyId);
+        assignedAgentId = canonical.id;
+        updateData.agent = { connect: { id: canonical.id } };
+      } else {
+        assignedAgentId = null;
+        updateData.agent = { disconnect: true };
+      }
+    }
+
     const updated = await this.prisma.lifeQuotationCase.update({
       where: { id },
       data: updateData,
       include: caseInclude,
     });
+
+    if (assignedAgentId !== undefined) {
+      await this.prisma.quotation.updateMany({
+        where: { lifeCaseId: id },
+        data: { agentId: assignedAgentId },
+      });
+    }
 
     return this.toSafeCase(updated);
   }

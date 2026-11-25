@@ -28,6 +28,7 @@ import { Address } from '../../types';
 import { apiClient } from '../../lib/api-client';
 import { useInsurers } from '../../hooks/useInsurers';
 import { healthApiError, healthQuotationRepository } from '../../repositories/health-quotation.repository';
+import { AgentSelector } from '../agents/AgentSelector';
 import {
   INDEMNITY_TYPE_OPTIONS,
   NOMINEE_RELATIONS,
@@ -250,6 +251,7 @@ export function HealthCaseWorkspace({ caseId }: { caseId: string }) {
             <p className="text-xs text-muted-foreground">
               {labelOf(PLAN_CATEGORIES, hc.planCategory)} • {labelOf(POLICY_FORMS, hc.policyForm)} • {hc.contact?.firstName} {hc.contact?.lastName}
               {hc.lead ? ` • ${hc.lead.leadCode}` : ''}
+              {hc.agent ? ` • Agent: ${hc.agent?.user ? `${hc.agent.user.firstName} ${hc.agent.user.lastName}` : hc.agent?.agentCode || 'Assigned'}` : ''}
             </p>
           </div>
         </div>
@@ -400,6 +402,11 @@ export function HealthCaseWorkspace({ caseId }: { caseId: string }) {
             <div className="text-muted-foreground text-[11px] flex items-center gap-2 flex-wrap">
               {hc.contact?.phone && <span>📞 {hc.contact.phone}</span>}
               {hc.contact?.email && <span>✉️ {hc.contact.email}</span>}
+              {hc.agent && (
+                <span className="font-semibold text-primary">
+                  👤 Agent: {hc.agent?.user ? `${hc.agent.user.firstName} ${hc.agent.user.lastName}` : hc.agent?.agentCode || 'Assigned'}
+                </span>
+              )}
             </div>
           </div>
 
@@ -1096,11 +1103,13 @@ function EditLeftoverDetailsModal({
     state: addr.state || '',
     pincode: addr.pincode || '',
   });
+  const [assignedAgentId, setAssignedAgentId] = useState<string>(healthCase.agentId || healthCase.agent?.id || '');
 
   React.useEffect(() => {
     if (isOpen) {
       const contactObj = healthCase.contact || {};
       const addrObj = (healthCase.addressSnapshot as any) || {};
+      setAssignedAgentId(healthCase.agentId || healthCase.agent?.id || '');
       setForm({
         panNumber: isMaskedPii(contactObj.panNumber) ? '' : contactObj.panNumber || '',
         aadhaarNumber: isMaskedPii(contactObj.aadhaarNumber) ? '' : contactObj.aadhaarNumber || '',
@@ -1185,6 +1194,7 @@ function EditLeftoverDetailsModal({
       occupation: form.occupation.trim() || undefined,
       annualIncome: form.annualIncome ? Number(form.annualIncome) : undefined,
       ...(addressPayload ? { address: addressPayload } : {}),
+      agentId: assignedAgentId || undefined,
     };
 
     onSubmit(payload);
@@ -1409,6 +1419,18 @@ function EditLeftoverDetailsModal({
                 />
               </div>
             </div>
+          </div>
+
+          {/* Section 6: Agent Assignment */}
+          <div className="space-y-2 pt-2 border-t">
+            <span className="font-black text-[11px] text-muted-foreground uppercase tracking-wider">
+              Agent Assignment
+            </span>
+            <AgentSelector
+              value={assignedAgentId}
+              onChange={(id) => setAssignedAgentId(id)}
+              label="Assigned Agent"
+            />
           </div>
 
           <div className="pt-3 flex items-center justify-end gap-2 border-t">

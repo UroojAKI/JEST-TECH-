@@ -80,6 +80,18 @@ export class QuotationResponseDto {
   createdAt: Date;
   updatedAt: Date;
   caseId?: string | null;
+  agentId?: string | null;
+  agent?: {
+    id: string;
+    agentCode?: string | null;
+    user?: {
+      id?: string;
+      firstName?: string;
+      lastName?: string;
+      email?: string;
+      phone?: string;
+    } | null;
+  } | null;
   backOfficeSubmittedAt?: Date | null;
   renewalOfPolicyId?: string | null;
 

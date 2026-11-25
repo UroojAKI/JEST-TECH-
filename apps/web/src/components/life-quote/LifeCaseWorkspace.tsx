@@ -39,6 +39,7 @@ import {
   Clock,
 } from 'lucide-react';
 import { lifeQuotationRepository } from '../../repositories/life-quotation.repository';
+import { AgentSelector } from '../agents/AgentSelector';
 import {
   quotationsRepository,
   isQuotationBackOfficeApproved,
@@ -177,6 +178,7 @@ export function LifeCaseWorkspace({ caseId }: { caseId: string }) {
     planCategory: 'TERM_INSURANCE',
     policyForm: 'NEW_POLICY',
     categoryData: {} as Record<string, any>,
+    agentId: '',
   });
 
   // Add Quote Form State (Matching Plan Category & Quotation Form)
@@ -442,6 +444,7 @@ export function LifeCaseWorkspace({ caseId }: { caseId: string }) {
       planCategory: mappedCategory,
       policyForm: lifeCase.policyForm || 'NEW_POLICY',
       categoryData: { ...(lifeCase.categoryData || {}) },
+      agentId: lifeCase.agentId || lifeCase.agent?.id || '',
     });
     setIsEditProposalModalOpen(true);
   };
@@ -536,6 +539,7 @@ export function LifeCaseWorkspace({ caseId }: { caseId: string }) {
         appointeeRelation: form.appointeeName?.trim() ? (form.appointeeRelation || undefined) : undefined,
         appointeeDob: form.appointeeDob?.trim() || undefined,
         categoryData: form.categoryData && Object.keys(form.categoryData).length > 0 ? form.categoryData : undefined,
+        agentId: form.agentId || undefined,
       };
 
       const cleanPayload: Record<string, any> = {};
@@ -946,6 +950,7 @@ export function LifeCaseWorkspace({ caseId }: { caseId: string }) {
             <p className="text-xs text-muted-foreground mt-0.5">
               Life Assured: <span className="font-bold text-foreground">{lifeCase.lifeAssuredName}</span> • Proposer Relation:{' '}
               <span className="font-semibold">{lifeCase.proposerRelation || 'SELF'}</span>
+              {lifeCase.agent ? ` • Agent: ${lifeCase.agent?.user ? `${lifeCase.agent.user.firstName} ${lifeCase.agent.user.lastName}` : lifeCase.agent?.agentCode || 'Assigned'}` : ''}
             </p>
           </div>
 
@@ -1701,6 +1706,14 @@ export function LifeCaseWorkspace({ caseId }: { caseId: string }) {
               <div className="text-xs">
                 Income: ₹{Number(lifeCase.annualIncome || 0).toLocaleString('en-IN')} p.a. • Occupation: {lifeCase.occupation}
               </div>
+              {lifeCase.agent && (
+                <div className="text-xs pt-2 border-t border-border flex items-center justify-between">
+                  <span className="text-muted-foreground">Assigned Agent</span>
+                  <span className="font-semibold text-primary">
+                    👤 {lifeCase.agent?.user ? `${lifeCase.agent.user.firstName} ${lifeCase.agent.user.lastName}` : lifeCase.agent?.agentCode || 'Assigned'}
+                  </span>
+                </div>
+              )}
             </div>
 
             {/* Life Assured & Underwriting Info */}
@@ -2133,6 +2146,14 @@ export function LifeCaseWorkspace({ caseId }: { caseId: string }) {
                       onChange={(e) => setEditProposalForm({ ...editProposalForm, pincode: e.target.value })}
                     />
                   </FieldLabel>
+                </div>
+
+                <div className="pt-2 border-t border-border">
+                  <AgentSelector
+                    value={editProposalForm.agentId}
+                    onChange={(agentId) => setEditProposalForm({ ...editProposalForm, agentId })}
+                    label="Assigned Agent"
+                  />
                 </div>
               </div>
 

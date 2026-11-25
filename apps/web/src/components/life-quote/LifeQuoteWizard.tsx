@@ -26,6 +26,7 @@ import {
   Percent,
 } from 'lucide-react';
 import { lifeQuotationRepository } from '../../repositories/life-quotation.repository';
+import { AgentSelector } from '../agents/AgentSelector';
 import {
   ANNUITY_OPTIONS,
   AVAILABLE_LIFE_INSURERS,
@@ -59,6 +60,13 @@ export function LifeQuoteWizard({
   const router = useRouter();
   const [step, setStep] = useState(0);
   const [isSubmitting, setIsSubmitting] = useState(false);
+
+  // Agent Assignment State
+  const [selectedAgentId, setSelectedAgentId] = useState<string>('');
+  const [selectedAgentCode, setSelectedAgentCode] = useState<string>('');
+  const [selectedAgentCodeSystem, setSelectedAgentCodeSystem] = useState<string>('');
+  const [isManualAgent, setIsManualAgent] = useState(false);
+  const [manualAgentDetails, setManualAgentDetails] = useState<{ name: string; code?: string; phone?: string } | null>(null);
 
   // Step 0: Proposer & Contact State
   const [proposer, setProposer] = useState({
@@ -383,6 +391,7 @@ export function LifeQuoteWizard({
       const payload: Record<string, any> = {
         contactId,
         leadId: leadId || undefined,
+        agentId: selectedAgentId || undefined,
         planCategory: canonicalPlanCategory,
         policyForm: canonicalPolicyForm,
         occupation: proposer.occupation,
@@ -763,6 +772,25 @@ export function LifeQuoteWizard({
                   />
                 </FieldLabel>
               </div>
+            </div>
+
+            {/* Agent Assignment */}
+            <div className="pt-2 border-t border-border">
+              <AgentSelector
+                value={selectedAgentId}
+                onChange={(agentId, agentCode, codeSystem) => {
+                  setSelectedAgentId(agentId);
+                  setSelectedAgentCode(agentCode);
+                  setSelectedAgentCodeSystem(codeSystem || '');
+                }}
+                isManualAgent={isManualAgent}
+                manualAgentName={manualAgentDetails?.name}
+                onManualAgentChange={(manual, details) => {
+                  setIsManualAgent(manual);
+                  if (details) setManualAgentDetails(details);
+                }}
+                label="Authoritative Assigned Agent (Ownership & Commission)"
+              />
             </div>
           </div>
         )}

@@ -331,6 +331,7 @@ export class LoanCaseService {
     return this.prisma.loanApplicationCase.update({
       where: { id },
       data: {
+        ...(dto.agentId !== undefined ? { agentId: dto.agentId || null } : {}),
         ...(dto.category ? { category: dto.category } : {}),
         ...(dto.status ? { status: dto.status } : {}),
         ...(dto.occupationType ? { occupationType: dto.occupationType } : {}),
@@ -346,6 +347,9 @@ export class LoanCaseService {
       },
       include: {
         contact: true,
+        agent: {
+          select: { id: true, agentCode: true, user: { select: { firstName: true, lastName: true } } },
+        },
         parties: true,
         facilities: {
           include: { lenderOffers: true, addOns: true, selectedOffer: true },

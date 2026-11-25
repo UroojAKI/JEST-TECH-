@@ -25,6 +25,7 @@ import {
   toPayload,
 } from './healthFormConfig';
 import { FieldLabel, HealthFields, YesNo, inputCls } from './HealthFields';
+import { AgentSelector } from '../agents/AgentSelector';
 
 const STEPS = ['Proposer & KYC', 'Plan & Details', 'Insured Members', 'Review'];
 
@@ -133,6 +134,12 @@ export function HealthQuoteWizard({
   );
 
   // Proposer state (Step 0)
+  const [selectedAgentId, setSelectedAgentId] = useState<string>('');
+  const [selectedAgentCode, setSelectedAgentCode] = useState<string>('');
+  const [selectedAgentCodeSystem, setSelectedAgentCodeSystem] = useState<string>('');
+  const [isManualAgent, setIsManualAgent] = useState(false);
+  const [manualAgentDetails, setManualAgentDetails] = useState<{ name: string; code?: string; phone?: string } | null>(null);
+
   const [proposer, setProposer] = useState({
     firstName: '',
     lastName: '',
@@ -536,6 +543,7 @@ export function HealthQuoteWizard({
         policyForm,
         contactId: finalContactId,
         ...(leadId ? { leadId } : {}),
+        ...(selectedAgentId ? { agentId: selectedAgentId } : {}),
         occupation,
         ...(annualIncome ? { annualIncome: Number(annualIncome) } : {}),
         address: effectiveAddress,
@@ -745,6 +753,24 @@ export function HealthQuoteWizard({
                   onChange={(e) => setAddress({ ...address, [k]: e.target.value })}
                 />
               ))}
+            </div>
+
+            <div className="space-y-1.5 pt-3 border-t border-border">
+              <AgentSelector
+                value={selectedAgentId}
+                onChange={(agentId, agentCode, codeSystem) => {
+                  setSelectedAgentId(agentId);
+                  setSelectedAgentCode(agentCode);
+                  setSelectedAgentCodeSystem(codeSystem || '');
+                }}
+                isManualAgent={isManualAgent}
+                manualAgentName={manualAgentDetails?.name}
+                onManualAgentChange={(manual, details) => {
+                  setIsManualAgent(manual);
+                  if (details) setManualAgentDetails(details);
+                }}
+                label="Authoritative Assigned Agent (Ownership & Commission)"
+              />
             </div>
           </>
         )}

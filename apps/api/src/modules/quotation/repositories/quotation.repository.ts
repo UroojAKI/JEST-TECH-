@@ -28,6 +28,22 @@ export const quotationWithRelations =
         },
       },
       account: true,
+      agent: {
+        select: {
+          id: true,
+          agentCode: true,
+          userId: true,
+          user: {
+            select: {
+              id: true,
+              firstName: true,
+              lastName: true,
+              email: true,
+              phone: true,
+            },
+          },
+        },
+      },
       lead: true,
       vehicle: true,
       case: { select: { id: true, caseCode: true, status: true, selectedQuoteId: true } },
@@ -115,6 +131,22 @@ export const quotationSummaryRelations =
         },
       },
       account: { select: { id: true, name: true } },
+      agent: {
+        select: {
+          id: true,
+          agentCode: true,
+          userId: true,
+          user: {
+            select: {
+              id: true,
+              firstName: true,
+              lastName: true,
+              email: true,
+              phone: true,
+            },
+          },
+        },
+      },
       lead: { select: { id: true, leadCode: true, status: true } },
       vehicle: {
         select: {

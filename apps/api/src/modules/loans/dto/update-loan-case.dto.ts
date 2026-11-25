@@ -9,6 +9,10 @@ import { Transform } from 'class-transformer';
 import { LoanCategory, LoanEnquiryStatus } from '@prisma/client';
 
 export class UpdateLoanCaseDto {
+  @IsString()
+  @IsOptional()
+  agentId?: string;
+
   @IsEnum(LoanCategory)
   @IsOptional()
   category?: LoanCategory;

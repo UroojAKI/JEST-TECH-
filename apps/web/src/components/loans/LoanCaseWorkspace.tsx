@@ -812,10 +812,15 @@ export function LoanCaseWorkspace({
                 </span>
                 <span>•</span>
                 <span className="font-mono">{borrowerPhone}</span>
-                {caseData.agent?.agentCode && (
+                {caseData.agent && (
                   <>
                     <span>•</span>
-                    <span>Agent: {caseData.agent.agentCode}</span>
+                    <span>
+                      Agent:{' '}
+                      {(caseData.agent as any).user
+                        ? `${(caseData.agent as any).user.firstName} ${(caseData.agent as any).user.lastName} (${caseData.agent.agentCode || 'Direct'})`
+                        : caseData.agent.agentCode || 'Assigned'}
+                    </span>
                   </>
                 )}
               </div>

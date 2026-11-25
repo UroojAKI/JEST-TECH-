@@ -37,6 +37,7 @@ import {
   CATEGORY_FORM_FIELDS,
   FieldDefinition,
 } from './loanFormConfig';
+import { AgentSelector } from '../agents/AgentSelector';
 
 interface LoanApplicationWizardProps {
   isOpen: boolean;
@@ -86,6 +87,13 @@ export function LoanApplicationWizard({
 }: LoanApplicationWizardProps) {
   const [currentStep, setCurrentStep] = useState(1);
   const [isSubmitting, setIsSubmitting] = useState(false);
+
+  // Agent Assignment State
+  const [selectedAgentId, setSelectedAgentId] = useState<string>('');
+  const [selectedAgentCode, setSelectedAgentCode] = useState<string>('');
+  const [selectedAgentCodeSystem, setSelectedAgentCodeSystem] = useState<string>('');
+  const [isManualAgent, setIsManualAgent] = useState(false);
+  const [manualAgentDetails, setManualAgentDetails] = useState<{ name: string; code?: string; phone?: string } | null>(null);
 
   // Fetch initial contact or customer if provided
   const targetContactId = initialContactId || initialCustomerId;
@@ -344,6 +352,7 @@ export function LoanApplicationWizard({
         annualIncome: annual,
         existingEmiObligations: sanitizeNumber(applicant.existingTotalEmiObligations),
         cibilScore: applicant.creditScore ? parseInt(String(applicant.creditScore).replace(/\D/g, ''), 10) : undefined,
+        agentId: selectedAgentId || undefined,
         categoryData,
         facility: {
           facilityType: normalizedFacilityType,
@@ -572,6 +581,24 @@ export function LoanApplicationWizard({
                     onChange={(e) => setApplicant({ ...applicant, existingTotalEmiObligations: e.target.value })}
                     placeholder="e.g. 15000 (0 if none)"
                     className="h-10 w-full px-3.5 py-2 text-sm rounded-xl border border-input bg-background text-foreground transition-colors placeholder:text-muted-foreground focus:outline-none focus:ring-2 focus:ring-primary/20 focus:border-primary"
+                  />
+                </div>
+
+                <div className="md:col-span-2 pt-2 border-t border-border">
+                  <AgentSelector
+                    value={selectedAgentId}
+                    onChange={(agentId, agentCode, codeSystem) => {
+                      setSelectedAgentId(agentId);
+                      setSelectedAgentCode(agentCode);
+                      setSelectedAgentCodeSystem(codeSystem || '');
+                    }}
+                    isManualAgent={isManualAgent}
+                    manualAgentName={manualAgentDetails?.name}
+                    onManualAgentChange={(manual, details) => {
+                      setIsManualAgent(manual);
+                      if (details) setManualAgentDetails(details);
+                    }}
+                    label="Authoritative Assigned Agent (Ownership & Commission)"
                   />
                 </div>
               </div>

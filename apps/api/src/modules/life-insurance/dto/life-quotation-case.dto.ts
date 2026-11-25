@@ -240,6 +240,11 @@ export class CreateLifeQuotationCaseDto {
 }
 
 export class UpdateLifeQuotationCaseDto {
+  @ApiPropertyOptional({ description: 'Assigned agent profile ID' })
+  @IsOptional()
+  @IsUUID()
+  agentId?: string;
+
   @ApiPropertyOptional({ description: 'Proposer first name' })
   @IsOptional()
   @Transform(({ value }) => (typeof value === 'string' && value.trim() === '' ? undefined : value?.trim()))
