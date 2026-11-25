@@ -242,6 +242,20 @@ export class CreateLifeQuotationCaseDto {
 export class UpdateLifeQuotationCaseDto {
   @ApiPropertyOptional({ enum: LifePlanCategory })
   @IsOptional()
+  @Transform(({ value }) => {
+    if (!value) return value;
+    const map: Record<string, LifePlanCategory> = {
+      TERM_LIFE: LifePlanCategory.TERM_INSURANCE,
+      TERM_WITH_ROP: LifePlanCategory.TERM_INSURANCE,
+      ULIP: LifePlanCategory.INVESTMENT_PLANS,
+      ENDOWMENT: LifePlanCategory.SAVINGS_PLANS,
+      MONEY_BACK: LifePlanCategory.SAVINGS_PLANS,
+      CHILD_PLAN: LifePlanCategory.CHILD_FUTURE,
+      ANNUITY_PENSION: LifePlanCategory.ANNUITY,
+      WHOLE_LIFE: LifePlanCategory.WHOLE_LIFE,
+    };
+    return map[value] || value;
+  })
   @IsEnum(LifePlanCategory)
   planCategory?: LifePlanCategory;
 
@@ -261,11 +275,21 @@ export class UpdateLifeQuotationCaseDto {
 
   @ApiPropertyOptional({ enum: ProposerOccupation })
   @IsOptional()
+  @Transform(({ value }) => {
+    if (!value) return value;
+    const map: Record<string, ProposerOccupation> = {
+      SELF_EMPLOYED_PROFESSIONAL: ProposerOccupation.SELF_EMPLOYED,
+      BUSINESS_OWNER: ProposerOccupation.BUSINESS,
+      AGRICULTURE: ProposerOccupation.SELF_EMPLOYED,
+    };
+    return map[value] || value;
+  })
   @IsEnum(ProposerOccupation)
   occupation?: ProposerOccupation;
 
   @ApiPropertyOptional()
   @IsOptional()
+  @Transform(({ value }) => (value === '' || value === null || value === undefined ? undefined : Number(value)))
   @IsNumber()
   @Min(0)
   annualIncome?: number;
@@ -282,41 +306,49 @@ export class UpdateLifeQuotationCaseDto {
 
   @ApiPropertyOptional({ enum: ProposerRelation })
   @IsOptional()
+  @Transform(({ value }) => (typeof value === 'string' && value.trim() === '' ? undefined : value))
   @IsEnum(ProposerRelation)
   proposerRelation?: ProposerRelation;
 
   @ApiPropertyOptional()
   @IsOptional()
+  @Transform(({ value }) => (typeof value === 'string' && value.trim() === '' ? undefined : value?.trim()))
   @IsString()
   lifeAssuredName?: string;
 
   @ApiPropertyOptional()
   @IsOptional()
+  @Transform(({ value }) => (typeof value === 'string' && value.trim() === '' ? undefined : value?.trim()))
   @IsDateString()
   lifeAssuredDob?: string;
 
   @ApiPropertyOptional({ enum: Gender })
   @IsOptional()
+  @Transform(({ value }) => (typeof value === 'string' && value.trim() === '' ? undefined : value))
   @IsEnum(Gender)
   lifeAssuredGender?: Gender;
 
   @ApiPropertyOptional({ enum: SmokerStatus })
   @IsOptional()
+  @Transform(({ value }) => (typeof value === 'string' && value.trim() === '' ? undefined : value))
   @IsEnum(SmokerStatus)
   smokerStatus?: SmokerStatus;
 
   @ApiPropertyOptional()
   @IsOptional()
+  @Transform(({ value }) => (value === '' || value === null || value === undefined ? undefined : Number(value)))
   @IsNumber()
   heightCm?: number;
 
   @ApiPropertyOptional()
   @IsOptional()
+  @Transform(({ value }) => (value === '' || value === null || value === undefined ? undefined : Number(value)))
   @IsNumber()
   weightKg?: number;
 
   @ApiPropertyOptional()
   @IsOptional()
+  @Transform(({ value }) => (typeof value === 'string' && value.trim() === '' ? undefined : value?.trim()))
   @IsString()
   occupationRiskCategory?: string;
 
@@ -327,6 +359,7 @@ export class UpdateLifeQuotationCaseDto {
 
   @ApiPropertyOptional()
   @IsOptional()
+  @Transform(({ value }) => (typeof value === 'string' && value.trim() === '' ? undefined : value?.trim()))
   @IsString()
   medicalHistoryDetails?: string;
 
@@ -338,31 +371,37 @@ export class UpdateLifeQuotationCaseDto {
 
   @ApiPropertyOptional()
   @IsOptional()
+  @Transform(({ value }) => (typeof value === 'string' && value.trim() === '' ? undefined : value?.trim()))
   @IsString()
   nomineeName?: string;
 
   @ApiPropertyOptional()
   @IsOptional()
+  @Transform(({ value }) => (typeof value === 'string' && value.trim() === '' ? undefined : value?.trim()))
   @IsDateString()
   nomineeDob?: string;
 
   @ApiPropertyOptional({ enum: NomineeRelation })
   @IsOptional()
+  @Transform(({ value }) => (typeof value === 'string' && value.trim() === '' ? undefined : value))
   @IsEnum(NomineeRelation)
   nomineeRelation?: NomineeRelation;
 
   @ApiPropertyOptional()
   @IsOptional()
+  @Transform(({ value }) => (typeof value === 'string' && value.trim() === '' ? undefined : value?.trim()))
   @IsString()
   appointeeName?: string;
 
   @ApiPropertyOptional()
   @IsOptional()
+  @Transform(({ value }) => (typeof value === 'string' && value.trim() === '' ? undefined : value?.trim()))
   @IsDateString()
   appointeeDob?: string;
 
   @ApiPropertyOptional({ enum: AppointeeRelation })
   @IsOptional()
+  @Transform(({ value }) => (typeof value === 'string' && value.trim() === '' ? undefined : value))
   @IsEnum(AppointeeRelation)
   appointeeRelation?: AppointeeRelation;
 

@@ -511,7 +511,10 @@ export class LifeQuotationCaseService {
     }
     if (dto.proposerRelation) updateData.proposerRelation = dto.proposerRelation;
     if (dto.lifeAssuredName !== undefined) updateData.lifeAssuredName = dto.lifeAssuredName;
-    if (dto.lifeAssuredDob) updateData.lifeAssuredDob = new Date(dto.lifeAssuredDob);
+    if (dto.lifeAssuredDob) {
+      const lDob = new Date(dto.lifeAssuredDob);
+      if (!isNaN(lDob.getTime())) updateData.lifeAssuredDob = lDob;
+    }
     if (dto.lifeAssuredGender) updateData.lifeAssuredGender = dto.lifeAssuredGender;
 
     if (dto.smokerStatus) updateData.smokerStatus = dto.smokerStatus;
@@ -540,12 +543,17 @@ export class LifeQuotationCaseService {
     if (dto.nomineeRelation) updateData.nomineeRelation = dto.nomineeRelation;
     if (dto.nomineeDob) {
       const nomDob = new Date(dto.nomineeDob);
-      const isMinor = this.calculateAge(nomDob) < 18;
-      updateData.nomineeDob = nomDob;
-      updateData.isNomineeMinor = isMinor;
+      if (!isNaN(nomDob.getTime())) {
+        const isMinor = this.calculateAge(nomDob) < 18;
+        updateData.nomineeDob = nomDob;
+        updateData.isNomineeMinor = isMinor;
+      }
     }
     if (dto.appointeeName !== undefined) updateData.appointeeName = dto.appointeeName;
-    if (dto.appointeeDob) updateData.appointeeDob = new Date(dto.appointeeDob);
+    if (dto.appointeeDob) {
+      const appDob = new Date(dto.appointeeDob);
+      if (!isNaN(appDob.getTime())) updateData.appointeeDob = appDob;
+    }
     if (dto.appointeeRelation) updateData.appointeeRelation = dto.appointeeRelation;
 
     if (dto.categoryData) updateData.categoryData = { ...dto.categoryData };

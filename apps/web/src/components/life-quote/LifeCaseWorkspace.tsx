@@ -461,11 +461,23 @@ export function LifeCaseWorkspace({ caseId }: { caseId: string }) {
         }
       }
 
+      const categoryMap: Record<string, string> = {
+        TERM_LIFE: 'TERM_INSURANCE',
+        TERM_WITH_ROP: 'TERM_INSURANCE',
+        ULIP: 'INVESTMENT_PLANS',
+        ENDOWMENT: 'SAVINGS_PLANS',
+        MONEY_BACK: 'SAVINGS_PLANS',
+        CHILD_PLAN: 'CHILD_FUTURE',
+        ANNUITY_PENSION: 'ANNUITY',
+        WHOLE_LIFE: 'WHOLE_LIFE',
+      };
+      const cleanPlanCategory = categoryMap[form.planCategory] || form.planCategory;
+
       const payload: Record<string, any> = {
-        planCategory: form.planCategory,
-        policyForm: form.policyForm,
-        occupation: form.occupation,
-        annualIncome: form.annualIncome !== '' ? Number(form.annualIncome) : undefined,
+        planCategory: cleanPlanCategory,
+        policyForm: form.policyForm || undefined,
+        occupation: form.occupation || undefined,
+        annualIncome: form.annualIncome !== '' && !isNaN(Number(form.annualIncome)) ? Number(form.annualIncome) : undefined,
         address: {
           addressLine1: form.addressLine1.trim(),
           addressLine2: form.addressLine2.trim() || undefined,
@@ -473,26 +485,33 @@ export function LifeCaseWorkspace({ caseId }: { caseId: string }) {
           state: form.state.trim(),
           pincode: form.pincode.trim(),
         },
-        isLifeAssuredDifferent: form.isLifeAssuredDifferent,
-        proposerRelation: form.isLifeAssuredDifferent ? form.proposerRelation : 'SELF',
+        isLifeAssuredDifferent: Boolean(form.isLifeAssuredDifferent),
+        proposerRelation: form.isLifeAssuredDifferent ? (form.proposerRelation || 'SELF') : 'SELF',
         lifeAssuredName: form.isLifeAssuredDifferent ? form.lifeAssuredName.trim() : `${form.firstName} ${form.lastName}`.trim(),
-        lifeAssuredDob: form.lifeAssuredDob || undefined,
-        lifeAssuredGender: form.lifeAssuredGender,
-        smokerStatus: form.smokerStatus,
-        heightCm: form.heightCm !== '' ? Number(form.heightCm) : undefined,
-        weightKg: form.weightKg !== '' ? Number(form.weightKg) : undefined,
-        hasPreExistingIllness: form.hasPreExistingIllness,
-        medicalHistoryDetails: form.hasPreExistingIllness ? form.medicalHistoryDetails : undefined,
-        nomineeName: form.nomineeName.trim(),
-        nomineeRelation: form.nomineeRelation,
-        nomineeDob: form.nomineeDob || undefined,
-        appointeeName: form.appointeeName.trim() || undefined,
+        lifeAssuredDob: form.lifeAssuredDob?.trim() || undefined,
+        lifeAssuredGender: form.lifeAssuredGender || undefined,
+        smokerStatus: form.smokerStatus || undefined,
+        heightCm: form.heightCm !== '' && !isNaN(Number(form.heightCm)) ? Number(form.heightCm) : undefined,
+        weightKg: form.weightKg !== '' && !isNaN(Number(form.weightKg)) ? Number(form.weightKg) : undefined,
+        hasPreExistingIllness: Boolean(form.hasPreExistingIllness),
+        medicalHistoryDetails: form.hasPreExistingIllness ? (form.medicalHistoryDetails?.trim() || undefined) : undefined,
+        nomineeName: form.nomineeName?.trim() || undefined,
+        nomineeRelation: form.nomineeRelation || undefined,
+        nomineeDob: form.nomineeDob?.trim() || undefined,
+        appointeeName: form.appointeeName?.trim() || undefined,
         appointeeRelation: form.appointeeRelation || undefined,
-        appointeeDob: form.appointeeDob || undefined,
-        categoryData: form.categoryData,
+        appointeeDob: form.appointeeDob?.trim() || undefined,
+        categoryData: form.categoryData || {},
       };
 
-      return lifeQuotationRepository.updateCase(caseId, payload);
+      const cleanPayload: Record<string, any> = {};
+      for (const [key, val] of Object.entries(payload)) {
+        if (val !== undefined) {
+          cleanPayload[key] = val;
+        }
+      }
+
+      return lifeQuotationRepository.updateCase(caseId, cleanPayload);
     },
     onSuccess: () => {
       toast.success('Life proposal details updated successfully!');
@@ -501,7 +520,14 @@ export function LifeCaseWorkspace({ caseId }: { caseId: string }) {
       queryClient.invalidateQueries({ queryKey: ['life-case', caseId] });
     },
     onError: (err: any) => {
-      toast.error(err?.response?.data?.message || err?.message || 'Failed to update proposal details');
+      const msg =
+        (Array.isArray(err?.response?.data?.message)
+          ? err?.response?.data?.message.join(', ')
+          : null) ||
+        err?.response?.data?.message ||
+        err?.message ||
+        'Failed to update proposal details';
+      toast.error(typeof msg === 'string' ? msg : JSON.stringify(msg));
     },
   });
 
