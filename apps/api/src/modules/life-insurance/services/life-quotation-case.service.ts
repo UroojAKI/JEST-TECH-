@@ -42,6 +42,7 @@ const caseInclude = {
       aadhaarNumber: true,
       dateOfBirth: true,
       gender: true,
+      occupation: true,
     },
   },
   lead: { select: { id: true, leadCode: true, title: true } },

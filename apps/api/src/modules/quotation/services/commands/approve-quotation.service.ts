@@ -115,6 +115,14 @@ export class ApproveQuotationService {
       }
 
       if ((existing as any).healthCaseId) {
+        await tx.healthQuotationCase.updateMany({
+          where: {
+            id: (existing as any).healthCaseId,
+            status: { not: 'COMPLETED' },
+          },
+          data: { status: 'SELECTED', selectedQuoteId: id },
+        });
+
         await tx.healthQuotationDocument.updateMany({
           where: {
             OR: [
@@ -132,6 +140,14 @@ export class ApproveQuotationService {
       }
 
       if ((existing as any).lifeCaseId) {
+        await tx.lifeQuotationCase.updateMany({
+          where: {
+            id: (existing as any).lifeCaseId,
+            status: { not: 'CONVERTED' },
+          },
+          data: { status: 'APPROVED', selectedQuoteId: id },
+        });
+
         await tx.lifeQuotationDocument.updateMany({
           where: {
             OR: [

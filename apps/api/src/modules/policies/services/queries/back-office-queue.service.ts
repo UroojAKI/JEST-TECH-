@@ -388,11 +388,47 @@ export class BackOfficeQueueService {
         const isMotor = !isHealth && !isLife && (q.productType === 'MOTOR' || (q as any).lineOfBusiness === 'MOTOR');
 
         // 1. Customer Gate (PAN details are optional for motor & life, mandatory for health)
-        const hasCustomer = !!q.contact || !!(q as any).account;
-        const hasContactDetails = !!(q.contact?.phone || q.contact?.email);
-        const lifeKyc = (q as any).lifeCase?.customerSnapshot?.proposerKyc || (q as any).lifeCase?.customerSnapshot || {};
-        const hasPan = Boolean(q.contact?.panNumber || lifeKyc?.panNumber || lifeKyc?.hasPan);
-        const hasAadhaar = Boolean(q.contact?.aadhaarNumber || lifeKyc?.aadhaarNumber || lifeKyc?.hasAadhaar);
+        const lifeKyc =
+          (q as any).lifeCase?.customerSnapshot?.proposerKyc ||
+          (q as any).lifeCase?.customerSnapshot ||
+          {};
+        const healthKyc =
+          (q as any).healthCase?.customerSnapshot?.proposerKyc ||
+          (q as any).healthCase?.customerSnapshot ||
+          {};
+        const hasCustomer =
+          !!q.contact ||
+          !!(q as any).account ||
+          !!(q as any).lifeCase?.contact ||
+          !!(q as any).healthCase?.contact ||
+          !!lifeKyc.firstName ||
+          !!healthKyc.firstName;
+        const hasContactDetails = !!(
+          q.contact?.phone ||
+          q.contact?.email ||
+          lifeKyc?.phone ||
+          lifeKyc?.mobileNumber ||
+          lifeKyc?.email ||
+          healthKyc?.phone ||
+          healthKyc?.mobileNumber ||
+          healthKyc?.email ||
+          (q as any).lifeCase?.contact?.phone ||
+          (q as any).lifeCase?.contact?.email ||
+          (q as any).healthCase?.contact?.phone ||
+          (q as any).healthCase?.contact?.email
+        );
+        const hasPan = Boolean(
+          q.contact?.panNumber ||
+            lifeKyc?.panNumber ||
+            lifeKyc?.hasPan ||
+            healthKyc?.panNumber,
+        );
+        const hasAadhaar = Boolean(
+          q.contact?.aadhaarNumber ||
+            lifeKyc?.aadhaarNumber ||
+            lifeKyc?.hasAadhaar ||
+            healthKyc?.aadhaarNumber,
+        );
         const isKycRejected = (q as any).account?.kycStatus === 'REJECTED';
 
         // PAN and Aadhaar are optional for issuance as long as KYC is not rejected

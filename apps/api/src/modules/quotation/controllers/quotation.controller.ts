@@ -15,7 +15,7 @@ import {
   Optional,
 } from '@nestjs/common';
 import { ApiBearerAuth, ApiTags, ApiOperation } from '@nestjs/swagger';
-import { RoleType } from '@prisma/client';
+import { RoleType, QuotationStatus } from '@prisma/client';
 import { SkipThrottle } from '@nestjs/throttler';
 
 import { JwtAuthGuard } from '../../auth/guards/jwt-auth.guard';
@@ -320,16 +320,16 @@ export class QuotationController {
     if (quotation.case && quotation.case.selectedQuoteId !== id) {
       throw new BadRequestException('Select this quotation in its motor quotation case before submitting it to back office');
     }
-    if (quotation.healthCase && quotation.healthCase.selectedQuoteId !== id) {
-      await this.prisma.healthQuotationCase.update({
-        where: { id: quotation.healthCase.id },
+    if (quotation.healthCase) {
+      await this.prisma.healthQuotationCase.updateMany({
+        where: { id: quotation.healthCase.id, status: { not: 'COMPLETED' } },
         data: { selectedQuoteId: id, status: 'SELECTED' },
       });
       quotation.healthCase.selectedQuoteId = id;
     }
-    if (quotation.lifeCase && quotation.lifeCase.selectedQuoteId !== id) {
-      await this.prisma.lifeQuotationCase.update({
-        where: { id: quotation.lifeCase.id },
+    if (quotation.lifeCase) {
+      await this.prisma.lifeQuotationCase.updateMany({
+        where: { id: quotation.lifeCase.id, status: { not: 'CONVERTED' } },
         data: { selectedQuoteId: id, status: 'APPROVED' },
       });
       quotation.lifeCase.selectedQuoteId = id;
@@ -360,18 +360,30 @@ export class QuotationController {
 
     const completion = await this.quotationCompletionService.getCompletion(id, user);
     if (!completion.canApprove) {
+      const isNonMotor =
+        quotation.productType === 'HEALTH' ||
+        quotation.productType === 'LIFE' ||
+        Boolean(quotation.lifeCaseId) ||
+        Boolean(quotation.healthCaseId) ||
+        Boolean(quotation.lifeCase) ||
+        Boolean(quotation.healthCase);
+      const minCustomerDetails = isNonMotor ? 1 : 2;
+
       const coverageSection = completion.sections?.find((s) => s.section === 'coverage');
       const customerSection = completion.sections?.find((s) => s.section === 'customer');
+      const custCompleted = customerSection?.completedCount ?? 0;
+      const coverageMissing = coverageSection?.missing || [];
+
       const reasons: string[] = [];
-      if (coverageSection?.missing?.length) {
+      if (coverageMissing.length > 0) {
         reasons.push(
-          `Missing coverage details: ${coverageSection.missing.map((m) => m.label).join(', ')}`,
+          `Missing coverage details: ${coverageMissing.map((m) => m.label).join(', ')}`,
         );
       }
-      if ((customerSection?.completedCount ?? 0) < 2) {
+      if (custCompleted < minCustomerDetails) {
         const missingLabels = (customerSection?.missing || []).map((m) => m.label);
         reasons.push(
-          `Provide at least 2 customer details (currently ${customerSection?.completedCount ?? 0}/2${missingLabels.length ? `; missing: ${missingLabels.join(', ')}` : ''})`,
+          `Provide at least ${minCustomerDetails} customer detail(s) (currently ${custCompleted}/${minCustomerDetails}${missingLabels.length ? `; missing: ${missingLabels.join(', ')}` : ''})`,
         );
       }
       const message =
@@ -398,6 +410,11 @@ export class QuotationController {
           backOfficeSubmittedAt: submittedAt,
           backOfficeSubmittedById: user.id,
           version: { increment: 1 },
+          status:
+            quotation.status === QuotationStatus.DRAFT ||
+            quotation.status === QuotationStatus.PENDING_APPROVAL
+              ? QuotationStatus.ACCEPTED
+              : quotation.status,
           ...(quotation.productType === 'MOTOR' ? { workflowState: 'ISSUANCE_PENDING' as any } : {}),
         },
       });

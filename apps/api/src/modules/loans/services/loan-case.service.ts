@@ -16,7 +16,14 @@ import { UpdateLoanCaseDto } from '../dto/update-loan-case.dto';
 import { CreateLoanPartyDto } from '../dto/loan-party.dto';
 import { IssueLoanSanctionDto, IssueLoanDisbursementDto } from '../dto/issue-loan.dto';
 import { LoanCalculationService } from './loan-calculation.service';
-import { LoanEnquiryStatus, LoanPartyRole, LoanFacilityType, DocumentVerificationStatus } from '@prisma/client';
+import {
+  LoanEnquiryStatus,
+  LoanPartyRole,
+  LoanFacilityType,
+  DocumentVerificationStatus,
+  BackOfficeTaskStatus,
+  TaskPriority,
+} from '@prisma/client';
 
 @Injectable()
 export class LoanCaseService {
@@ -470,41 +477,38 @@ export class LoanCaseService {
       disbursedById: actor.userId,
     };
 
-    return this.prisma.$transaction(async (tx) => {
-      // 1. Mark case as DISBURSED (Loan Formally Issued)
-      const updated = await tx.loanApplicationCase.update({
-        where: { id },
-        data: {
-          status: LoanEnquiryStatus.DISBURSED,
-          categoryData,
+    const updated = await this.prisma.loanApplicationCase.update({
+      where: { id },
+      data: {
+        status: LoanEnquiryStatus.DISBURSED,
+        categoryData,
+      },
+      include: {
+        contact: true,
+        facilities: {
+          include: { lenderOffers: true, selectedOffer: true, addOns: true },
         },
-        include: {
-          contact: true,
-          facilities: {
-            include: { lenderOffers: true, selectedOffer: true, addOns: true },
-          },
+      },
+    });
+
+    // 2. Auto-close any underwriting task in back office queue outside transaction
+    try {
+      await this.prisma.backOfficeTask.updateMany({
+        where: {
+          companyId: loanCase.companyId,
+          sourceType: 'LOAN_CASE',
+          sourceEntityId: loanCase.id,
+        },
+        data: {
+          status: BackOfficeTaskStatus.COMPLETED,
+          resolvedAt: new Date(),
         },
       });
+    } catch {
+      // Safe ignore
+    }
 
-      // 2. Auto-close any underwriting task in back office queue
-      try {
-        if ((tx as any).backOfficeTask?.updateMany) {
-          await (tx as any).backOfficeTask.updateMany({
-            where: {
-              entityId: loanCase.id,
-              entityType: 'LOAN_CASE',
-            },
-            data: {
-              status: 'COMPLETED',
-            },
-          });
-        }
-      } catch (e) {
-        // Safe ignore
-      }
-
-      return updated;
-    });
+    return updated;
   }
 
   async addParty(caseId: string, dto: CreateLoanPartyDto, actor: ActorContext) {
@@ -555,32 +559,41 @@ export class LoanCaseService {
       return loanCase;
     }
 
-    return this.prisma.$transaction(async (tx) => {
-      const updated = await tx.loanApplicationCase.update({
-        where: { id },
-        data: { status: LoanEnquiryStatus.SUBMITTED_FOR_REVIEW },
-      });
-
-      // Best effort auto-create BackOfficeTask for underwriting queue
-      try {
-        if ((tx as any).backOfficeTask?.create) {
-          await (tx as any).backOfficeTask.create({
-            data: {
-              taskNumber: `BOT-LN-${loanCase.caseCode}`,
-              entityType: 'LOAN_CASE',
-              entityId: loanCase.id,
-              title: `Loan Underwriting: ${loanCase.category} - ${loanCase.caseCode}`,
-              status: 'PENDING',
-              priority: 'HIGH',
-              assignedToId: null,
-            },
-          });
-        }
-      } catch (e) {
-        // Safe ignore if task system has custom constraints
-      }
-
-      return updated;
+    const updated = await this.prisma.loanApplicationCase.update({
+      where: { id },
+      data: { status: LoanEnquiryStatus.SUBMITTED_FOR_REVIEW },
     });
+
+    // Best effort auto-create BackOfficeTask for underwriting queue outside transaction
+    try {
+      const existingTask = await this.prisma.backOfficeTask.findFirst({
+        where: {
+          companyId: loanCase.companyId,
+          sourceType: 'LOAN_CASE',
+          sourceEntityId: loanCase.id,
+          status: { not: BackOfficeTaskStatus.COMPLETED },
+        },
+      });
+      if (!existingTask) {
+        const taskCode = `BOT-LN-${loanCase.caseCode}-${Date.now().toString().slice(-4)}`;
+        await this.prisma.backOfficeTask.create({
+          data: {
+            companyId: loanCase.companyId,
+            taskCode,
+            taskType: 'LOAN_UNDERWRITING',
+            status: BackOfficeTaskStatus.PENDING,
+            priority: TaskPriority.HIGH,
+            sourceType: 'LOAN_CASE',
+            sourceEntityId: loanCase.id,
+            verificationNotes: `Loan Underwriting: ${loanCase.category} - ${loanCase.caseCode}`,
+            createdById: actor.userId,
+          },
+        });
+      }
+    } catch {
+      // Safe ignore if task system has custom constraints or duplicates
+    }
+
+    return updated;
   }
 }

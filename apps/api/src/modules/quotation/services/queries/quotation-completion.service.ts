@@ -132,6 +132,10 @@ export class QuotationCompletionService {
     const payment = quotation.motorPaymentRecord;
     const docs = quotation.documents || [];
 
+    const isHealth = quotation.productType === 'HEALTH' || Boolean(quotation.healthCaseId);
+    const isLife = quotation.productType === 'LIFE' || Boolean(quotation.lifeCaseId);
+    const isNonMotor = isHealth || isLife;
+
     const sections: CompletionSection[] = [];
 
     // ── SECTION 1: Customer KYC & Identity ──────────────────────────────
@@ -139,16 +143,34 @@ export class QuotationCompletionService {
     const customerApplicable = 6;
     let customerCompleted = 0;
 
+    const lifeSnapshot =
+      (quotation.lifeCase?.customerSnapshot as any) ||
+      (quotation.customerSnapshot as any) ||
+      {};
+    const healthSnapshot =
+      (quotation.healthCase?.customerSnapshot as any) || {};
+
     const firstName =
       contact.firstName ||
       customer.firstName ||
+      lifeSnapshot.firstName ||
+      healthSnapshot.firstName ||
       (quotation.lifeMetadata as any)?.proposerName ||
       (quotation.healthMetadata as any)?.proposerName ||
+      quotation.lifeCase?.lifeAssuredName ||
       '';
-    const lastName = contact.lastName || customer.lastName || '';
-    const fullName = firstName
-      ? (lastName ? `${firstName} ${lastName}`.trim() : firstName.trim())
-      : '';
+    const lastName =
+      contact.lastName ||
+      customer.lastName ||
+      lifeSnapshot.lastName ||
+      healthSnapshot.lastName ||
+      '';
+    const fullName =
+      lifeSnapshot.fullName ||
+      healthSnapshot.fullName ||
+      (firstName
+        ? (lastName ? `${firstName} ${lastName}`.trim() : firstName.trim())
+        : '');
 
     if (fullName) customerCompleted++;
     else
@@ -162,6 +184,9 @@ export class QuotationCompletionService {
       contact.phone ||
       customer.mobile ||
       customer.phone ||
+      lifeSnapshot.phone ||
+      lifeSnapshot.mobileNumber ||
+      healthSnapshot.phone ||
       (quotation.lifeMetadata as any)?.phone ||
       (quotation.healthMetadata as any)?.phone;
     if (phone && String(phone).trim()) customerCompleted++;
@@ -175,6 +200,8 @@ export class QuotationCompletionService {
     const email =
       contact.email ||
       customer.email ||
+      lifeSnapshot.email ||
+      healthSnapshot.email ||
       (quotation.lifeMetadata as any)?.email ||
       (quotation.healthMetadata as any)?.email;
     if (email && String(email).trim()) customerCompleted++;
@@ -188,6 +215,9 @@ export class QuotationCompletionService {
     const dateOfBirth =
       contact.dateOfBirth ||
       customer.dateOfBirth ||
+      lifeSnapshot.dateOfBirth ||
+      lifeSnapshot.dob ||
+      healthSnapshot.dateOfBirth ||
       quotation.lifeCase?.lifeAssuredDob ||
       (quotation.lifeMetadata as any)?.lifeAssuredDob ||
       (quotation.healthMetadata as any)?.dateOfBirth;
@@ -203,10 +233,12 @@ export class QuotationCompletionService {
     const motorProposer = (quotation.motorMetadata as any)?.proposerDetails || {};
     const lifeAddress =
       quotation.lifeCase?.addressSnapshot ||
+      lifeSnapshot.address ||
       (quotation.lifeMetadata as any)?.address ||
       (quotation.lifeMetadata as any)?.proposerDetails?.address;
     const healthAddress =
       quotation.healthCase?.addressSnapshot ||
+      healthSnapshot.address ||
       (quotation.healthMetadata as any)?.address;
 
     const address =
@@ -217,7 +249,8 @@ export class QuotationCompletionService {
       healthAddress?.addressLine1 ||
       (typeof healthAddress === 'string' ? healthAddress : null) ||
       customer.addressLine1 ||
-      (contact as any).address;
+      contact.address ||
+      (contact as any).addressLine1;
     if (address && String(address).trim().length >= 3) customerCompleted++;
     else
       customerMissing.push({
@@ -230,9 +263,13 @@ export class QuotationCompletionService {
       motorProposer.pincode ||
       motorProposer.pinCode ||
       lifeAddress?.pincode ||
+      lifeSnapshot.pincode ||
       healthAddress?.pincode ||
+      healthSnapshot.pincode ||
       customer.pincode ||
-      (contact as any).pincode;
+      contact.pincode ||
+      (contact as any).pincode ||
+      (contact as any).pinCode;
     if (pincode && /^[1-9][0-9]{5}$/.test(String(pincode).trim())) customerCompleted++;
     else
       customerMissing.push({
@@ -240,6 +277,33 @@ export class QuotationCompletionService {
         label: 'PIN Code (6 digits)',
         requiredFor: 'POLICY_ISSUANCE',
       });
+
+    // Check auxiliary customer KYC fields for non-motor tolerance
+    const panNumber =
+      contact.panNumber ||
+      customer.panNumber ||
+      lifeSnapshot.panNumber ||
+      healthSnapshot.panNumber;
+    const aadhaarNumber =
+      contact.aadhaarNumber ||
+      customer.aadhaarNumber ||
+      lifeSnapshot.aadhaarNumber ||
+      healthSnapshot.aadhaarNumber;
+    const gender =
+      contact.gender ||
+      customer.gender ||
+      lifeSnapshot.gender ||
+      quotation.lifeCase?.lifeAssuredGender;
+    const occupation =
+      contact.occupation ||
+      customer.occupation ||
+      lifeSnapshot.occupation;
+
+    let auxiliaryCompleted = 0;
+    if (panNumber && String(panNumber).trim()) auxiliaryCompleted++;
+    if (aadhaarNumber && String(aadhaarNumber).trim()) auxiliaryCompleted++;
+    if (gender && String(gender).trim()) auxiliaryCompleted++;
+    if (occupation && String(occupation).trim()) auxiliaryCompleted++;
 
     sections.push({
       section: 'customer',
@@ -249,10 +313,6 @@ export class QuotationCompletionService {
       completedCount: customerCompleted,
       missing: customerMissing,
     });
-
-    const isHealth = quotation.productType === 'HEALTH' || Boolean(quotation.healthCaseId);
-    const isLife = quotation.productType === 'LIFE' || Boolean(quotation.lifeCaseId);
-    const isNonMotor = isHealth || isLife;
 
     // ── SECTION 2: Vehicle Technical Details (Motor Only) ──────────────
     if (!isNonMotor) {
@@ -526,7 +586,12 @@ export class QuotationCompletionService {
         ? Math.round((totalCompleted / totalApplicable) * 100)
         : 0;
 
-    const canApprove = coverageMissing.length === 0 && customerCompleted >= 2;
+    const minCustomerDetails = isNonMotor ? 1 : 2;
+    const effectiveCustCount = customerCompleted + auxiliaryCompleted;
+    const canApprove =
+      coverageMissing.length === 0 &&
+      (customerCompleted >= minCustomerDetails ||
+        effectiveCustCount >= minCustomerDetails);
     const canIssuePolicy =
       completionPercentage === 100 &&
       (quotation.status === QuotationStatus.APPROVED ||
@@ -564,6 +629,24 @@ export class QuotationCompletionService {
         motorPaymentRecord: true,
         documents: true,
         saodVerification: true,
+        lifeCase: {
+          include: {
+            contact: {
+              include: {
+                customer: true,
+              },
+            },
+          },
+        },
+        healthCase: {
+          include: {
+            contact: {
+              include: {
+                customer: true,
+              },
+            },
+          },
+        },
       },
     });
 
