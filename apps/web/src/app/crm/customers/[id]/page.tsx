@@ -185,6 +185,104 @@ export default function CustomerDetailPage() {
     },
   });
 
+  const reconciledLedger = React.useMemo(() => {
+    if (!customer) {
+      return { items: [], receiptCount: 0, paymentCount: 0, totalAmount: 0 };
+    }
+    const allReceipts = customer.receipts || [];
+    const rawPayments = customer.payments || [];
+    const basePolicyPayments =
+      rawPayments.length > 0
+        ? rawPayments
+        : (customer.policies || [])
+            .filter((p: any) => Number(p.actualPremium || p.premiumAmount || 0) > 0)
+            .map((p: any) => ({
+              id: `pol-pay-${p.id}`,
+              policyId: p.id,
+              policyNumber: p.policyNumber || p.actualPolicyNumber || 'POLICY',
+              insurerName: p.insurerNameSnapshot || p.insurerName || 'Insurer',
+              amount: Number(p.actualPremium || p.premiumAmount || 0),
+              paymentDate: p.issueDate || p.startDate || p.createdAt,
+              paymentMethod: p.motorMetadata?.paymentMethod || 'ONLINE / GATEWAY',
+              transactionRef:
+                p.motorMetadata?.transactionRef ||
+                p.actualPolicyNumber ||
+                p.policyNumber ||
+                `TXN-${p.id.slice(0, 8).toUpperCase()}`,
+              status: p.paymentStatus || 'SUCCESS',
+            }));
+
+    const receiptPolicyKeys = new Set<string>();
+    const receiptRefs = new Set<string>();
+
+    const receiptRows = allReceipts.map((r: any) => {
+      const policyNum = r.allocations?.[0]?.invoice?.policyNumber || r.policyNumber;
+      const policyId = r.allocations?.[0]?.invoice?.entityId || r.policyId;
+      if (policyNum) receiptPolicyKeys.add(String(policyNum).trim().toUpperCase());
+      if (policyId) receiptPolicyKeys.add(String(policyId));
+      if (r.reference) receiptRefs.add(String(r.reference).trim().toUpperCase());
+      return {
+        id: r.id,
+        date: r.date || r.createdAt,
+        refNumber: r.receiptNum,
+        subRef: r.reference ? `Ref: ${r.reference}` : undefined,
+        policyDisplay: policyNum || 'General Account Receipt',
+        insurerName: r.insurerName,
+        paymentMethod: r.paymentMode || 'ONLINE',
+        status: r.status || 'CLEARED',
+        amount: r.amount,
+        badgeLabel: 'Official Receipt',
+        badgeClass: 'bg-emerald-500/10 text-emerald-600',
+        policyId: policyId,
+      };
+    });
+
+    const seenPaymentKeys = new Set<string>();
+    const paymentRows: any[] = [];
+
+    for (const p of basePolicyPayments) {
+      const policyNum = p.policyNumber ? String(p.policyNumber).trim().toUpperCase() : '';
+      const policyId = p.policyId ? String(p.policyId) : '';
+      const ref = (p.transactionRef || p.reference) ? String(p.transactionRef || p.reference).trim().toUpperCase() : '';
+
+      if (policyNum && receiptPolicyKeys.has(policyNum)) continue;
+      if (policyId && receiptPolicyKeys.has(policyId)) continue;
+      if (ref && receiptRefs.has(ref)) continue;
+
+      const dedupKey = policyId || policyNum || ref || p.id;
+      if (seenPaymentKeys.has(dedupKey)) continue;
+      seenPaymentKeys.add(dedupKey);
+
+      paymentRows.push({
+        id: p.id,
+        date: p.paymentDate || p.createdAt,
+        refNumber: p.transactionRef || p.reference || 'PAY-REF',
+        subRef: 'Policy Payment',
+        policyDisplay: p.policyNumber || 'POLICY',
+        insurerName: p.insurerName,
+        paymentMethod: p.paymentMethod || 'BANK_TRANSFER',
+        status: p.status || 'SUCCESS',
+        amount: p.amount,
+        badgeLabel: 'Policy Payment',
+        badgeClass: 'bg-primary/10 text-primary',
+        policyId: p.policyId,
+      });
+    }
+
+    const allLedgerItems = [...receiptRows, ...paymentRows];
+    const totalAmount = allLedgerItems.reduce((acc: number, item: any) => {
+      const val = Number(item.amount);
+      return acc + (isNaN(val) ? 0 : val);
+    }, 0);
+
+    return {
+      items: allLedgerItems,
+      receiptCount: receiptRows.length,
+      paymentCount: paymentRows.length,
+      totalAmount,
+    };
+  }, [customer]);
+
   if (isLoading) {
     return (
       <AppShell>
@@ -289,104 +387,6 @@ export default function CustomerDetailPage() {
     else if (cat.includes('car') || cat.includes('private')) params.set('type', 'private_car');
     return `/sales/quotations?${params.toString()}`;
   };
-
-  const reconciledLedger = React.useMemo(() => {
-    if (!customer) {
-      return { items: [], receiptCount: 0, paymentCount: 0, totalAmount: 0 };
-    }
-    const allReceipts = customer.receipts || [];
-    const rawPayments = customer.payments || [];
-    const basePolicyPayments =
-      rawPayments.length > 0
-        ? rawPayments
-        : (customer.policies || [])
-            .filter((p: any) => Number(p.actualPremium || p.premiumAmount || 0) > 0)
-            .map((p: any) => ({
-              id: `pol-pay-${p.id}`,
-              policyId: p.id,
-              policyNumber: p.policyNumber || p.actualPolicyNumber || 'POLICY',
-              insurerName: p.insurerNameSnapshot || p.insurerName || 'Insurer',
-              amount: Number(p.actualPremium || p.premiumAmount || 0),
-              paymentDate: p.issueDate || p.startDate || p.createdAt,
-              paymentMethod: p.motorMetadata?.paymentMethod || 'ONLINE / GATEWAY',
-              transactionRef:
-                p.motorMetadata?.transactionRef ||
-                p.actualPolicyNumber ||
-                p.policyNumber ||
-                `TXN-${p.id.slice(0, 8).toUpperCase()}`,
-              status: p.paymentStatus || 'SUCCESS',
-            }));
-
-    const receiptPolicyKeys = new Set<string>();
-    const receiptRefs = new Set<string>();
-
-    const receiptRows = allReceipts.map((r: any) => {
-      const policyNum = r.allocations?.[0]?.invoice?.policyNumber || r.policyNumber;
-      const policyId = r.allocations?.[0]?.invoice?.entityId || r.policyId;
-      if (policyNum) receiptPolicyKeys.add(String(policyNum).trim().toUpperCase());
-      if (policyId) receiptPolicyKeys.add(String(policyId));
-      if (r.reference) receiptRefs.add(String(r.reference).trim().toUpperCase());
-      return {
-        id: r.id,
-        date: r.date || r.createdAt,
-        refNumber: r.receiptNum,
-        subRef: r.reference ? `Ref: ${r.reference}` : undefined,
-        policyDisplay: policyNum || 'General Account Receipt',
-        insurerName: r.insurerName,
-        paymentMethod: r.paymentMode || 'ONLINE',
-        status: r.status || 'CLEARED',
-        amount: r.amount,
-        badgeLabel: 'Official Receipt',
-        badgeClass: 'bg-emerald-500/10 text-emerald-600',
-        policyId: policyId,
-      };
-    });
-
-    const seenPaymentKeys = new Set<string>();
-    const paymentRows: any[] = [];
-
-    for (const p of basePolicyPayments) {
-      const policyNum = p.policyNumber ? String(p.policyNumber).trim().toUpperCase() : '';
-      const policyId = p.policyId ? String(p.policyId) : '';
-      const ref = (p.transactionRef || p.reference) ? String(p.transactionRef || p.reference).trim().toUpperCase() : '';
-
-      if (policyNum && receiptPolicyKeys.has(policyNum)) continue;
-      if (policyId && receiptPolicyKeys.has(policyId)) continue;
-      if (ref && receiptRefs.has(ref)) continue;
-
-      const dedupKey = policyId || policyNum || ref || p.id;
-      if (seenPaymentKeys.has(dedupKey)) continue;
-      seenPaymentKeys.add(dedupKey);
-
-      paymentRows.push({
-        id: p.id,
-        date: p.paymentDate || p.createdAt,
-        refNumber: p.transactionRef || p.reference || 'PAY-REF',
-        subRef: 'Policy Payment',
-        policyDisplay: p.policyNumber || 'POLICY',
-        insurerName: p.insurerName,
-        paymentMethod: p.paymentMethod || 'BANK_TRANSFER',
-        status: p.status || 'SUCCESS',
-        amount: p.amount,
-        badgeLabel: 'Policy Payment',
-        badgeClass: 'bg-primary/10 text-primary',
-        policyId: p.policyId,
-      });
-    }
-
-    const allLedgerItems = [...receiptRows, ...paymentRows];
-    const totalAmount = allLedgerItems.reduce((acc: number, item: any) => {
-      const val = Number(item.amount);
-      return acc + (isNaN(val) ? 0 : val);
-    }, 0);
-
-    return {
-      items: allLedgerItems,
-      receiptCount: receiptRows.length,
-      paymentCount: paymentRows.length,
-      totalAmount,
-    };
-  }, [customer]);
 
   return (
     <AppShell>
