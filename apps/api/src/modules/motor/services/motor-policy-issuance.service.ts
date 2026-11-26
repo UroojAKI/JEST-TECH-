@@ -762,24 +762,55 @@ export class MotorPolicyIssuanceService {
 
         // REQ-2: Persist policy PDF document and link issuedPolicyDocumentId
         if (tx.policyDocument?.create) {
-          const policyDoc = await tx.policyDocument.create({
-            data: {
-              policyId: policy.id,
-              documentType: 'POLICY_DOCUMENT',
-              fileKey: policyPdfKey,
-              fileName: dto.documentFileName || `Policy_${policyNumber}.pdf`,
-              fileSize: dto.documentFileSize || 0,
-            },
-          });
+          let policyDoc = tx.policyDocument?.findFirst
+            ? await tx.policyDocument.findFirst({
+                where: { policyId: policy.id, fileKey: policyPdfKey },
+              })
+            : null;
+
+          if (!policyDoc) {
+            policyDoc = await tx.policyDocument.create({
+              data: {
+                policyId: policy.id,
+                documentType: 'POLICY_DOCUMENT',
+                fileKey: policyPdfKey,
+                fileName: dto.documentFileName || `Policy_${policyNumber}.pdf`,
+                fileSize: dto.documentFileSize || 0,
+              },
+            });
+          }
 
           await tx.policy.update({
             where: { id: policy.id },
             data: {
               issuedPolicyDocumentId: policyDoc.id,
+              documentComplianceStatus: 'VERIFIED',
             },
           });
           policy.issuedPolicyDocumentId = policyDoc.id;
           policy.documentComplianceStatus = 'VERIFIED';
+        }
+
+        // Link the authoritative uploaded Document directly to the newly issued policy
+        // and clean up any superseded draft uploads created during prior failed attempts for this quotation
+        if (tx.document?.updateMany) {
+          await tx.document.updateMany({
+            where: { storageKey: policyPdfKey },
+            data: { entityId: policy.id, entityType: 'POLICY' },
+          });
+
+          await tx.document.updateMany({
+            where: {
+              entityId: quote.id,
+              entityType: 'QUOTATION',
+              storageKey: { not: policyPdfKey },
+              OR: [
+                { name: { startsWith: 'Issued Motor Policy' } },
+                { metadata: { path: ['category'], equals: 'MOTOR_POLICY_SCHEDULE' } },
+              ],
+            },
+            data: { deletedAt: new Date() },
+          });
         }
 
         // Link any pre-issued quotation invoices directly to the new policy

@@ -307,16 +307,29 @@ export class PolicyMapper {
 
     const unifiedDocs: any[] = [];
     const seenIds = new Set<string>();
+    const seenKeys = new Set<string>();
+
+    const normalizeKey = (k?: string) => (k ? k.trim().toLowerCase().replace(/^\/+/, '') : '');
 
     if (Array.isArray(p.documents)) {
       for (const doc of p.documents) {
         if (!seenIds.has(doc.id)) {
           seenIds.add(doc.id);
+          const normKey = normalizeKey(doc.fileKey);
+          if (normKey) seenKeys.add(normKey);
+
           const matchingDirectDoc = directDocs?.find(
-            (d) => d.storageKey === doc.fileKey || d.fileUrl === doc.fileKey,
+            (d) =>
+              (d.storageKey && normalizeKey(d.storageKey) === normKey) ||
+              (d.fileUrl && normalizeKey(d.fileUrl) === normKey) ||
+              d.storageKey === doc.fileKey ||
+              d.fileUrl === doc.fileKey,
           );
           if (matchingDirectDoc) {
             seenIds.add(matchingDirectDoc.id);
+            if (matchingDirectDoc.storageKey) {
+              seenKeys.add(normalizeKey(matchingDirectDoc.storageKey));
+            }
           }
           unifiedDocs.push({
             id: doc.id,
@@ -338,14 +351,19 @@ export class PolicyMapper {
     if (quote?.motorDocuments && Array.isArray(quote.motorDocuments)) {
       for (const mDoc of quote.motorDocuments) {
         const idKey = mDoc.documentId || mDoc.id;
-        if (!seenIds.has(idKey)) {
+        const coreDoc = mDoc.document;
+        const mKey = normalizeKey(coreDoc?.storageKey || coreDoc?.fileKey || coreDoc?.fileUrl);
+        if (!seenIds.has(idKey) && (!mKey || !seenKeys.has(mKey))) {
           seenIds.add(idKey);
-          const coreDoc = mDoc.document;
+          if (mDoc.id) seenIds.add(mDoc.id);
+          if (mDoc.documentId) seenIds.add(mDoc.documentId);
+          if (mKey) seenKeys.add(mKey);
+
           unifiedDocs.push({
             id: mDoc.id,
             documentId: mDoc.documentId || mDoc.id,
             documentType: mDoc.documentType || 'MOTOR_DOCUMENT',
-            fileKey: coreDoc?.fileKey || coreDoc?.fileUrl || '',
+            fileKey: coreDoc?.storageKey || coreDoc?.fileKey || coreDoc?.fileUrl || '',
             fileName: coreDoc?.originalFileName || coreDoc?.fileName || coreDoc?.name || mDoc.documentType || 'Quotation Document',
             fileSize: coreDoc?.fileSize || coreDoc?.size || 0,
             mimeType: coreDoc?.mimeType || 'application/pdf',
@@ -449,8 +467,10 @@ export class PolicyMapper {
     // 6. Direct Documents from core Document table (matching policy, quote, or inspection)
     if (directDocs && Array.isArray(directDocs)) {
       for (const d of directDocs) {
-        if (!seenIds.has(d.id)) {
+        const dKey = normalizeKey(d.storageKey || d.fileUrl);
+        if (!seenIds.has(d.id) && (!dKey || !seenKeys.has(dKey))) {
           seenIds.add(d.id);
+          if (dKey) seenKeys.add(dKey);
           const isPolicyDoc = d.entityType === 'POLICY' || d.entityType === 'ENDORSEMENT';
           unifiedDocs.push({
             id: d.id,
