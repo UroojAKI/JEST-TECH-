@@ -524,7 +524,7 @@ export function UpdatePolicyDetailsDialog({
           ? undefined
           : customerPan.trim() || undefined;
 
-        await apiClient.post(`/motor/quotes/${quotationId}/issue`, {
+        await apiClient.post(`/back-office/issue/${quotationId}`, {
           actualPolicyNumber: actualPolicyNumber.trim(),
           actualPremium: parseFloat(actualPremium),
           customerPan: safeMotorPan,
@@ -535,6 +535,8 @@ export function UpdatePolicyDetailsDialog({
           confirmPaymentReceived,
           startDate,
           endDate,
+          effectiveDate: startDate,
+          expiryDate: endDate,
           odStartDate: odStartDate || undefined,
           odExpiryDate: odExpiryDate || undefined,
           tpStartDate: tpStartDate || undefined,

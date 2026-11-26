@@ -154,6 +154,9 @@ describe('QuotationController', () => {
             insurer: {
               findFirst: jest.fn().mockResolvedValue({ id: 'insurer-1' }),
             },
+            motorQuotationCase: {
+              updateMany: jest.fn().mockResolvedValue({ count: 1 }),
+            },
             quotation: {
               findMany: jest.fn().mockResolvedValue([mockQuotationResponse]),
               findFirst: jest.fn().mockResolvedValue({

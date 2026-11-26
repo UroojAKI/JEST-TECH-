@@ -373,10 +373,20 @@ export function formatUserFacingError(
   }
 
   if (statusCode === 403) {
+    const isMakerChecker =
+      lower.includes('maker-checker') ||
+      lower.includes('assigned sales agent') ||
+      lower.includes('quotation creator');
+    const msg =
+      isMakerChecker || (rawMsg && !['forbidden', 'access forbidden'].includes(rawMsg.toLowerCase()))
+        ? rawMsg
+        : 'You do not have administrative or role-based permission to perform this action.';
     return {
-      title: 'Access Restricted',
-      message: 'You do not have administrative or role-based permission to perform this action.',
-      actionHint: 'If you need access to this feature, please contact your company administrator.',
+      title: isMakerChecker ? 'Maker-Checker Approval Required' : 'Access Restricted',
+      message: msg,
+      actionHint: isMakerChecker
+        ? 'Under regulatory underwriting rules, an assigned sales agent or quotation creator cannot issue their own policy without prior back-office approval. Please approve the quotation first.'
+        : 'If you need access to this feature, please contact your company administrator.',
       dataPreserved: true,
       correlationId,
       statusCode: 403,

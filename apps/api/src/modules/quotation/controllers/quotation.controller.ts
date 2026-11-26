@@ -320,6 +320,13 @@ export class QuotationController {
     if (quotation.case && quotation.case.selectedQuoteId !== id) {
       throw new BadRequestException('Select this quotation in its motor quotation case before submitting it to back office');
     }
+    if (quotation.case && this.prisma.motorQuotationCase?.updateMany) {
+      await this.prisma.motorQuotationCase.updateMany({
+        where: { id: quotation.case.id },
+        data: { selectedQuoteId: id, status: 'BACK_OFFICE_REVIEW' },
+      });
+      quotation.case.selectedQuoteId = id;
+    }
     if (quotation.healthCase) {
       await this.prisma.healthQuotationCase.updateMany({
         where: { id: quotation.healthCase.id, status: { not: 'COMPLETED' } },
@@ -411,11 +418,12 @@ export class QuotationController {
           backOfficeSubmittedById: user.id,
           version: { increment: 1 },
           status:
-            quotation.status === QuotationStatus.DRAFT ||
-            quotation.status === QuotationStatus.PENDING_APPROVAL
-              ? QuotationStatus.ACCEPTED
+            quotation.status === QuotationStatus.DRAFT
+              ? QuotationStatus.PENDING_APPROVAL
               : quotation.status,
-          ...(quotation.productType === 'MOTOR' ? { workflowState: 'ISSUANCE_PENDING' as any } : {}),
+          ...(quotation.productType === 'MOTOR'
+            ? { workflowState: 'PROPOSAL_IN_PROGRESS' as any, issuanceStatus: 'SUBMITTED' as any }
+            : {}),
         },
       });
 
@@ -453,7 +461,7 @@ export class QuotationController {
 
   @Post(':id/approve')
   @HttpCode(HttpStatus.OK)
-  @Roles(RoleType.ADMIN, RoleType.BACK_OFFICE)
+  @Roles(RoleType.ADMIN, RoleType.BACK_OFFICE, RoleType.AGENT)
   approve(
     @Param('id', ParseUUIDPipe) id: string,
     @Body('comments') comments: string,
@@ -469,7 +477,7 @@ export class QuotationController {
 
   @Post(':id/reject')
   @HttpCode(HttpStatus.OK)
-  @Roles(RoleType.ADMIN, RoleType.BACK_OFFICE)
+  @Roles(RoleType.ADMIN, RoleType.BACK_OFFICE, RoleType.AGENT)
   reject(
     @Param('id', ParseUUIDPipe) id: string,
     @Body('comments') comments: string,

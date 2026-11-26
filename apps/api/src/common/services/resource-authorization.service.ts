@@ -231,14 +231,16 @@ export class ResourceAuthorizationService {
   canIssue(actor: ActorContext): boolean {
     const roles = actor.roles?.length ? actor.roles : [actor.role];
     if (
-      !roles.includes(RoleType.ADMIN) &&
-      !roles.includes(RoleType.BACK_OFFICE)
+      roles.includes(RoleType.ADMIN) ||
+      roles.includes(RoleType.BACK_OFFICE) ||
+      actor.permissions?.includes('policy:issue') ||
+      actor.permissions?.includes('*')
     ) {
-      throw new ForbiddenException(
-        'User role is not authorized to issue policies',
-      );
+      return true;
     }
-    return true;
+    throw new ForbiddenException(
+      'User role is not authorized to issue policies',
+    );
   }
 
   canReconcile(actor: ActorContext): boolean {

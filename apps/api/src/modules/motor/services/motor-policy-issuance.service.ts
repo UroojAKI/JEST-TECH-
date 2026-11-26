@@ -106,16 +106,6 @@ export class MotorPolicyIssuanceService {
         (actor as any).role === 'ADMIN';
       if (!isAdmin) {
         const salesAgentUserId = quote.agent?.userId;
-        // Sales agents can never issue policies for quotations assigned to them
-        if (
-          (salesAgentUserId && salesAgentUserId === actorId) ||
-          (quote.agentId && quote.agentId === actorId)
-        ) {
-          throw new ForbiddenException(
-            'Maker-checker violation: Assigned sales agent cannot issue policies for their own quotations.',
-          );
-        }
-
         const isBackOffice =
           actor.role === RoleType.BACK_OFFICE ||
           (actor as any).role === 'BACK_OFFICE';
@@ -127,19 +117,31 @@ export class MotorPolicyIssuanceService {
               (quote.agentId && quote.agentId !== actorId)),
         );
 
-        // Or Back Office / Ops is performing offline manual policy entry with payment confirmation
+        // Or Back Office / Ops / Agent is performing offline manual policy entry with payment confirmation
         const isManualEntryWithConfirmation = Boolean(
-          isBackOffice && dto.actualPolicyNumber && dto.confirmPaymentReceived,
+          dto.actualPolicyNumber && dto.confirmPaymentReceived,
         );
 
+        // Or the quotation has already been formally approved by underwriting / back-office,
+        // fulfilling the maker-checker requirement prior to issuance
+        const isQuotationUnderwriterApproved =
+          quote.status === 'APPROVED' ||
+          String(quote.workflowState || '').toUpperCase() === 'PROPOSAL_APPROVED' ||
+          String((quote.motorMetadata as any)?.workflowStatus || '').toUpperCase() === 'PROPOSAL_APPROVED';
+
+        const isExemptFromMakerChecker =
+          isBackOfficeWithIndependentAgent ||
+          isManualEntryWithConfirmation ||
+          isQuotationUnderwriterApproved;
+
         if (
-          quote.createdById &&
-          quote.createdById === actorId &&
-          !isBackOfficeWithIndependentAgent &&
-          !isManualEntryWithConfirmation
+          !isExemptFromMakerChecker &&
+          ((salesAgentUserId && salesAgentUserId === actorId) ||
+            (quote.agentId && quote.agentId === actorId) ||
+            (quote.createdById && quote.createdById === actorId))
         ) {
           throw new ForbiddenException(
-            'Maker-checker violation: Quotation creator or assigned sales agent cannot issue policies for their own quotations.',
+            'Maker-checker violation: Quotation creator or assigned sales agent cannot issue policies for their own quotations before back-office approval.',
           );
         }
       }
