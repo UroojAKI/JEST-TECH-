@@ -1019,6 +1019,151 @@ export class CustomersService {
       canonicalLeads = [...canonicalLeads, ...extraLeads];
     }
 
+    // Aggregate canonical vehicles across customerId, contactId, and linked quotation/policy vehicles
+    let canonicalVehicles = customer.vehicles || [];
+    if (this.prisma.vehicle?.findMany) {
+      const vehicleOrConditions: any[] = [{ customerId: customer.id }];
+      if (customer.contactId) {
+        vehicleOrConditions.push({ contactId: customer.contactId });
+      }
+      const linkedVehicleIds = [
+        ...canonicalPolicies.map((p: any) => p.vehicleId).filter(Boolean),
+        ...canonicalQuotations.map((q: any) => q.vehicleId).filter(Boolean),
+      ];
+      if (linkedVehicleIds.length > 0) {
+        vehicleOrConditions.push({ id: { in: linkedVehicleIds } });
+      }
+
+      try {
+        const extraVehicles = await this.prisma.vehicle.findMany({
+          where: {
+            companyId,
+            deletedAt: null,
+            OR: vehicleOrConditions,
+          },
+          orderBy: { createdAt: 'desc' },
+          take: 20,
+        });
+        canonicalVehicles = extraVehicles;
+      } catch (err) {
+        this.logger.warn(`Failed to query authoritative vehicles for customer ${customer.id}: ${err}`);
+      }
+    }
+
+    // Resolve authoritative RTO details from vehicle record, customer quotations, and policies
+    let resolvedVehicles = (canonicalVehicles || []).map((v: any) => {
+      const matchedQuote = canonicalQuotations.find((q: any) => {
+        const qMeta = (q.motorMetadata as any)?.vehicleDetails || {};
+        return (
+          (v.id && q.vehicleId === v.id) ||
+          (v.registrationNumber &&
+            v.registrationNumber !== 'NA' &&
+            (q.registrationNumber === v.registrationNumber ||
+              qMeta.registrationNumber === v.registrationNumber)) ||
+          (v.engineNumber && qMeta.engineNumber === v.engineNumber) ||
+          (v.chassisNumber && qMeta.chassisNumber === v.chassisNumber)
+        );
+      });
+
+      const matchedPolicy = canonicalPolicies.find((p: any) => {
+        const pMeta = (p.motorMetadata as any)?.vehicleDetails || {};
+        return (
+          (v.id && p.vehicleId === v.id) ||
+          (v.registrationNumber &&
+            v.registrationNumber !== 'NA' &&
+            (p.registrationNumber === v.registrationNumber ||
+              pMeta.registrationNumber === v.registrationNumber)) ||
+          (v.engineNumber && pMeta.engineNumber === v.engineNumber) ||
+          (v.chassisNumber && pMeta.chassisNumber === v.chassisNumber)
+        );
+      });
+
+      const quoteMeta = (matchedQuote?.motorMetadata as any) || {};
+      const quoteDetails = quoteMeta.vehicleDetails || {};
+      const quoteRto =
+        quoteDetails.rtoLocation ||
+        quoteDetails.rtoCode ||
+        quoteMeta.rtoLocation;
+
+      const policyMeta = (matchedPolicy?.motorMetadata as any) || {};
+      const policyDetails = policyMeta.vehicleDetails || {};
+      const policyRto =
+        policyDetails.rtoLocation ||
+        policyDetails.rtoCode ||
+        policyMeta.rtoLocation;
+
+      const categoryRto =
+        v.categorySpecificData?.rtoLocation ||
+        v.categorySpecificData?.rtoCode ||
+        v.categorySpecificData?.rto;
+
+      const rto = v.rtoLocation || quoteRto || policyRto || categoryRto || null;
+
+      return {
+        ...v,
+        rtoLocation: rto,
+        rto: rto,
+        make: v.make || (v.makeModel ? v.makeModel.split(' ')[0] : null),
+        model:
+          v.model ||
+          (v.makeModel ? v.makeModel.split(' ').slice(1).join(' ') : null),
+      };
+    });
+
+    // If no vehicle rows exist, synthesize prospect/policy vehicles from quotations and policies
+    if (resolvedVehicles.length === 0) {
+      const vehicleMap = new Map<string, any>();
+      for (const p of canonicalPolicies) {
+        const meta = (p.motorMetadata as any) || {};
+        const vDetails = meta.vehicleDetails || {};
+        const reg = meta.registrationNumber || vDetails.registrationNumber || p.policyNumber;
+        if (reg && !vehicleMap.has(reg)) {
+          const rto = vDetails.rtoLocation || vDetails.rtoCode || meta.rtoLocation || null;
+          vehicleMap.set(reg, {
+            id: p.vehicleId || `pol-veh-${p.id}`,
+            registrationNumber: reg,
+            makeModel: meta.makeModel || vDetails.makeModel || `${meta.make || ''} ${meta.model || ''}`.trim() || 'Motor Vehicle',
+            make: meta.make || vDetails.make || 'Vehicle',
+            model: meta.model || vDetails.model || p.policyType || 'Motor Policy',
+            fuelType: meta.fuelType || vDetails.fuelType || null,
+            manufactureYearMonth: meta.manufactureYearMonth || vDetails.manufactureYearMonth || null,
+            engineNumber: meta.engineNumber || vDetails.engineNumber || null,
+            chassisNumber: meta.chassisNumber || vDetails.chassisNumber || null,
+            rtoLocation: rto,
+            rto: rto,
+            policyNumber: p.policyNumber,
+            status: p.status,
+            expiryDate: p.expiryDate,
+          });
+        }
+      }
+      for (const q of canonicalQuotations) {
+        const meta = (q.motorMetadata as any) || {};
+        const vDetails = meta.vehicleDetails || {};
+        const reg = q.registrationNumber || vDetails.registrationNumber;
+        if (reg && !vehicleMap.has(reg)) {
+          const rto = vDetails.rtoLocation || vDetails.rtoCode || meta.rtoLocation || null;
+          vehicleMap.set(reg, {
+            id: q.vehicleId || `quote-veh-${q.id}`,
+            registrationNumber: reg,
+            makeModel: vDetails.makeModel || `${vDetails.make || ''} ${vDetails.model || ''}`.trim() || q.title || 'Motor Vehicle',
+            make: vDetails.make || 'Prospect Vehicle',
+            model: vDetails.model || q.title || 'Motor Quotation',
+            fuelType: vDetails.fuelType || null,
+            manufactureYearMonth: vDetails.manufactureYearMonth || null,
+            engineNumber: vDetails.engineNumber || null,
+            chassisNumber: vDetails.chassisNumber || null,
+            rtoLocation: rto,
+            rto: rto,
+            quotationCode: q.quotationCode,
+            status: 'PROSPECT',
+            expiryDate: q.expiryDate,
+          });
+        }
+      }
+      resolvedVehicles = Array.from(vehicleMap.values());
+    }
+
     const resolvedQuotations = (
       canonicalQuotations.length > 0
         ? canonicalQuotations
@@ -1036,6 +1181,7 @@ export class CustomersService {
 
     return {
       ...customer,
+      vehicles: resolvedVehicles,
       quotations: resolvedQuotations,
       policies: canonicalPolicies,
       claims: canonicalClaims,
@@ -1044,6 +1190,10 @@ export class CustomersService {
       payments: policyPayments,
       _count: {
         ...customer._count,
+        vehicles:
+          customer._count?.vehicles !== undefined
+            ? customer._count.vehicles
+            : resolvedVehicles.length,
         quotations:
           canonicalQuotations.length > 0
             ? canonicalQuotations.length
@@ -1237,12 +1387,15 @@ export class CustomersService {
         category: v.category,
         registrationNumber: v.registrationNumber || 'Unregistered / New',
         makeModel: v.makeModel || '—',
+        make: v.make || (v.makeModel ? v.makeModel.split(' ')[0] : null),
+        model: v.model || (v.makeModel ? v.makeModel.split(' ').slice(1).join(' ') : null),
         fuelType: v.fuelType || '—',
         manufactureYearMonth: v.manufactureYearMonth || '—',
         dateOfRegistration: v.dateOfRegistration,
         engineNumber: v.engineNumber,
         chassisNumber: v.chassisNumber,
         rtoLocation: v.rtoLocation,
+        rto: v.rtoLocation,
         categorySpecificData: v.categorySpecificData,
         status: v.status,
         policyNumber: activePolicy?.actualPolicyNumber || activePolicy?.policyNumber || null,

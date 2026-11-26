@@ -388,6 +388,68 @@ export default function CustomerDetailPage() {
     return `/sales/quotations?${params.toString()}`;
   };
 
+  const getVehicleRto = (v: any): string => {
+    if (v?.rto && v.rto !== '—') return v.rto;
+    if (v?.rtoLocation && v.rtoLocation !== '—') return v.rtoLocation;
+    if (v?.categorySpecificData?.rtoLocation) return v.categorySpecificData.rtoLocation;
+    if (v?.categorySpecificData?.rtoCode) return v.categorySpecificData.rtoCode;
+    if (v?.categorySpecificData?.rto) return v.categorySpecificData.rto;
+
+    // Search in customer quotations for actual RTO details filled during quotation
+    const quotes = customer?.quotations || [];
+    const matchedQuote = quotes.find((q: any) => {
+      const qMeta = q.motorMetadata?.vehicleDetails || {};
+      return (
+        (v.id && q.vehicleId === v.id) ||
+        (v.registrationNumber && v.registrationNumber !== 'NA' && (q.registrationNumber === v.registrationNumber || qMeta.registrationNumber === v.registrationNumber)) ||
+        (v.engineNumber && qMeta.engineNumber === v.engineNumber) ||
+        (v.chassisNumber && qMeta.chassisNumber === v.chassisNumber)
+      );
+    });
+
+    if (matchedQuote?.motorMetadata?.vehicleDetails?.rtoLocation) {
+      return matchedQuote.motorMetadata.vehicleDetails.rtoLocation;
+    }
+    if (matchedQuote?.motorMetadata?.vehicleDetails?.rtoCode) {
+      return matchedQuote.motorMetadata.vehicleDetails.rtoCode;
+    }
+    if (matchedQuote?.motorMetadata?.rtoLocation) {
+      return matchedQuote.motorMetadata.rtoLocation;
+    }
+
+    // Search in customer policies
+    const policies = customer?.policies || [];
+    const matchedPolicy = policies.find((p: any) => {
+      const pMeta = p.motorMetadata?.vehicleDetails || p.motorMetadata || {};
+      return (
+        (v.id && p.vehicleId === v.id) ||
+        (v.registrationNumber && v.registrationNumber !== 'NA' && (p.registrationNumber === v.registrationNumber || pMeta.registrationNumber === v.registrationNumber)) ||
+        (v.engineNumber && pMeta.engineNumber === v.engineNumber) ||
+        (v.chassisNumber && pMeta.chassisNumber === v.chassisNumber)
+      );
+    });
+
+    if (matchedPolicy?.motorMetadata?.vehicleDetails?.rtoLocation) {
+      return matchedPolicy.motorMetadata.vehicleDetails.rtoLocation;
+    }
+    if (matchedPolicy?.motorMetadata?.vehicleDetails?.rtoCode) {
+      return matchedPolicy.motorMetadata.vehicleDetails.rtoCode;
+    }
+    if (matchedPolicy?.motorMetadata?.rtoLocation) {
+      return matchedPolicy.motorMetadata.rtoLocation;
+    }
+
+    // Fallback: Check if registration number starts with Indian state/RTO prefix (e.g. KA22)
+    if (v?.registrationNumber && v.registrationNumber !== 'NA' && v.registrationNumber.length >= 4) {
+      const prefix = v.registrationNumber.slice(0, 4).toUpperCase();
+      if (/^[A-Z]{2}[0-9]{2}/.test(prefix)) {
+        return prefix;
+      }
+    }
+
+    return '—';
+  };
+
   return (
     <AppShell>
       <div className="space-y-6 pb-12">
@@ -719,7 +781,7 @@ export default function CustomerDetailPage() {
                             </span>
                           </div>
                           <p className="text-xs text-muted-foreground">
-                            {[v.make, v.model, v.variant, v.manufactureYear].filter(Boolean).join(' ')}
+                            {[v.make, v.model, v.variant, v.manufactureYear || v.manufactureYearMonth].filter(Boolean).join(' ') || v.makeModel || 'Motor Vehicle'}
                           </p>
                         </div>
                         <button
@@ -829,17 +891,17 @@ export default function CustomerDetailPage() {
 
                     <div className="space-y-1">
                       <h4 className="font-bold text-sm text-foreground">
-                        {[v.make, v.model].filter(Boolean).join(' ') || 'Motor Vehicle'}
+                        {[v.make, v.model].filter(Boolean).join(' ') || v.makeModel || 'Motor Vehicle'}
                       </h4>
                       <p className="text-xs text-muted-foreground">
-                        {[v.variant, v.fuelType, v.manufactureYear].filter(Boolean).join(' • ')}
+                        {[v.variant, v.fuelType, v.manufactureYear || v.manufactureYearMonth].filter(Boolean).join(' • ')}
                       </p>
                     </div>
 
                     <div className="grid grid-cols-2 gap-2 text-xs pt-2 border-t border-border text-muted-foreground">
                       <div>
                         <span className="block text-[10px] uppercase font-bold">RTO</span>
-                        <span className="font-semibold text-foreground">{v.rto || '—'}</span>
+                        <span className="font-semibold text-foreground">{getVehicleRto(v)}</span>
                       </div>
                       <div>
                         <span className="block text-[10px] uppercase font-bold">Engine / Chassis</span>

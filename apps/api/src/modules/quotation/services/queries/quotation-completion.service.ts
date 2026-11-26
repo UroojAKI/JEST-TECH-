@@ -810,6 +810,14 @@ export class QuotationCompletionService {
       vehicleUpdates.makeModel =
         `${updates.make || ''} ${updates.model || ''}`.trim();
     }
+    const rtoLoc =
+      updates.rtoLocation ||
+      updates.rtoCode ||
+      (quotation.motorMetadata as any)?.vehicleDetails?.rtoLocation ||
+      (quotation.motorMetadata as any)?.vehicleDetails?.rtoCode;
+    if (rtoLoc) {
+      vehicleUpdates.rtoLocation = rtoLoc;
+    }
 
     if (Object.keys(vehicleUpdates).length > 0) {
       if (quotation.vehicleId) {
@@ -875,7 +883,9 @@ export class QuotationCompletionService {
             dateOfRegistration: vehicleUpdates.dateOfRegistration,
             engineNumber: updates.engineNumber,
             chassisNumber: updates.chassisNumber,
+            rtoLocation: vehicleUpdates.rtoLocation || rtoLoc || null,
             contactId: quotation.contactId,
+            customerId: quotation.contact?.customer?.id || (quotation as any).lead?.customerId || null,
           },
         });
         await this.prisma.quotation.update({

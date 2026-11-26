@@ -585,6 +585,15 @@ export class MotorPolicyIssuanceService {
       }
 
       // Handle vehicle details & vehicle code generation
+      const quoteMeta = (quote.motorMetadata as any) || {};
+      const quoteVehicleDetails = quoteMeta.vehicleDetails || {};
+      const rtoLoc =
+        (dto as any).rtoLocation ||
+        quoteVehicleDetails.rtoLocation ||
+        quoteVehicleDetails.rtoCode ||
+        quoteMeta.rtoLocation ||
+        undefined;
+
       let vehicleId = quote.vehicleId;
       if (vehicleId) {
         if (
@@ -592,7 +601,8 @@ export class MotorPolicyIssuanceService {
           dto.engineNumber ||
           normalizedReg ||
           dto.makeModel ||
-          dto.manufactureYearMonth
+          dto.manufactureYearMonth ||
+          rtoLoc
         ) {
           await tx.vehicle.update({
             where: { id: vehicleId },
@@ -602,6 +612,7 @@ export class MotorPolicyIssuanceService {
               registrationNumber: normalizedReg || undefined,
               makeModel: dto.makeModel || undefined,
               manufactureYearMonth: dto.manufactureYearMonth || undefined,
+              rtoLocation: rtoLoc || undefined,
             },
           });
         }
@@ -619,7 +630,9 @@ export class MotorPolicyIssuanceService {
             engineNumber: dto.engineNumber,
             makeModel: dto.makeModel,
             manufactureYearMonth: dto.manufactureYearMonth,
+            rtoLocation: rtoLoc || null,
             contactId: quote.contactId,
+            customerId: quote.lead?.customerId || null,
             createdById: actorId,
           },
         });

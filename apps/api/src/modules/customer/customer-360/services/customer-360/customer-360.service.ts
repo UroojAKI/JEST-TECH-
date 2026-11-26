@@ -402,6 +402,7 @@ export class Customer360Service {
         engineNumber: v.engineNumber,
         chassisNumber: v.chassisNumber,
         rtoLocation: v.rtoLocation,
+        rto: v.rtoLocation,
         categorySpecificData: v.categorySpecificData,
         status: v.status,
         policyNumber: activePolicy?.actualPolicyNumber || activePolicy?.policyNumber || null,
@@ -422,28 +423,38 @@ export class Customer360Service {
       for (const p of policies) {
         if (p.vehicleId || p.policyNumber) {
           const meta = (p.motorMetadata as any) || {};
-          const reg = meta.registrationNumber || p.policyNumber;
+          const vDetails = meta.vehicleDetails || {};
+          const reg = meta.registrationNumber || vDetails.registrationNumber || p.policyNumber;
           if (!vehicleMap.has(reg)) {
+            const rto = vDetails.rtoLocation || vDetails.rtoCode || meta.rtoLocation || null;
             vehicleMap.set(reg, {
               registrationNumber: reg,
-              make: meta.make || 'Vehicle',
-              model: meta.model || p.policyType || 'Motor Policy',
+              make: meta.make || vDetails.make || 'Vehicle',
+              model: meta.model || vDetails.model || p.policyType || 'Motor Policy',
               policyNumber: p.policyNumber,
               status: p.status,
               expiryDate: p.expiryDate,
+              rtoLocation: rto,
+              rto: rto,
             });
           }
         }
       }
       for (const q of quotations) {
-        if (q.registrationNumber && !vehicleMap.has(q.registrationNumber)) {
-          vehicleMap.set(q.registrationNumber, {
-            registrationNumber: q.registrationNumber,
-            make: 'Prospect Vehicle',
-            model: q.title || 'Motor Quotation',
+        const meta = (q.motorMetadata as any) || {};
+        const vDetails = meta.vehicleDetails || {};
+        const reg = q.registrationNumber || vDetails.registrationNumber;
+        if (reg && !vehicleMap.has(reg)) {
+          const rto = vDetails.rtoLocation || vDetails.rtoCode || meta.rtoLocation || null;
+          vehicleMap.set(reg, {
+            registrationNumber: reg,
+            make: vDetails.make || 'Prospect Vehicle',
+            model: vDetails.model || q.title || 'Motor Quotation',
             quotationCode: q.quotationCode,
             status: 'PROSPECT',
             expiryDate: q.expiryDate,
+            rtoLocation: rto,
+            rto: rto,
           });
         }
       }
