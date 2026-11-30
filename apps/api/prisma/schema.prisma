@@ -2371,6 +2371,26 @@ model RtoMaster {
   @@map("rto_masters")
 }
 
+model KarnatakaPincodeMaster {
+  id          String   @id @default(uuid())
+  pincode     String   @unique
+  district    String
+  city        String
+  state       String   @default("Karnataka")
+  taluk       String?
+  officeNames String[] @default([])
+  division    String?
+  region      String?
+  isActive    Boolean  @default(true)
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  @@index([pincode])
+  @@index([district])
+  @@index([city])
+  @@map("karnataka_pincode_masters")
+}
+
 model Insurer {
   id                      String   @id @default(uuid())
   name                    String   @unique

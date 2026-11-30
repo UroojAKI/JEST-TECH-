@@ -46,6 +46,7 @@ import {
   isQuotationSubmittedToBackOffice,
 } from '../../repositories/quotations.repository';
 import { apiClient } from '../../lib/api-client';
+import { usePincodeLookup } from '../../hooks/usePincodeLookup';
 import {
   AVAILABLE_LIFE_INSURERS,
   CATEGORY_TO_PRISMA_MAP,
@@ -179,6 +180,29 @@ export function LifeCaseWorkspace({ caseId }: { caseId: string }) {
     policyForm: 'NEW_POLICY',
     categoryData: {} as Record<string, any>,
     agentId: '',
+  });
+
+  // PIN Code Auto-population Hooks
+  const {
+    isLoading: isEditProposalPincodeLoading,
+    infoMessage: editProposalPincodeInfoMessage,
+    isKarnataka: isEditProposalKarnataka,
+    lookupPincode: lookupEditProposalPincode,
+  } = usePincodeLookup({
+    onAutoPopulate: ({ city, state }) => {
+      setEditProposalForm((prev) => ({ ...prev, city, state }));
+    },
+  });
+
+  const {
+    isLoading: isIssuePolicyPincodeLoading,
+    infoMessage: issuePolicyPincodeInfoMessage,
+    isKarnataka: isIssuePolicyKarnataka,
+    lookupPincode: lookupIssuePolicyPincode,
+  } = usePincodeLookup({
+    onAutoPopulate: ({ city, state }) => {
+      setIssuePolicyForm((prev) => ({ ...prev, city, state }));
+    },
   });
 
   // Add Quote Form State (Matching Plan Category & Quotation Form)
@@ -2138,13 +2162,34 @@ export function LifeCaseWorkspace({ caseId }: { caseId: string }) {
                   </FieldLabel>
 
                   <FieldLabel label="Pincode">
-                    <input
-                      className={inputCls}
-                      placeholder="6-digit Pincode"
-                      maxLength={6}
-                      value={editProposalForm.pincode}
-                      onChange={(e) => setEditProposalForm({ ...editProposalForm, pincode: e.target.value })}
-                    />
+                    <div className="relative">
+                      <input
+                        className={inputCls}
+                        placeholder="6-digit Pincode"
+                        maxLength={6}
+                        value={editProposalForm.pincode}
+                        onChange={(e) => {
+                          const val = e.target.value.replace(/\D/g, '').slice(0, 6);
+                          setEditProposalForm({ ...editProposalForm, pincode: val });
+                          lookupEditProposalPincode(val);
+                        }}
+                      />
+                      {isEditProposalPincodeLoading && (
+                        <div className="absolute right-2.5 top-2.5">
+                          <Loader2 className="w-3.5 h-3.5 animate-spin text-primary" />
+                        </div>
+                      )}
+                    </div>
+                    {editProposalPincodeInfoMessage && (
+                      <p className="text-[10px] text-amber-600 dark:text-amber-400 mt-1 leading-tight">
+                        {editProposalPincodeInfoMessage}
+                      </p>
+                    )}
+                    {isEditProposalKarnataka && (
+                      <p className="text-[10px] text-emerald-600 dark:text-emerald-400 mt-1 leading-tight font-medium">
+                        ✓ Karnataka PIN code detected. City & State auto-populated.
+                      </p>
+                    )}
                   </FieldLabel>
                 </div>
 
@@ -2752,14 +2797,36 @@ export function LifeCaseWorkspace({ caseId }: { caseId: string }) {
                       value={issuePolicyForm.state}
                       onChange={(e) => setIssuePolicyForm({ ...issuePolicyForm, state: e.target.value })}
                     />
-                    <input
-                      className={inputCls}
-                      placeholder="Pincode"
-                      value={issuePolicyForm.pincode}
-                      onChange={(e) => setIssuePolicyForm({ ...issuePolicyForm, pincode: e.target.value })}
-                    />
+                    <div className="relative">
+                      <input
+                        className={inputCls}
+                        placeholder="Pincode (6 digits)"
+                        maxLength={6}
+                        value={issuePolicyForm.pincode}
+                        onChange={(e) => {
+                          const val = e.target.value.replace(/\D/g, '').slice(0, 6);
+                          setIssuePolicyForm({ ...issuePolicyForm, pincode: val });
+                          lookupIssuePolicyPincode(val);
+                        }}
+                      />
+                      {isIssuePolicyPincodeLoading && (
+                        <div className="absolute right-2.5 top-2.5">
+                          <Loader2 className="w-3.5 h-3.5 animate-spin text-primary" />
+                        </div>
+                      )}
+                    </div>
                   </div>
                 </div>
+                {issuePolicyPincodeInfoMessage && (
+                  <p className="text-[10px] text-amber-600 dark:text-amber-400 mt-1 leading-tight">
+                    {issuePolicyPincodeInfoMessage}
+                  </p>
+                )}
+                {isIssuePolicyKarnataka && (
+                  <p className="text-[10px] text-emerald-600 dark:text-emerald-400 mt-1 leading-tight font-medium">
+                    ✓ Karnataka PIN code detected. City & State auto-populated.
+                  </p>
+                )}
               </div>
 
               {/* Policy Schedule Document (PDF) Upload */}

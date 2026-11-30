@@ -68,6 +68,7 @@ import { AuthorizationModule } from './common/authorization.module';
 import { APP_INTERCEPTOR } from '@nestjs/core';
 import { IdempotencyInterceptor } from './common/interceptors/idempotency.interceptor';
 import { TelephonyModule } from './modules/telephony/telephony.module';
+import { PincodesModule } from './modules/pincodes/pincodes.module';
 
 @Module({
   imports: [
@@ -152,6 +153,7 @@ import { TelephonyModule } from './modules/telephony/telephony.module';
     WorkspaceModule,
     PortalModule,
     TelephonyModule,
+    PincodesModule,
   ],
   controllers: [AppController],
   providers: [

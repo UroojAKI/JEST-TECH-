@@ -27,6 +27,7 @@ import { useAuthStore } from '../../store/auth-store';
 import { Address } from '../../types';
 import { apiClient } from '../../lib/api-client';
 import { useInsurers } from '../../hooks/useInsurers';
+import { usePincodeLookup } from '../../hooks/usePincodeLookup';
 import { healthApiError, healthQuotationRepository } from '../../repositories/health-quotation.repository';
 import { AgentSelector } from '../agents/AgentSelector';
 import {
@@ -1105,6 +1106,17 @@ function EditLeftoverDetailsModal({
   });
   const [assignedAgentId, setAssignedAgentId] = useState<string>(healthCase.agentId || healthCase.agent?.id || '');
 
+  const {
+    isLoading: isPincodeLoading,
+    infoMessage: pincodeInfoMessage,
+    isKarnataka: isPincodeKarnataka,
+    lookupPincode,
+  } = usePincodeLookup({
+    onAutoPopulate: ({ city, state }) => {
+      setForm((prev) => ({ ...prev, city, state }));
+    },
+  });
+
   React.useEffect(() => {
     if (isOpen) {
       const contactObj = healthCase.contact || {};
@@ -1378,14 +1390,35 @@ function EditLeftoverDetailsModal({
               </div>
               <div>
                 <label className="block font-bold text-[11px] mb-1">Pincode</label>
-                <input
-                  type="text"
-                  maxLength={6}
-                  value={form.pincode}
-                  onChange={(e) => setForm({ ...form, pincode: e.target.value.replace(/\D/g, '').slice(0, 6) })}
-                  className={inputCls}
-                  placeholder="6-digit PIN"
-                />
+                <div className="relative">
+                  <input
+                    type="text"
+                    maxLength={6}
+                    value={form.pincode}
+                    onChange={(e) => {
+                      const val = e.target.value.replace(/\D/g, '').slice(0, 6);
+                      setForm({ ...form, pincode: val });
+                      lookupPincode(val);
+                    }}
+                    className={inputCls}
+                    placeholder="6-digit PIN"
+                  />
+                  {isPincodeLoading && (
+                    <div className="absolute right-2.5 top-2.5">
+                      <Loader2 className="w-3.5 h-3.5 animate-spin text-primary" />
+                    </div>
+                  )}
+                </div>
+                {pincodeInfoMessage && (
+                  <p className="text-[10px] text-amber-600 dark:text-amber-400 mt-1 leading-tight">
+                    {pincodeInfoMessage}
+                  </p>
+                )}
+                {isPincodeKarnataka && (
+                  <p className="text-[10px] text-emerald-600 dark:text-emerald-400 mt-1 leading-tight font-medium">
+                    ✓ Karnataka PIN code detected. City & State auto-populated.
+                  </p>
+                )}
               </div>
             </div>
           </div>

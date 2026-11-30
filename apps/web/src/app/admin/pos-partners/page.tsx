@@ -28,7 +28,9 @@ import {
   RefreshCw,
   Clock,
   ExternalLink,
+  Loader2,
 } from 'lucide-react';
+import { usePincodeLookup } from '../../../hooks/usePincodeLookup';
 
 export default function PosPartnerManagementPage() {
   const queryClient = useQueryClient();
@@ -62,6 +64,18 @@ export default function PosPartnerManagementPage() {
   const [city, setCity] = useState('');
   const [stateName, setStateName] = useState('');
   const [pincode, setPincode] = useState('');
+
+  const {
+    isLoading: isPincodeLoading,
+    infoMessage: pincodeInfoMessage,
+    isKarnataka: isPincodeKarnataka,
+    lookupPincode,
+  } = usePincodeLookup({
+    onAutoPopulate: ({ city: autoCity, state: autoState }) => {
+      setCity(autoCity);
+      setStateName(autoState);
+    },
+  });
 
   // Optional insurer-specific Agent POS identifiers
   const [selectedInsurerId, setSelectedInsurerId] = useState('');
@@ -835,15 +849,36 @@ export default function PosPartnerManagementPage() {
 
                     <div>
                       <label className="text-[11px] font-bold text-foreground">Pincode (6 digits) *</label>
-                      <input
-                        type="text"
-                        maxLength={6}
-                        value={pincode}
-                        onChange={(e) => setPincode(e.target.value.replace(/\D/g, ''))}
-                        placeholder="400001"
-                        className="w-full mt-1 px-3 py-2 text-xs rounded-xl border bg-background font-mono"
-                        required
-                      />
+                      <div className="relative">
+                        <input
+                          type="text"
+                          maxLength={6}
+                          value={pincode}
+                          onChange={(e) => {
+                            const val = e.target.value.replace(/\D/g, '').slice(0, 6);
+                            setPincode(val);
+                            lookupPincode(val);
+                          }}
+                          placeholder="560001"
+                          className="w-full mt-1 px-3 py-2 text-xs rounded-xl border bg-background font-mono"
+                          required
+                        />
+                        {isPincodeLoading && (
+                          <div className="absolute right-2.5 top-3">
+                            <Loader2 className="w-3.5 h-3.5 animate-spin text-primary" />
+                          </div>
+                        )}
+                      </div>
+                      {pincodeInfoMessage && (
+                        <p className="text-[10px] text-amber-600 dark:text-amber-400 mt-1 leading-tight">
+                          {pincodeInfoMessage}
+                        </p>
+                      )}
+                      {isPincodeKarnataka && (
+                        <p className="text-[10px] text-emerald-600 dark:text-emerald-400 mt-1 leading-tight font-medium">
+                          ✓ Karnataka PIN code detected. City & State auto-populated.
+                        </p>
+                      )}
                     </div>
 
                     <div>
