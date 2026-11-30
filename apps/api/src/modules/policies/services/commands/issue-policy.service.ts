@@ -270,7 +270,37 @@ export class IssuePolicyService {
       );
     }
 
-    const policyNumber = await this.policyRepository.generatePolicyNumber();
+    const manualPolicyNumber = (
+      (dto as any).actualPolicyNumber ||
+      (dto as any).policyNumber ||
+      ''
+    ).trim();
+
+    if (manualPolicyNumber && this.prisma.policy?.findFirst) {
+      const existingConflict = await this.prisma.policy.findFirst({
+        where: {
+          OR: [
+            { policyNumber: manualPolicyNumber },
+            { actualPolicyNumber: manualPolicyNumber },
+          ],
+          NOT: { quotationId: quotation.id },
+        },
+        select: { id: true, policyNumber: true, actualPolicyNumber: true },
+      });
+      if (existingConflict) {
+        const collNum =
+          existingConflict.actualPolicyNumber || existingConflict.policyNumber;
+        throw new ConflictException({
+          code: 'POLICY_NUMBER_ALREADY_EXISTS',
+          policyId: existingConflict.id,
+          policyNumber: collNum,
+          message: `Policy number "${manualPolicyNumber}" is already in use by policy ${collNum}. Please enter a unique policy schedule number.`,
+        });
+      }
+    }
+
+    const policyNumber =
+      manualPolicyNumber || (await this.policyRepository.generatePolicyNumber());
 
     const healthMeta = ((quotation as any).healthMetadata as Record<string, any>) || {};
     const quoteEffective = (quotation as any).policyStartDate
@@ -454,7 +484,11 @@ export class IssuePolicyService {
 
     const policyData: Prisma.PolicyCreateInput = {
       policyNumber,
-      actualPolicyNumber: (dto as any).actualPolicyNumber || dto.insurerPolicyNumber || null,
+      actualPolicyNumber:
+        manualPolicyNumber ||
+        (dto as any).actualPolicyNumber ||
+        dto.insurerPolicyNumber ||
+        policyNumber,
       status:
         effectiveDate <= new Date() ? PolicyStatus.ACTIVE : PolicyStatus.ISSUED,
       quotation: { connect: { id: quotation.id } },

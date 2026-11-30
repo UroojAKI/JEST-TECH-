@@ -214,6 +214,7 @@ export default function PolicyRegisterPage() {
       cell: ({ row }: any) => {
         const isLife = isLifePolicy(row.original);
         const isHealth = isHealthPolicy(row.original);
+        const displayPolNum = row.original.actualPolicyNumber || row.original.policyNumber;
         return (
           <span
             onClick={() => router.push(`/policies/${row.original.id}`)}
@@ -221,7 +222,7 @@ export default function PolicyRegisterPage() {
               isLife ? 'text-amber-600' : isHealth ? 'text-rose-600' : 'text-primary'
             }`}
           >
-            {row.original.policyNumber}
+            {displayPolNum}
           </span>
         );
       },
@@ -507,7 +508,7 @@ export default function PolicyRegisterPage() {
                 <div>
                   <div className="flex items-center gap-2 flex-wrap">
                     <h2 className="text-base font-bold font-mono text-foreground">
-                      {selectedPolicy.policyNumber}
+                      {selectedPolicy.actualPolicyNumber || selectedPolicy.policyNumber}
                     </h2>
                     <StatusBadge status={selectedPolicy.status} />
                     <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-primary/10 text-primary border border-primary/20 uppercase">

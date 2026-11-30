@@ -58,7 +58,10 @@ export default function PolicyWorkspacePage() {
     enabled: !!policyId,
   });
 
-  const displayPolicyNumber = policyData?.policyNumber || (isLoading ? 'Loading...' : policyId || 'Not Recorded');
+  const displayPolicyNumber =
+    policyData?.actualPolicyNumber ||
+    policyData?.policyNumber ||
+    (isLoading ? 'Loading...' : policyId || 'Not Recorded');
   const displayStatus = policyData?.status || 'ACTIVE';
   const displayCustomer = policyData?.customerName || policyData?.contactName || 'Not Recorded';
   const displayCustomerPhone = policyData?.contactPhone || '—';

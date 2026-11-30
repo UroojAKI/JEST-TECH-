@@ -5,7 +5,8 @@ export class PolicyMapper {
   static toResponse(p: PolicyWithRelations, directDocs?: any[]): PolicyResponseDto {
     const dto = new PolicyResponseDto();
     dto.id = p.id;
-    dto.policyNumber = p.policyNumber;
+    dto.actualPolicyNumber = (p as any).actualPolicyNumber || null;
+    dto.policyNumber = (p as any).actualPolicyNumber || p.policyNumber;
     dto.status = p.status;
     dto.quotationId = p.quotationId;
     dto.contactId = p.contactId;

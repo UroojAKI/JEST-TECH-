@@ -29,6 +29,7 @@ export interface PolicyVehicle {
 export interface PolicyItem {
   id: string;
   policyNumber: string;
+  actualPolicyNumber?: string | null;
   contactName?: string | null;
   contactPhone?: string | null;
   contactEmail?: string | null;

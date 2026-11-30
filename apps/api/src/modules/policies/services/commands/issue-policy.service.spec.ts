@@ -67,6 +67,7 @@ describe('IssuePolicyService', () => {
     const mockPrisma = {
       policy: {
         findUnique: jest.fn().mockResolvedValue(null),
+        findFirst: jest.fn().mockResolvedValue(null),
       },
       contact: {
         update: jest.fn().mockResolvedValue({}),
@@ -255,6 +256,50 @@ describe('IssuePolicyService', () => {
     );
     expect(result).toBeDefined();
     expect(result.policyNumber).toBe('POL-2026-000001');
+  });
+
+  it('should use provided manual actualPolicyNumber as policyNumber instead of auto-generating one', async () => {
+    policyRepo.create.mockImplementationOnce(async (data: any) => ({
+      ...mockCreatedPolicy,
+      policyNumber: data.policyNumber,
+      actualPolicyNumber: data.actualPolicyNumber,
+    }));
+    policyRepo.findDetail.mockImplementationOnce(async () => ({
+      ...mockCreatedPolicy,
+      policyNumber: 'LIFE-V',
+      actualPolicyNumber: 'LIFE-V',
+    }));
+
+    const result = await service.execute(
+      {
+        quotationId: 'quote-123',
+        actualPolicyNumber: 'LIFE-V',
+        payment: {
+          amount: 15000,
+          transactionId: 'TXN-1',
+          paymentMethod: 'UPI',
+        },
+        nominees: [
+          {
+            firstName: 'Ayesha',
+            lastName: 'Khan',
+            relation: 'SPOUSE',
+            percentage: 100,
+          },
+        ],
+      },
+      'user-1',
+    );
+
+    expect(policyRepo.generatePolicyNumber).not.toHaveBeenCalled();
+    expect(policyRepo.create).toHaveBeenCalledWith(
+      expect.objectContaining({
+        policyNumber: 'LIFE-V',
+        actualPolicyNumber: 'LIFE-V',
+      }),
+      expect.anything(),
+    );
+    expect(result.policyNumber).toBe('LIFE-V');
   });
 
   it('should issue policy with POS partner attribution connecting posPartner as nested relation', async () => {
