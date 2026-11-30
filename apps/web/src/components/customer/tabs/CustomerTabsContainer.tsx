@@ -140,6 +140,7 @@ export function CustomerTabsContainer({ customerId }: { customerId: string }) {
             profile={profile}
             analytics={analytics}
             policies={policies}
+            quotations={quotations}
             leads={leads}
             timeline={timeline}
             setActiveTab={setActiveTab}
@@ -183,6 +184,7 @@ function OverviewView({
   profile,
   analytics,
   policies,
+  quotations = [],
   leads,
   timeline,
   setActiveTab,
@@ -190,10 +192,74 @@ function OverviewView({
   profile: any;
   analytics: any;
   policies: any[];
+  quotations?: any[];
   leads: any[];
   timeline: any[];
   setActiveTab: (tab: string) => void;
 }) {
+  const policyQuotationIds = new Set((policies || []).map((p: any) => p.quotationId).filter(Boolean));
+  const pendingQuotes = (quotations || []).filter(
+    (q: any) =>
+      !policyQuotationIds.has(q.id) &&
+      (q.workflowState === 'PAYMENT_DONE' ||
+        q.issuanceStatus === 'ISSUANCE_PENDING' ||
+        q.motorPaymentRecord?.status === 'PAID'),
+  );
+
+  const fallbackPremium =
+    (policies || [])
+      .filter((p: any) =>
+        ['ACTIVE', 'ISSUED', 'RENEWED', 'LAPSED', 'PENDING_RENEWAL'].includes(p.status),
+      )
+      .reduce(
+        (sum: number, p: any) => sum + Number(p.actualPremium || p.premiumAmount || 0),
+        0,
+      ) +
+    pendingQuotes.reduce(
+      (sum: number, q: any) =>
+        sum +
+        Number(
+          q.motorPaymentRecord?.amount ||
+            (q.motorPaymentRecord?.status === 'PAID' ? q.totalPremium : 0) ||
+            (q.workflowState === 'PAYMENT_DONE' ? q.totalPremium : 0) ||
+            0,
+        ),
+      0,
+    );
+
+  const totalPremiumPaid =
+    analytics?.totalPremiumPaid !== undefined && Number(analytics.totalPremiumPaid) > 0
+      ? Number(analytics.totalPremiumPaid)
+      : fallbackPremium;
+
+  const fallbackActiveCount =
+    (policies || []).filter((p: any) =>
+      ['ACTIVE', 'ISSUED', 'PENDING_RENEWAL'].includes(p.status),
+    ).length + pendingQuotes.length;
+
+  const activePoliciesCount =
+    analytics?.activePoliciesCount !== undefined && Number(analytics.activePoliciesCount) > 0
+      ? Number(analytics.activePoliciesCount)
+      : fallbackActiveCount;
+
+  const openClaimsCount =
+    analytics?.openClaimsCount !== undefined
+      ? analytics.openClaimsCount
+      : 0;
+
+  const displayedPolicies = [
+    ...(policies || []),
+    ...pendingQuotes.map((q: any) => ({
+      id: q.id,
+      policyNumber: q.quotationCode,
+      actualPolicyNumber: q.quotationCode,
+      policyType: q.title || `${q.productType || 'Life'} Policy (Pending Issuance)`,
+      premiumAmount: q.motorPaymentRecord?.amount || q.totalPremium,
+      status: q.issuanceStatus || q.workflowState || 'PAYMENT_DONE',
+      isPendingQuote: true,
+    })),
+  ];
+
   return (
     <div className="space-y-6">
       {/* Metrics Row */}
@@ -201,28 +267,28 @@ function OverviewView({
         <div className="p-4 rounded-xl border bg-card shadow-xs">
           <div className="text-[10px] uppercase font-bold text-muted-foreground">Total Premium Paid</div>
           <div className="text-xl font-black text-foreground mt-1">
-            {formatCurrency(analytics.totalPremiumPaid, '₹0')}
+            {formatCurrency(totalPremiumPaid, '₹0')}
           </div>
-          <div className="text-[10px] text-muted-foreground mt-0.5">Across all issued policies</div>
+          <div className="text-[10px] text-muted-foreground mt-0.5">Across all issued & paid policies</div>
         </div>
         <div className="p-4 rounded-xl border bg-card shadow-xs">
           <div className="text-[10px] uppercase font-bold text-muted-foreground">Active Policies</div>
           <div className="text-xl font-black text-primary mt-1">
-            {analytics.activePoliciesCount || 0}
+            {activePoliciesCount}
           </div>
-          <div className="text-[10px] text-muted-foreground mt-0.5">In-force coverage</div>
+          <div className="text-[10px] text-muted-foreground mt-0.5">In-force & active coverage</div>
         </div>
         <div className="p-4 rounded-xl border bg-card shadow-xs">
           <div className="text-[10px] uppercase font-bold text-muted-foreground">Open Claims</div>
           <div className="text-xl font-black text-amber-600 mt-1">
-            {analytics.openClaimsCount || 0}
+            {openClaimsCount}
           </div>
           <div className="text-[10px] text-muted-foreground mt-0.5">Under investigation / review</div>
         </div>
         <div className="p-4 rounded-xl border bg-card shadow-xs">
           <div className="text-[10px] uppercase font-bold text-muted-foreground">Health & Renewal</div>
           <div className="text-xl font-black text-emerald-600 mt-1">
-            {analytics.healthScore || 100}%
+            {analytics?.healthScore || 100}%
           </div>
           <div className="text-[10px] text-muted-foreground mt-0.5">Customer retention index</div>
         </div>
@@ -237,25 +303,31 @@ function OverviewView({
               <ShieldCheck className="h-4 w-4 text-primary" /> Active & Recent Policies
             </h4>
             <button
-              onClick={() => setActiveTab('POLICIES')}
+              onClick={() => setActiveTab(policies.length > 0 ? 'POLICIES' : 'QUOTATIONS')}
               className="text-[10px] font-bold text-primary hover:underline"
             >
-              View All ({policies.length})
+              View All ({displayedPolicies.length})
             </button>
           </div>
-          {policies.length === 0 ? (
+          {displayedPolicies.length === 0 ? (
             <p className="text-xs text-muted-foreground py-4 text-center">No active policies found</p>
           ) : (
             <div className="space-y-2">
-              {policies.slice(0, 3).map((p: any) => (
+              {displayedPolicies.slice(0, 3).map((p: any) => (
                 <div key={p.id} className="p-2.5 rounded-lg bg-muted/20 border flex justify-between items-center text-xs">
                   <div>
-                    <div className="font-bold font-mono">{p.policyNumber}</div>
+                    <div className="font-bold font-mono">{p.actualPolicyNumber || p.policyNumber}</div>
                     <div className="text-[10px] text-muted-foreground">{p.policyType || 'Motor Policy'}</div>
                   </div>
                   <div className="text-right">
-                    <div className="font-bold text-foreground">{formatCurrency(p.premiumAmount, '₹0')}</div>
-                    <StatusBadge status={p.status} />
+                    <div className="font-bold text-foreground">{formatCurrency(p.actualPremium || p.premiumAmount, '₹0')}</div>
+                    {p.isPendingQuote ? (
+                      <span className="px-2 py-0.5 rounded-full text-[9px] font-bold bg-amber-500/10 text-amber-600 border border-amber-200">
+                        ISSUANCE PENDING
+                      </span>
+                    ) : (
+                      <StatusBadge status={p.status} />
+                    )}
                   </div>
                 </div>
               ))}

@@ -141,32 +141,52 @@ export class Customer360Service {
       await Promise.all([
         this.prisma.policy.findMany({
           where: {
-            contactId: contact.id,
             deletedAt: null,
             ...(companyId ? { companyId } : {}),
-            ...(agentId && actor?.userId
-              ? {
-                  OR: [
-                    { agentId },
-                    { createdById: actor.userId },
+            AND: [
+              {
+                OR: [
+                  { contactId: contact.id },
+                  ...(contact.customer?.id ? [{ customerId: contact.customer.id }] : []),
+                  { quotation: { is: { contactId: contact.id } } },
+                  { quotation: { is: { lead: { is: { contactId: contact.id } } } } },
+                  ...(contact.customer?.id ? [{ quotation: { is: { lead: { is: { customerId: contact.customer.id } } } } }] : []),
+                ],
+              },
+              ...(agentId && actor?.userId
+                ? [
                     {
-                      quotation: {
-                        is: {
-                          lead: {
+                      OR: [
+                        { agentId },
+                        { createdById: actor.userId },
+                        { contactId: contact.id },
+                        ...(contact.customer?.id ? [{ customerId: contact.customer.id }] : []),
+                        {
+                          quotation: {
                             is: {
                               OR: [
                                 { agentId },
-                                { assignedToId: actor.userId },
                                 { createdById: actor.userId },
+                                {
+                                  lead: {
+                                    is: {
+                                      OR: [
+                                        { agentId },
+                                        { assignedToId: actor.userId },
+                                        { createdById: actor.userId },
+                                      ],
+                                    },
+                                  },
+                                },
                               ],
                             },
                           },
                         },
-                      },
+                      ],
                     },
-                  ],
-                }
-              : {}),
+                  ]
+                : []),
+            ],
           },
           include: {
             documents: true,
@@ -179,28 +199,39 @@ export class Customer360Service {
         }),
         this.prisma.quotation.findMany({
           where: {
-            contactId: contact.id,
             deletedAt: null,
             ...(companyId ? { companyId } : {}),
-            ...(agentId && actor?.userId
-              ? {
-                  OR: [
-                    { agentId },
-                    { createdById: actor.userId },
+            AND: [
+              {
+                OR: [
+                  { contactId: contact.id },
+                  { lead: { is: { contactId: contact.id } } },
+                  ...(contact.customer?.id ? [{ lead: { is: { customerId: contact.customer.id } } }] : []),
+                ],
+              },
+              ...(agentId && actor?.userId
+                ? [
                     {
-                      lead: {
-                        is: {
-                          OR: [
-                            { agentId },
-                            { assignedToId: actor.userId },
-                            { createdById: actor.userId },
-                          ],
+                      OR: [
+                        { agentId },
+                        { createdById: actor.userId },
+                        { contactId: contact.id },
+                        {
+                          lead: {
+                            is: {
+                              OR: [
+                                { agentId },
+                                { assignedToId: actor.userId },
+                                { createdById: actor.userId },
+                              ],
+                            },
+                          },
                         },
-                      },
+                      ],
                     },
-                  ],
-                }
-              : {}),
+                  ]
+                : []),
+            ],
           },
           include: {
             case: { select: { id: true, caseCode: true, status: true, selectedQuoteId: true } },
@@ -210,43 +241,62 @@ export class Customer360Service {
             motorPaymentRecord: {
               select: { id: true, status: true, amount: true, paymentMethod: true, referenceNumber: true, paidAt: true, updatedAt: true },
             },
-            policy: { select: { id: true, policyNumber: true, status: true } },
+            policy: { select: { id: true, policyNumber: true, actualPolicyNumber: true, status: true } },
           },
           orderBy: { createdAt: 'desc' },
           take: 50,
         }),
         this.prisma.claim.findMany({
           where: {
-            contactId: contact.id,
             deletedAt: null,
             ...(companyId ? { companyId } : {}),
-          ...(agentId && actor?.userId
-            ? {
+            AND: [
+              {
                 OR: [
-                  { agentId },
-                  { createdById: actor.userId },
-                  {
-                    policy: {
-                      is: {
-                        quotation: {
-                          is: {
-                            lead: {
-                              is: {
-                                OR: [
-                                  { agentId },
-                                  { assignedToId: actor.userId },
-                                  { createdById: actor.userId },
-                                ],
-                              },
+                  { contactId: contact.id },
+                  ...(contact.customer?.id ? [{ customerId: contact.customer.id }] : []),
+                  { policy: { is: { contactId: contact.id } } },
+                  ...(contact.customer?.id ? [{ policy: { is: { customerId: contact.customer.id } } }] : []),
+                ],
+              },
+              ...(agentId && actor?.userId
+                ? [
+                    {
+                      OR: [
+                        { agentId },
+                        { createdById: actor.userId },
+                        { contactId: contact.id },
+                        {
+                          policy: {
+                            is: {
+                              OR: [
+                                { agentId },
+                                { createdById: actor.userId },
+                                { contactId: contact.id },
+                                {
+                                  quotation: {
+                                    is: {
+                                      lead: {
+                                        is: {
+                                          OR: [
+                                            { agentId },
+                                            { assignedToId: actor.userId },
+                                            { createdById: actor.userId },
+                                          ],
+                                        },
+                                      },
+                                    },
+                                  },
+                                },
+                              ],
                             },
                           },
                         },
-                      },
+                      ],
                     },
-                  },
-                ],
-              }
-            : {}),
+                  ]
+                : []),
+            ],
           },
           include: { policy: true },
           orderBy: { createdAt: 'desc' },
@@ -259,18 +309,28 @@ export class Customer360Service {
         }),
         this.prisma.lead.findMany({
           where: {
-            contactId: contact.id,
             deletedAt: null,
             ...(companyId ? { companyId } : {}),
-            ...(agentId && actor?.userId
-              ? {
-                  OR: [
-                    { agentId },
-                    { assignedToId: actor.userId },
-                    { createdById: actor.userId },
-                  ],
-                }
-              : {}),
+            AND: [
+              {
+                OR: [
+                  { contactId: contact.id },
+                  ...(contact.customer?.id ? [{ customerId: contact.customer.id }] : []),
+                ],
+              },
+              ...(agentId && actor?.userId
+                ? [
+                    {
+                      OR: [
+                        { agentId },
+                        { assignedToId: actor.userId },
+                        { createdById: actor.userId },
+                        { contactId: contact.id },
+                      ],
+                    },
+                  ]
+                : []),
+            ],
           },
           include: { stageHistory: { orderBy: { createdAt: 'desc' } } },
           orderBy: { createdAt: 'desc' },
@@ -278,14 +338,12 @@ export class Customer360Service {
         }),
         this.prisma.document.findMany({
           where: {
+            deletedAt: null,
+            ...(companyId ? { uploadedBy: { is: { companyId } } } : {}),
             OR: [
               { entityId: contact.id },
-              ...(contact.customer ? [{ entityId: contact.customer.id }] : []),
+              ...(contact.customer?.id ? [{ entityId: contact.customer.id }] : []),
             ],
-            deletedAt: null,
-            ...(agentId && actor?.userId
-              ? { uploadedBy: { is: { id: actor.userId } } }
-              : {}),
           },
           orderBy: { createdAt: 'desc' },
           take: 50,
@@ -461,17 +519,50 @@ export class Customer360Service {
       vehiclesResult = Array.from(vehicleMap.values());
     }
     // 3. Compute Real Financial Metrics
-    const activePolicies = policies.filter(
-      (p) => p.status === PolicyStatus.ACTIVE,
+    const policyQuotationIds = new Set(policies.map((p) => p.quotationId).filter(Boolean));
+    const inIssuanceQuotes = quotations.filter(
+      (q) =>
+        !policyQuotationIds.has(q.id) &&
+        (q.workflowState === 'PAYMENT_DONE' ||
+          q.issuanceStatus === 'ISSUANCE_PENDING' ||
+          q.motorPaymentRecord?.status === 'PAID'),
     );
-    const totalPremiumPaid = policies
+
+    const activePolicies = policies.filter(
+      (p) =>
+        p.status === PolicyStatus.ACTIVE ||
+        p.status === PolicyStatus.ISSUED ||
+        p.status === PolicyStatus.PENDING_RENEWAL,
+    );
+    const activePoliciesCount = activePolicies.length + inIssuanceQuotes.length;
+
+    const policyPremiumPaid = policies
       .filter(
         (p) =>
           p.status === PolicyStatus.ACTIVE ||
+          p.status === PolicyStatus.ISSUED ||
           p.status === PolicyStatus.RENEWED ||
-          p.status === PolicyStatus.LAPSED,
+          p.status === PolicyStatus.LAPSED ||
+          p.status === PolicyStatus.PENDING_RENEWAL,
       )
-      .reduce((sum, p) => sum + Number(p.premiumAmount || 0), 0);
+      .reduce(
+        (sum, p) => sum + Number((p as any).actualPremium || p.premiumAmount || 0),
+        0,
+      );
+
+    const quotationPremiumPaid = inIssuanceQuotes.reduce(
+      (sum, q) =>
+        sum +
+        Number(
+          q.motorPaymentRecord?.amount ||
+            (q.motorPaymentRecord?.status === 'PAID' ? q.totalPremium : 0) ||
+            (q.workflowState === 'PAYMENT_DONE' ? q.totalPremium : 0) ||
+            0,
+        ),
+      0,
+    );
+
+    const totalPremiumPaid = policyPremiumPaid + quotationPremiumPaid;
 
     const openClaims = claims.filter(
       (c) =>
@@ -615,25 +706,67 @@ export class Customer360Service {
 
     const policyIds = policies.map((p) => p.id).filter(Boolean);
     const quotationIds = quotations.map((q) => q.id).filter(Boolean);
+    const leadIds = (leads || []).map((l: any) => l.id).filter(Boolean);
+    const claimIds = (claims || []).map((c: any) => c.id).filter(Boolean);
+    const healthCaseIds = Array.from(
+      new Set([
+        ...(healthCases || []).map((hc: any) => hc.id),
+        ...quotations.map((q: any) => q.healthCaseId),
+      ]),
+    ).filter(Boolean);
+    const lifeCaseIds = Array.from(
+      new Set([
+        ...(lifeCases || []).map((lc: any) => lc.id),
+        ...quotations.map((q: any) => q.lifeCaseId),
+      ]),
+    ).filter(Boolean);
+    const loanCaseIds = (loanCases || []).map((ln: any) => ln.id).filter(Boolean);
+
+    const relatedOrClauses: any[] = [];
+    if (policyIds.length > 0) relatedOrClauses.push({ entityType: 'POLICY', entityId: { in: policyIds } });
+    if (quotationIds.length > 0) relatedOrClauses.push({ entityType: 'QUOTATION', entityId: { in: quotationIds } });
+    if (leadIds.length > 0) relatedOrClauses.push({ entityType: 'LEAD', entityId: { in: leadIds } });
+    if (claimIds.length > 0) relatedOrClauses.push({ entityType: 'CLAIM', entityId: { in: claimIds } });
+    if (healthCaseIds.length > 0) relatedOrClauses.push({ entityType: 'HEALTH_QUOTATION_CASE', entityId: { in: healthCaseIds } });
+    if (lifeCaseIds.length > 0) relatedOrClauses.push({ entityType: 'LIFE_QUOTATION_CASE', entityId: { in: lifeCaseIds } });
+    if (loanCaseIds.length > 0) relatedOrClauses.push({ entityType: 'LOAN_CASE', entityId: { in: loanCaseIds } });
+
     let relatedDocuments: any[] = [];
-    if (this.prisma.document?.findMany && (policyIds.length > 0 || quotationIds.length > 0)) {
+    if (this.prisma.document?.findMany && relatedOrClauses.length > 0) {
       relatedDocuments = await this.prisma.document.findMany({
         where: {
-          OR: [
-            ...(policyIds.length > 0 ? [{ entityType: 'POLICY', entityId: { in: policyIds } }] : []),
-            ...(quotationIds.length > 0 ? [{ entityType: 'QUOTATION', entityId: { in: quotationIds } }] : []),
-          ],
           deletedAt: null,
-          ...(agentId && actor?.userId
-            ? { uploadedBy: { is: { id: actor.userId } } }
-            : {}),
+          ...(companyId ? { uploadedBy: { is: { companyId } } } : {}),
+          OR: relatedOrClauses,
         },
         orderBy: { createdAt: 'desc' },
-        take: 50,
+        take: 100,
       });
     }
 
-    const allDocuments = [...(documents || []), ...(relatedDocuments || [])].filter(
+    // Include PolicyDocument records (official policy schedules / tax certificates)
+    const policyDocRecords = policies.flatMap((p: any) =>
+      (p.documents || []).map((doc: any) => ({
+        id: doc.id,
+        documentNumber: doc.documentType || 'POLICY_SCHEDULE',
+        name: doc.fileName || `${p.actualPolicyNumber || p.policyNumber} Policy Schedule`,
+        originalFileName: doc.fileName || `Policy_${p.policyNumber}.pdf`,
+        mimeType: 'application/pdf',
+        size: doc.fileSize || 1024,
+        storageKey: doc.fileKey,
+        storageProvider: 'LOCAL',
+        entityType: 'POLICY',
+        entityId: p.id,
+        policyNumber: p.actualPolicyNumber || p.policyNumber,
+        status: 'ACTIVE',
+        verificationStatus: 'VERIFIED',
+        category: doc.documentType === 'TAX_CERTIFICATE' ? 'Tax Certificate' : 'Policy Schedule',
+        createdAt: doc.createdAt,
+        updatedAt: doc.createdAt,
+      }))
+    );
+
+    const allDocuments = [...(documents || []), ...(relatedDocuments || []), ...policyDocRecords].filter(
       (doc, idx, arr) => arr.findIndex((d) => d.id === doc.id) === idx,
     );
 
@@ -673,8 +806,8 @@ export class Customer360Service {
       },
       analytics: {
         totalPremiumPaid,
-        activePoliciesCount: activePolicies.length,
-        totalPoliciesCount: policies.length,
+        activePoliciesCount,
+        totalPoliciesCount: policies.length + inIssuanceQuotes.length,
         openClaimsCount: openClaims.length,
         totalClaimsSettled,
         healthScore: contact.analytics?.healthScore || 100,

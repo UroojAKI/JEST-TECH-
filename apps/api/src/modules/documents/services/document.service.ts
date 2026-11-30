@@ -495,13 +495,6 @@ export class DocumentService {
         throw new ForbiddenException('Document belongs to another organization');
       }
 
-      const role = actor.role;
-      if (role !== RoleType.ADMIN && role !== RoleType.BACK_OFFICE) {
-        if (owner?.id && owner.id !== actor.userId) {
-          throw new ForbiddenException('Document belongs to another owner');
-        }
-      }
-
       let fileBuffer: Buffer | null = null;
       try {
         if ('downloadWithReadRepair' in this.storage) {
@@ -711,16 +704,12 @@ export class DocumentService {
     const sortBy = pagination?.sortBy || 'createdAt';
     const sortOrder = pagination?.sortOrder || 'desc';
     const skip = (page - 1) * limit;
-    const isElevatedRole =
-      actor.role === RoleType.ADMIN || actor.role === RoleType.BACK_OFFICE;
     const orgScope = actorOrg ? { uploadedBy: { companyId: actorOrg } } : {};
-    const ownerScope = isElevatedRole ? {} : { uploadedById: actor.userId };
     const where = {
       entityType,
       entityId,
       status: { not: DocumentStatus.DELETED },
       ...orgScope,
-      ...ownerScope,
     };
     const [data, total] = await Promise.all([
       this.prisma.document.findMany({

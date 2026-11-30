@@ -180,6 +180,69 @@ describe('Customer360Service (Wave 7 Tenancy & PII Protection)', () => {
       expect(result.timeline.length).toBeGreaterThanOrEqual(3);
     });
 
+    it('should aggregate newly ISSUED policies and include policy documents in documents vault', async () => {
+      const mockContact = {
+        id: 'contact-issued-policy',
+        firstName: 'Priya',
+        lastName: 'Sharma',
+        email: 'priya@example.com',
+        phone: '+919876543211',
+        companyId: 'company-a',
+        createdById: 'admin-1',
+        familyMembers: [],
+      };
+
+      const mockIssuedPolicies = [
+        {
+          id: 'pol-issued-1',
+          policyNumber: 'POL-ISSUED-999',
+          status: 'ISSUED',
+          actualPremium: 24500,
+          premiumAmount: 24500,
+          documents: [
+            {
+              id: 'pdoc-1',
+              policyId: 'pol-issued-1',
+              documentType: 'POLICY_SCHEDULE',
+              fileName: 'Policy_POL-ISSUED-999.pdf',
+              fileKey: 'schedules/pol-999.pdf',
+              fileSize: 2048,
+              createdAt: new Date('2026-04-01'),
+            },
+          ],
+          motorMetadata: {
+            registrationNumber: 'MH02CC9999',
+            make: 'Tata',
+            model: 'Nexon',
+          },
+          createdAt: new Date('2026-04-01'),
+        },
+      ];
+
+      prisma.contact.findFirst.mockResolvedValue(mockContact);
+      prisma.policy.findMany.mockResolvedValue(mockIssuedPolicies);
+      prisma.quotation.findMany.mockResolvedValue([]);
+      prisma.claim.findMany.mockResolvedValue([]);
+      prisma.document.findMany.mockResolvedValue([]);
+
+      const result = await service.getCustomer360('contact-issued-policy', mockAdminActor);
+
+      expect(result.analytics.totalPremiumPaid).toBe(24500);
+      expect(result.analytics.activePoliciesCount).toBe(1);
+      expect(result.analytics.totalPoliciesCount).toBe(1);
+      expect(result.policies).toHaveLength(1);
+      expect(result.documents).toEqual(
+        expect.arrayContaining([
+          expect.objectContaining({
+            id: 'pdoc-1',
+            documentNumber: 'POLICY_SCHEDULE',
+            name: 'Policy_POL-ISSUED-999.pdf',
+            entityType: 'POLICY',
+          }),
+        ]),
+      );
+    });
+
     it('should hide Tenant A contacts from actors in Tenant B', async () => {
       const mockContact = {
         id: 'contact-tenant-a',
