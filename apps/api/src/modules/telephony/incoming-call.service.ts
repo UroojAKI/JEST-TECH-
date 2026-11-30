@@ -58,13 +58,14 @@ export class IncomingCallService {
 
     const existing = await this.prisma.callLog.findUnique({
       where: { providerCallSid: callSid },
-      select: { id: true, leadId: true, callOutcome: true },
+      select: { id: true, leadId: true, contactId: true, callOutcome: true },
     });
     const agent = agentNumber ? await this.findUserByPhone(agentNumber) : null;
 
     const update: Prisma.CallLogUncheckedUpdateInput = {};
     if (agent) update.userId = agent.id;
     if (agentNumber) update.toNumber = agentNumber;
+    if (callerNumber) update.fromNumber = callerNumber;
     if (ivrOption) update.ivrOption = ivrOption;
 
     if (event === 'popup') {
@@ -94,14 +95,22 @@ export class IncomingCallService {
     }
 
     let callLogId: string;
-    let leadId: string | null;
+    let leadId: string | null = null;
     if (existing) {
+      if ((!existing.leadId || !existing.contactId) && callerNumber) {
+        const caller = await this.findCaller(callerNumber);
+        if (caller) {
+          if (!existing.leadId && caller.leadId) update.leadId = caller.leadId;
+          if (!existing.contactId && caller.contactId) update.contactId = caller.contactId;
+          leadId = caller.leadId ?? existing.leadId;
+        }
+      }
       await this.prisma.callLog.update({
         where: { id: existing.id },
         data: update,
       });
       callLogId = existing.id;
-      leadId = existing.leadId;
+      leadId = leadId ?? existing.leadId;
     } else {
       const caller = callerNumber ? await this.findCaller(callerNumber) : null;
       try {
@@ -164,6 +173,7 @@ export class IncomingCallService {
         createdAt: true,
         fromNumber: true,
         ivrOption: true,
+        contactId: true,
         lead: {
           select: {
             id: true,
@@ -175,21 +185,46 @@ export class IncomingCallService {
       },
     });
 
-    return calls.map((c) => ({
-      id: c.id,
-      createdAt: c.createdAt,
-      fromNumber: c.fromNumber,
-      ivrOption: c.ivrOption,
-      lead: c.lead
-        ? {
+    return Promise.all(
+      calls.map(async (c) => {
+        let leadData: {
+          id: string;
+          leadCode: string;
+          title: string;
+          customerName: string;
+        } | null = null;
+        if (c.lead) {
+          leadData = {
             id: c.lead.id,
             leadCode: c.lead.leadCode,
             title: c.lead.title,
             customerName:
               `${c.lead.contact.firstName} ${c.lead.contact.lastName}`.trim(),
+          };
+        } else if (c.contactId && this.prisma.contact?.findUnique) {
+          const contact = await this.prisma.contact.findUnique({
+            where: { id: c.contactId },
+            select: { firstName: true, lastName: true },
+          });
+          if (contact) {
+            leadData = {
+              id: '',
+              leadCode: '',
+              title: '',
+              customerName: `${contact.firstName} ${contact.lastName}`.trim(),
+            };
           }
-        : null,
-    }));
+        }
+
+        return {
+          id: c.id,
+          createdAt: c.createdAt,
+          fromNumber: c.fromNumber,
+          ivrOption: c.ivrOption,
+          lead: leadData,
+        };
+      }),
+    );
   }
 
   /** Matches the caller's number to a contact and their latest lead */
@@ -198,7 +233,7 @@ export class IncomingCallService {
     if (!last10) return null;
     const companyId = this.config.get<string>('EXOTEL_COMPANY_ID');
 
-    const contact = await this.prisma.contact.findFirst({
+    let contact = await this.prisma.contact.findFirst({
       where: {
         deletedAt: null,
         OR: [
@@ -210,6 +245,20 @@ export class IncomingCallService {
       orderBy: { updatedAt: 'desc' },
       select: { id: true },
     });
+
+    if (!contact && (this.prisma as any).customer?.findFirst) {
+      const customer = await (this.prisma as any).customer.findFirst({
+        where: {
+          mobile: { endsWith: last10 },
+          ...(companyId ? { companyId } : {}),
+        },
+        orderBy: { updatedAt: 'desc' },
+        select: { id: true, contactId: true },
+      });
+      if (customer?.contactId) {
+        contact = { id: customer.contactId };
+      }
+    }
     if (!contact) return null;
 
     const lead = await this.prisma.lead.findFirst({

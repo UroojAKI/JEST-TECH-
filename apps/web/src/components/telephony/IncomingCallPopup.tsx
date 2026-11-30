@@ -76,7 +76,7 @@ export function IncomingCallPopup() {
             </p>
           )}
 
-          {call.lead ? (
+          {call.lead?.id ? (
             <Link
               href={`/workspace/sales/leads/${call.lead.id}`}
               onClick={() => setDismissed((d) => [...d, call.id])}
@@ -84,8 +84,12 @@ export function IncomingCallPopup() {
             >
               Open lead
             </Link>
+          ) : call.lead?.customerName ? (
+            <p className="text-[11px] text-muted-foreground text-center">
+              Caller identified in CRM ({call.lead.customerName})
+            </p>
           ) : (
-            <p className="text-[11px] text-muted-foreground">
+            <p className="text-[11px] text-muted-foreground text-center">
               This number isn&apos;t linked to any lead yet.
             </p>
           )}
