@@ -1313,6 +1313,40 @@ describe('CreateMotorQuotationCommand (Authoritative Command)', () => {
       const contactCreateArg = contactsService.create.mock.calls[0]?.[0] || {};
       expect(contactCreateArg.isOldCustomer).toBeUndefined();
     });
+
+    it('passes transaction client tx into upsertVehicle and numberingEngine.generateNext inside $transaction', async () => {
+      prisma.quotation.create.mockResolvedValue({
+        id: 'q-atomic-1',
+        quotationCode: 'QTN-2026-000001',
+        totalPremium: 11800,
+        workflowState: 'READY_FOR_PROPOSAL',
+        status: 'DRAFT',
+        createdAt: new Date(),
+      });
+
+      await command.execute(
+        {
+          vehicleCategory: 'PRIVATE_CAR',
+          policyType: 'PACKAGE',
+          insurerName: 'HDFC ERGO',
+          registrationNumber: 'KA35C6287',
+          proposerDetails: {
+            customerName: 'Ramesh Kumar',
+            mobileNumber: '9876543210',
+          },
+        } as any,
+        mockUser,
+      );
+
+      expect(vehicleService.upsertVehicle).toHaveBeenCalledWith(
+        expect.objectContaining({ registrationNumber: 'KA35C6287' }),
+        mockUser.id,
+        mockUser.companyId,
+        prisma,
+      );
+      expect(numberingEngine.generateNext).toHaveBeenCalledWith('MOTOR_CASE', prisma);
+      expect(numberingEngine.generateNext).toHaveBeenCalledWith('QUOTATION', prisma);
+    });
   });
 });
 

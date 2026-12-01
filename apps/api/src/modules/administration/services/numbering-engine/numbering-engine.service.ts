@@ -114,13 +114,41 @@ export class NumberingEngineService {
       });
     }
 
-    // Atomically increment the sequence or create if it doesn't exist for this month/year
+    const includesMonth = formatConfig.format.includes('{MM}');
+    const sequenceMonth = includesMonth ? month : 0;
+
+    // For yearly formats (formats without {MM}), keep a continuous yearly bucket (month = 0)
+    // so month rollovers never reset sequences back to 1 and collide with earlier codes.
+    let initialSequenceSeed = 0;
+    if (!includesMonth && typeof client.numberingSequence?.findUnique === 'function') {
+      const existingYearly = await client.numberingSequence.findUnique({
+        where: {
+          entityType_year_month: {
+            entityType,
+            year,
+            month: 0,
+          },
+        },
+      });
+      if (!existingYearly && typeof client.numberingSequence?.findMany === 'function') {
+        const monthlyRows = await client.numberingSequence.findMany({
+          where: { entityType, year },
+          select: { sequence: true },
+        });
+        initialSequenceSeed = monthlyRows.reduce(
+          (maxSeq, row) => (row.sequence > maxSeq ? row.sequence : maxSeq),
+          0,
+        );
+      }
+    }
+
+    // Atomically increment the sequence or create if it doesn't exist for this period
     const sequenceRecord = await client.numberingSequence.upsert({
       where: {
         entityType_year_month: {
           entityType,
           year,
-          month,
+          month: sequenceMonth,
         },
       },
       update: {
@@ -129,8 +157,8 @@ export class NumberingEngineService {
       create: {
         entityType,
         year,
-        month,
-        sequence: 1,
+        month: sequenceMonth,
+        sequence: initialSequenceSeed + 1,
       },
     });
 

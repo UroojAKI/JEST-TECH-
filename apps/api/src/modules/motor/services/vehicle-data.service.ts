@@ -8,7 +8,7 @@ import {
   Logger,
 } from '@nestjs/common';
 import * as crypto from 'crypto';
-import { VehicleCategory, VehicleStatus } from '@prisma/client';
+import { Prisma, VehicleCategory, VehicleStatus } from '@prisma/client';
 import { PrismaService } from '../../../database/prisma.service';
 
 export interface NormalizedRegistrationResult {
@@ -538,8 +538,10 @@ export class VehicleDataService {
     dto: UpsertVehicleDto,
     actorId?: string,
     actorCompanyId?: string,
+    tx?: Prisma.TransactionClient,
   ) {
-    const contact = await this.prisma.contact.findUnique({
+    const db = tx || this.prisma;
+    const contact = await db.contact.findUnique({
       where: { id: dto.contactId },
       select: { id: true, companyId: true, customer: { select: { id: true } } },
     });
@@ -583,7 +585,7 @@ export class VehicleDataService {
     // Detect duplicate registration across agency or under current customer
     let existingVehicle: any = null;
     if (normalizedPlate) {
-      const rawVehicles = await this.prisma.vehicle.findMany({
+      const rawVehicles = await db.vehicle.findMany({
         where: {
           registrationNumber: { equals: normalizedPlate, mode: 'insensitive' },
           companyId: effectiveCompanyId,
@@ -630,7 +632,7 @@ export class VehicleDataService {
     }
 
     if (existingVehicle) {
-      return this.prisma.vehicle.update({
+      return db.vehicle.update({
         where: { id: existingVehicle.id },
         data: {
           category: dto.category,
@@ -655,7 +657,7 @@ export class VehicleDataService {
     // Generate unique vehicleCode via atomic sequence (F-021)
     const vehicleCode = await this.generateVehicleCode();
 
-    return this.prisma.vehicle.create({
+    return db.vehicle.create({
       data: {
         vehicleCode,
         ...(effectiveCompanyId ? { company: { connect: { id: effectiveCompanyId } } } : {}),

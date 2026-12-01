@@ -19,6 +19,8 @@ describe('NumberingEngineService', () => {
             },
             numberingSequence: {
               upsert: jest.fn(),
+              findUnique: jest.fn(),
+              findMany: jest.fn(),
             },
           },
         },
@@ -73,5 +75,37 @@ describe('NumberingEngineService', () => {
 
     const result = await service.generateNext('UNKNOWN');
     expect(result).toContain('UNKN');
+  });
+
+  it('should use continuous yearly bucket (month=0) seeded from existing monthly sequences when format has no {MM}', async () => {
+    const year = new Date().getFullYear();
+    jest.spyOn(prisma.numberingFormat, 'findUnique').mockResolvedValue({
+      entityType: 'MOTOR_CASE',
+      prefix: 'MQC',
+      format: '{PREFIX}-{YYYY}-{SEQUENCE}',
+      padding: 5,
+      createdAt: new Date(),
+      updatedAt: new Date(),
+    });
+    jest.spyOn(prisma.numberingSequence, 'findUnique').mockResolvedValue(null);
+    jest.spyOn(prisma.numberingSequence, 'findMany').mockResolvedValue([
+      { entityType: 'MOTOR_CASE', year, month: 10, sequence: 120 },
+      { entityType: 'MOTOR_CASE', year, month: 11, sequence: 338 },
+    ]);
+    const upsertSpy = jest.spyOn(prisma.numberingSequence, 'upsert').mockResolvedValue({
+      entityType: 'MOTOR_CASE',
+      year,
+      month: 0,
+      sequence: 339,
+    });
+
+    const result = await service.generateNext('MOTOR_CASE');
+    expect(upsertSpy).toHaveBeenCalledWith(
+      expect.objectContaining({
+        where: { entityType_year_month: { entityType: 'MOTOR_CASE', year, month: 0 } },
+        create: { entityType: 'MOTOR_CASE', year, month: 0, sequence: 339 },
+      }),
+    );
+    expect(result).toEqual(`MQC-${year}-00339`);
   });
 });

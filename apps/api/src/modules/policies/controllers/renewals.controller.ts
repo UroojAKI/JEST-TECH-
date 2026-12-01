@@ -260,7 +260,44 @@ export class RenewalsController {
     const hasClaims = policy.claims.length > 0;
 
     // Previous NCB and Renewal NCB
-    const prevNcb = Number(policy.quotation?.ncbPercentage ?? 0);
+    const vehiclePolicyDetails = (vehicleMeta.policyDetails as Record<string, any>) || {};
+    const vehicleCalcInputs = (vehiclePolicyDetails.calculatedResult?.inputs as Record<string, any>) || {};
+    const vehiclePrevPolicy = (vehicleMeta.previousPolicyDetails as Record<string, any>) || {};
+    const quoteMeta = (policy.quotation?.motorMetadata as Record<string, any>) || {};
+    const quotePolicyDetails = (quoteMeta.policyDetails as Record<string, any>) || {};
+    const quoteCalcInputs = (quotePolicyDetails.calculatedResult?.inputs as Record<string, any>) || {};
+    const quotePrevPolicy = (quoteMeta.previousPolicyDetails as Record<string, any>) || {};
+    const quoteSnapshotInputs = ((policy.quotation as any)?.calculationSnapshot?.inputs as Record<string, any>) || {};
+
+    let prevNcb = 0;
+    if (mergedEndorsementChanges.ncbPercentage !== undefined && mergedEndorsementChanges.ncbPercentage !== null) {
+      prevNcb = Number(mergedEndorsementChanges.ncbPercentage) || 0;
+    } else {
+      const candidates = [
+        vehiclePolicyDetails.ncbPercentage,
+        vehicleCalcInputs.ncbPercent,
+        vehicleCalcInputs.effectiveNcb,
+        quotePolicyDetails.ncbPercentage,
+        quoteCalcInputs.ncbPercent,
+        quoteCalcInputs.effectiveNcb,
+        quoteSnapshotInputs.ncbPercent,
+        quoteSnapshotInputs.effectiveNcb,
+        policy.quotation?.ncbPercentage,
+        vehicleMeta.ruleResult?.ncb,
+        vehicleMeta.ruleResult?.eligibleNcb,
+        quoteMeta.ruleResult?.ncb,
+        quoteMeta.ruleResult?.eligibleNcb,
+        vehiclePrevPolicy.eligibleNcbPercentage,
+        quotePrevPolicy.eligibleNcbPercentage,
+      ];
+      for (const c of candidates) {
+        const num = Number(c);
+        if (!isNaN(num) && num > 0) {
+          prevNcb = num;
+          break;
+        }
+      }
+    }
     const renewalNcb = hasClaims ? 0 : this.renewalEngine.calculateNextNCBSlab(prevNcb);
 
     // Sum Insured / IDV
