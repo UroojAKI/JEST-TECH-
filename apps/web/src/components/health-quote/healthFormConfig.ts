@@ -8,6 +8,30 @@ export type Option = { value: string; label: string };
 
 export const isMaskedPii = (value?: string | null) => Boolean(value && /X{2,}/i.test(value));
 
+export const isPlaceholderPersonName = (firstName?: string | null, lastName?: string | null): boolean => {
+  const norm = (firstName || '').trim().toLowerCase();
+  return !norm || norm === 'provisional' || norm === 'unknown' || norm === 'prospect' || (norm === 'customer' && !lastName);
+};
+
+export const isIdentityNameCompatible = (
+  existingFirst?: string | null,
+  existingLast?: string | null,
+  incomingFirst?: string | null,
+  incomingLast?: string | null,
+): boolean => {
+  if (isPlaceholderPersonName(existingFirst, existingLast) || isPlaceholderPersonName(incomingFirst, incomingLast)) {
+    return true;
+  }
+  const clean = (s?: string | null) => (s || '').toLowerCase().replace(/[^a-z0-9]/g, ' ').trim();
+  const eFull = `${clean(existingFirst)} ${clean(existingLast)}`.trim();
+  const iFull = `${clean(incomingFirst)} ${clean(incomingLast)}`.trim();
+  if (!eFull || !iFull || eFull === iFull) return true;
+  const eWords = eFull.split(/\s+/).filter((w) => w.length > 2);
+  const iWords = iFull.split(/\s+/).filter((w) => w.length > 2);
+  if (eWords.length === 0 || iWords.length === 0) return eFull === iFull;
+  return iWords.some((w) => eWords.includes(w));
+};
+
 export type FieldType = 'text' | 'number' | 'select' | 'multiselect' | 'boolean' | 'date';
 
 export interface FieldSpec {

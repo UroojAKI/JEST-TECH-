@@ -23,6 +23,7 @@ import {
 import { HealthPremiumService } from './health-premium.service';
 import { HealthPlanValidationService } from './health-plan-validation.service';
 import { AgentIdentityResolverService } from '../../agents/agent-identity-resolver.service';
+import { arePersonNamesCompatible } from '../../../common/utils/identity-name.util';
 
 /** Free-look period, Policy Form (i) field 12: 15 days (30 for electronic / distance marketing). */
 const FREE_LOOK_DAYS = 15;
@@ -265,49 +266,110 @@ export class HealthQuotationCaseService {
     return healthCase;
   }
 
+  private async createContactFromCustomer(customer: any, user: RequestUser) {
+    let contactSeq = 1n;
+    try {
+      const seqRes = await this.prisma.$queryRaw<[{ nextval: bigint }]>`SELECT nextval('contact_number_seq')`;
+      if (seqRes?.[0]?.nextval !== undefined) contactSeq = seqRes[0].nextval;
+    } catch {
+      // Fallback handled safely
+    }
+    const created = await this.prisma.contact.create({
+      data: {
+        contactCode: `CONT-${contactSeq.toString().padStart(6, '0')}`,
+        companyId: user.companyId,
+        firstName: customer.firstName.trim(),
+        lastName: (customer.lastName || '').trim(),
+        phone: customer.mobile,
+        email: customer.email,
+        panNumber: customer.panNumber,
+        aadhaarNumber: customer.aadhaarNumber,
+        type: 'INDIVIDUAL',
+        status: 'ACTIVE',
+        createdById: user.id,
+        updatedById: user.id,
+      },
+    });
+    if (!customer.contactId) {
+      await this.prisma.customer.update({
+        where: { id: customer.id },
+        data: { contactId: created.id },
+      });
+    }
+    return created;
+  }
+
   async createCase(dto: CreateHealthQuotationCaseDto, user: RequestUser) {
     let contact: any;
-    try {
-      contact = await this.tenantAuthService.assertTenantResource<any>('Contact', dto.contactId, user);
-    } catch (err) {
-      // Check if dto.contactId was a customerId
-      const customer = await this.prisma.customer.findFirst({
-        where: { id: dto.contactId, companyId: user.companyId, deletedAt: null },
+
+    if (dto.customerId) {
+      const explicitCustomer = await this.prisma.customer.findFirst({
+        where: { id: dto.customerId, companyId: user.companyId, deletedAt: null },
         include: { contact: true },
       });
-      if (customer) {
-        if (customer.contact) {
-          contact = customer.contact;
-          dto.contactId = customer.contact.id;
-        } else {
-          let contactSeq = 1n;
-          try {
-            const seqRes = await this.prisma.$queryRaw<[{ nextval: bigint }]>`SELECT nextval('contact_number_seq')`;
-            if (seqRes?.[0]?.nextval !== undefined) contactSeq = seqRes[0].nextval;
-          } catch {
-            // Fallback handled safely
-          }
-          contact = await this.prisma.contact.create({
-            data: {
-              contactCode: `CONT-${contactSeq.toString().padStart(6, '0')}`,
-              companyId: user.companyId,
-              firstName: customer.firstName.trim(),
-              lastName: (customer.lastName || '').trim(),
-              phone: customer.mobile,
-              email: customer.email,
-              panNumber: customer.panNumber,
-              aadhaarNumber: customer.aadhaarNumber,
-              type: 'INDIVIDUAL',
-              status: 'ACTIVE',
-              createdById: user.id,
-              updatedById: user.id,
-            },
-          });
-          await this.prisma.customer.update({ where: { id: customer.id }, data: { contactId: contact.id } });
-          dto.contactId = contact.id;
-        }
+      if (!explicitCustomer) {
+        throw new NotFoundException(`Customer '${dto.customerId}' not found or access denied`);
+      }
+
+      if (
+        explicitCustomer.contact &&
+        arePersonNamesCompatible(
+          explicitCustomer.firstName,
+          explicitCustomer.lastName,
+          explicitCustomer.contact.firstName,
+          explicitCustomer.contact.lastName,
+        )
+      ) {
+        contact = explicitCustomer.contact;
       } else {
-        throw err;
+        if (dto.contactId) {
+          const candidateContact = await this.prisma.contact.findFirst({
+            where: { id: dto.contactId, companyId: user.companyId, deletedAt: null },
+          });
+          if (
+            candidateContact &&
+            arePersonNamesCompatible(
+              explicitCustomer.firstName,
+              explicitCustomer.lastName,
+              candidateContact.firstName,
+              candidateContact.lastName,
+            )
+          ) {
+            contact = candidateContact;
+          }
+        }
+        if (!contact) {
+          contact = await this.createContactFromCustomer(explicitCustomer, user);
+        }
+      }
+      dto.contactId = contact.id;
+    }
+
+    if (!contact) {
+      try {
+        contact = await this.tenantAuthService.assertTenantResource<any>('Contact', dto.contactId, user);
+      } catch (err) {
+        // Check if dto.contactId was a customerId
+        const customer = await this.prisma.customer.findFirst({
+          where: { id: dto.contactId, companyId: user.companyId, deletedAt: null },
+          include: { contact: true },
+        });
+        if (!customer) throw err;
+
+        if (
+          customer.contact &&
+          arePersonNamesCompatible(
+            customer.firstName,
+            customer.lastName,
+            customer.contact.firstName,
+            customer.contact.lastName,
+          )
+        ) {
+          contact = customer.contact;
+        } else {
+          contact = await this.createContactFromCustomer(customer, user);
+        }
+        dto.contactId = contact.id;
       }
     }
     const proposerContact = await this.prisma.contact.findFirst({

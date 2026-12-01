@@ -1,5 +1,6 @@
 import { apiClient } from '../lib/api-client';
 import { documentsRepository } from './documents.repository';
+import { isIdentityNameCompatible } from '../components/health-quote/healthFormConfig';
 
 export const healthQuotationRepository = {
   async getCurrentUser(): Promise<any> {
@@ -8,6 +9,11 @@ export const healthQuotationRepository = {
 
   async getAgentProfile(): Promise<any> {
     return apiClient.get('/agents/me');
+  },
+
+  async getCustomer(customerId: string): Promise<any> {
+    const response = await apiClient.get(`/customers/${customerId}`);
+    return response.data?.data || response.data;
   },
 
   async getContact(contactId: string): Promise<any> {
@@ -54,13 +60,18 @@ export const healthQuotationRepository = {
   }): Promise<string> {
     const cleanPhone = proposer.phone.replace(/\D/g, '');
 
-    // Look up by phone only when the user supplied one; missing contact details
-    // should not prevent a health proposal from being created.
+    // Look up by phone only when the user supplied one AND the name matches;
+    // never attach a new proposer to a different customer's contact just because
+    // a shared/agent phone number collided.
     if (cleanPhone) {
       try {
         const searchRes = await apiClient.get('/contacts', { params: { search: cleanPhone, limit: 10 } });
         const items = Array.isArray(searchRes.data?.data) ? searchRes.data.data : Array.isArray(searchRes.data) ? searchRes.data : [];
-        const match = items.find((c: any) => String(c.phone || '').replace(/\D/g, '') === cleanPhone);
+        const match = items.find(
+          (c: any) =>
+            String(c.phone || '').replace(/\D/g, '') === cleanPhone &&
+            isIdentityNameCompatible(c.firstName, c.lastName, proposer.firstName, proposer.lastName),
+        );
         if (match?.id) return match.id;
       } catch {
         // Continue to creation.
@@ -71,8 +82,21 @@ export const healthQuotationRepository = {
       try {
         const custSearchRes = await apiClient.get('/customers', { params: { search: cleanPhone, limit: 10 } });
         const custItems = Array.isArray(custSearchRes.data?.data) ? custSearchRes.data.data : Array.isArray(custSearchRes.data) ? custSearchRes.data : [];
-        const custMatch = custItems.find((c: any) => String(c.mobile || c.phone || '').replace(/\D/g, '') === cleanPhone);
-        if (custMatch?.contactId || custMatch?.id) return custMatch.contactId || custMatch.id;
+        const custMatch = custItems.find(
+          (c: any) =>
+            String(c.mobile || c.phone || '').replace(/\D/g, '') === cleanPhone &&
+            isIdentityNameCompatible(c.firstName, c.lastName, proposer.firstName, proposer.lastName),
+        );
+        if (custMatch?.contactId) {
+          try {
+            const linkedContact = await this.getContact(custMatch.contactId);
+            if (isIdentityNameCompatible(linkedContact?.firstName, linkedContact?.lastName, proposer.firstName, proposer.lastName)) {
+              return custMatch.contactId;
+            }
+          } catch {
+            // Fall through to create a clean dedicated Contact
+          }
+        }
       } catch {
         // Continue to creation.
       }

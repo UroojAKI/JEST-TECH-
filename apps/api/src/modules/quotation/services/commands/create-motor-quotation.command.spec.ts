@@ -1347,6 +1347,47 @@ describe('CreateMotorQuotationCommand (Authoritative Command)', () => {
       expect(numberingEngine.generateNext).toHaveBeenCalledWith('MOTOR_CASE', prisma);
       expect(numberingEngine.generateNext).toHaveBeenCalledWith('QUOTATION', prisma);
     });
+
+    it('drops stale mismatched contactId on fresh quote when proposer customerName does not match the contact', async () => {
+      prisma.contact.findFirst.mockResolvedValueOnce({
+        id: 'cont-urooj',
+        firstName: 'Urooj',
+        lastName: 'Inamdar',
+      });
+      contactsService.create.mockResolvedValueOnce({ id: 'cont-shireen' });
+      prisma.quotation.create.mockResolvedValue({
+        id: 'q-isolated-1',
+        quotationCode: 'QTN-2026-000099',
+        totalPremium: 11800,
+        workflowState: 'READY_FOR_PROPOSAL',
+        status: 'DRAFT',
+        createdAt: new Date(),
+      });
+
+      await command.execute(
+        {
+          vehicleCategory: 'BIKE',
+          policyType: 'PACKAGE',
+          insurerName: 'HDFC ERGO',
+          contactId: 'cont-urooj',
+          proposerDetails: {
+            customerName: 'SHIREENBANU SHAIKH',
+            mobileNumber: '9632342375',
+          },
+        } as any,
+        mockUser,
+      );
+
+      expect(contactsService.create).toHaveBeenCalledWith(
+        expect.objectContaining({ firstName: 'SHIREENBANU', lastName: 'SHAIKH' }),
+        mockUser.id,
+      );
+      expect(prisma.quotation.create).toHaveBeenCalledWith(
+        expect.objectContaining({
+          data: expect.objectContaining({ contactId: 'cont-shireen' }),
+        }),
+      );
+    });
   });
 });
 

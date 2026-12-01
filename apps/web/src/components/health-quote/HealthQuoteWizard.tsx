@@ -19,6 +19,7 @@ import {
   RENEWAL_FIELDS,
   SECTION_A_FIELDS,
   initialValues,
+  isIdentityNameCompatible,
   isMaskedPii,
   labelOf,
   missingRequired,
@@ -106,10 +107,12 @@ const syncMembersWithCount = (
 const isMultiMemberPlan = (cat?: string) => cat === 'FAMILY_FLOATER' || cat === 'GROUP_CORPORATE';
 
 export function HealthQuoteWizard({
+  customerId: initialCustomerId,
   contactId: initialContactId,
   leadId,
   renewPolicyId,
 }: {
+  customerId?: string;
   contactId?: string;
   leadId?: string;
   renewPolicyId?: string;
@@ -207,6 +210,12 @@ export function HealthQuoteWizard({
     }
   }, [renewalPolicy, renewPolicyId, initialContactId]);
 
+  const { data: customerRecord, isLoading: isLoadingCustomer } = useQuery({
+    queryKey: ['health-customer', initialCustomerId],
+    queryFn: () => (initialCustomerId ? healthQuotationRepository.getCustomer(initialCustomerId) : null),
+    enabled: Boolean(initialCustomerId),
+  });
+
   const contactIdForPrefill = resolvedContactId || initialContactId;
   const { data: contact, isLoading: isLoadingContact } = useQuery({
     queryKey: ['health-contact', contactIdForPrefill],
@@ -220,34 +229,52 @@ export function HealthQuoteWizard({
     enabled: Boolean(leadId),
   });
 
-  // Prefill from Contact
+  // Authoritative Customer-first prefill: when launched from Customer 360 (customerId present),
+  // Customer identity is authoritative and never overwritten by a stale/mismatched Contact record.
   useEffect(() => {
-    if (contact) {
+    const contactMatchesCustomer =
+      !customerRecord ||
+      !contact ||
+      isIdentityNameCompatible(
+        customerRecord.firstName,
+        customerRecord.lastName,
+        contact.firstName,
+        contact.lastName,
+      );
+
+    const safeContact = contactMatchesCustomer ? contact : null;
+    if (customerRecord && contact && !contactMatchesCustomer) {
+      setResolvedContactId(undefined);
+    } else if (safeContact?.id) {
+      setResolvedContactId(safeContact.id);
+    }
+
+    const primarySource = customerRecord || safeContact;
+    if (primarySource) {
+      const srcPan = customerRecord?.panNumber || safeContact?.panNumber;
+      const srcAadhaar = customerRecord?.aadhaarNumber || safeContact?.aadhaarNumber;
       setProposer((prev) => ({
-        firstName: contact.firstName || prev.firstName,
-        lastName: contact.lastName || prev.lastName,
-        phone: contact.phone || contact.mobile || prev.phone,
-        email: contact.email || prev.email,
-        panNumber: isMaskedPii(contact.panNumber) ? prev.panNumber : contact.panNumber || prev.panNumber,
-        aadhaarNumber: isMaskedPii(contact.aadhaarNumber) ? prev.aadhaarNumber : contact.aadhaarNumber || prev.aadhaarNumber,
-        gender: contact.gender || prev.gender,
-        dateOfBirth: contact.dateOfBirth ? String(contact.dateOfBirth).slice(0, 10) : prev.dateOfBirth,
+        firstName: (customerRecord?.firstName ?? safeContact?.firstName) || prev.firstName,
+        lastName: (customerRecord ? (customerRecord.lastName || '') : safeContact?.lastName) ?? prev.lastName,
+        phone: (customerRecord?.mobile || safeContact?.phone || safeContact?.mobile) || prev.phone,
+        email: (customerRecord?.email || safeContact?.email) || prev.email,
+        panNumber: isMaskedPii(srcPan) ? prev.panNumber : srcPan || prev.panNumber,
+        aadhaarNumber: isMaskedPii(srcAadhaar) ? prev.aadhaarNumber : srcAadhaar || prev.aadhaarNumber,
+        gender: safeContact?.gender || prev.gender,
+        dateOfBirth: safeContact?.dateOfBirth ? String(safeContact.dateOfBirth).slice(0, 10) : prev.dateOfBirth,
       }));
       setAddress((prev) => ({
-        line1: contact.addressLine1 || contact.address || prev.line1,
-        line2: contact.addressLine2 || prev.line2,
-        city: contact.city || prev.city,
-        state: contact.state || prev.state,
-        pincode: contact.pincode || prev.pincode,
+        line1: (customerRecord?.addressLine1 || safeContact?.addressLine1 || safeContact?.address) || prev.line1,
+        line2: (customerRecord?.addressLine2 || safeContact?.addressLine2) || prev.line2,
+        city: (customerRecord?.city || safeContact?.city) || prev.city,
+        state: (customerRecord?.state || safeContact?.state) || prev.state,
+        pincode: (customerRecord?.pincode || safeContact?.pincode) || prev.pincode,
       }));
-      if (contact.occupation && OCCUPATIONS.some((o) => o.value === contact.occupation)) {
-        setOccupation(contact.occupation);
-      }
-      if (contact.id) {
-        setResolvedContactId(contact.id);
+      if (safeContact?.occupation && OCCUPATIONS.some((o) => o.value === safeContact.occupation)) {
+        setOccupation(safeContact.occupation);
       }
     }
-  }, [contact]);
+  }, [customerRecord, contact]);
 
   // Prefill from Lead Context
   useEffect(() => {
@@ -481,6 +508,14 @@ export function HealthQuoteWizard({
         (cleanPhone ? `${cleanPhone}@health.internal` : undefined);
 
       let finalContactId = resolvedContactId;
+      if (
+        finalContactId &&
+        contact &&
+        proposer.firstName.trim() &&
+        !isIdentityNameCompatible(contact.firstName, contact.lastName, proposer.firstName, proposer.lastName)
+      ) {
+        finalContactId = undefined;
+      }
       if (!finalContactId && leadContext?.contactId) {
         finalContactId = leadContext.contactId;
         setResolvedContactId(finalContactId);
@@ -535,6 +570,7 @@ export function HealthQuoteWizard({
         planCategory,
         policyForm,
         contactId: finalContactId,
+        ...(initialCustomerId ? { customerId: initialCustomerId } : {}),
         ...(leadId ? { leadId } : {}),
         occupation,
         ...(annualIncome ? { annualIncome: Number(annualIncome) } : {}),
@@ -587,7 +623,7 @@ export function HealthQuoteWizard({
           <div>
             <h1 className="text-lg font-black text-foreground">Generate Health Quotation</h1>
             <p className="text-xs text-muted-foreground">
-              {(isLoadingContact || isLoadingRenewalPolicy) ? (
+              {(isLoadingCustomer || isLoadingContact || isLoadingRenewalPolicy) ? (
                 'Loading customer details...'
               ) : proposer.firstName || proposer.phone ? (
                 `${proposer.firstName} ${proposer.lastName || ''} • ${proposer.phone}`
