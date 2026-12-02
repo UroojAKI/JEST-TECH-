@@ -87,13 +87,20 @@ export async function seedKarnatakaPincodes(prisma: any) {
 }
 
 if (require.main === module) {
+  require('dotenv').config();
   const { PrismaClient } = require('@prisma/client');
   const client = new PrismaClient();
-  seedKarnatakaPincodes(client)
-    .then(() => client.$disconnect())
+  (async () => {
+    const existingCount = await client.karnatakaPincodeMaster.count();
+    if (existingCount > 0 && !process.argv.includes('--force')) {
+      console.log(`✅ Karnataka PIN code master already populated (${existingCount} records). Skipping seed (pass --force to re-upsert).`);
+      return;
+    }
+    await seedKarnatakaPincodes(client);
+  })()
     .catch((err: any) => {
       console.error('Error seeding Karnataka pincodes:', err);
-      client.$disconnect();
       process.exit(1);
-    });
+    })
+    .finally(() => client.$disconnect());
 }

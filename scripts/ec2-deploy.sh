@@ -17,9 +17,11 @@ echo ""
 cd "${APP_DIR}"
 
 # ── Step 1: Sync with remote branch ────────────────────────
-echo "[1/8] Syncing code from remote repository..."
-git fetch origin
-git reset --hard origin/feature/health-insurance-crm
+DEPLOY_BRANCH="${DEPLOY_BRANCH:-feature/life-insurance-crm}"
+echo "[1/8] Syncing code from remote repository (${DEPLOY_BRANCH})..."
+git fetch origin "${DEPLOY_BRANCH}"
+git checkout -B "${DEPLOY_BRANCH}" "origin/${DEPLOY_BRANCH}"
+git reset --hard "origin/${DEPLOY_BRANCH}"
 echo "      ✅ HEAD is now at $(git log -1 --oneline)"
 
 # ── Step 2: Install dependencies ───────────────────────────
@@ -31,7 +33,8 @@ echo "      ✅ Dependencies verified."
 echo "[3/8] Synchronizing database schema..."
 pnpm --filter api exec prisma generate
 pnpm --filter api exec prisma migrate deploy
-echo "      ✅ Database migrations applied."
+pnpm --filter api exec tsx prisma/seed-karnataka-pincodes.ts
+echo "      ✅ Database migrations and master data applied."
 
 # ── Step 4: Build Backend API ──────────────────────────────
 echo "[4/8] Compiling NestJS Backend..."
