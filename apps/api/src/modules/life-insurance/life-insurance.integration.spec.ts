@@ -369,6 +369,15 @@ describe('Life Insurance CRM Integration (PostgreSQL)', () => {
     expect(checklist.complianceStatus).toBe('REJECTED');
     expect(checklist.allMandatoryVerified).toBe(false);
 
+    // Explicitly submit the newly selected quote (after test 7 reselection) to Back Office
+    await prisma.quotation.update({
+      where: { id: lifeCase!.selectedQuoteId! },
+      data: {
+        backOfficeSubmittedAt: new Date(),
+        backOfficeSubmittedById: testUserId,
+      },
+    });
+
     // Back office queue documents gate must be BLOCKED
     const queue = await backOfficeQueueService.getBackOfficeQueue(mockActor(), {
       quotationId: lifeCase!.selectedQuoteId!,

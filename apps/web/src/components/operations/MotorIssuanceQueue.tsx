@@ -1947,7 +1947,7 @@ export function MotorIssuanceQueue() {
                     setSelectedDetailItem(null);
                     setSelectedQuote({
                       id: target.id,
-                      productType: target.productType === 'HEALTH' ? 'HEALTH' : 'MOTOR',
+                      productType: target.productType === 'LIFE' ? 'LIFE' : target.productType === 'HEALTH' ? 'HEALTH' : 'MOTOR',
                     });
                   }}
                   className="px-3 py-1.5 rounded-lg border bg-card hover:bg-accent text-xs font-semibold"

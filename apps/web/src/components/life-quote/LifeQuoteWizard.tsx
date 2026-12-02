@@ -27,6 +27,7 @@ import {
 } from 'lucide-react';
 import { lifeQuotationRepository } from '../../repositories/life-quotation.repository';
 import { AgentSelector } from '../agents/AgentSelector';
+import { usePincodeLookup } from '../../hooks/usePincodeLookup';
 import {
   ANNUITY_OPTIONS,
   AVAILABLE_LIFE_INSURERS,
@@ -85,6 +86,17 @@ export function LifeQuoteWizard({
     city: '',
     state: '',
     pincode: '',
+  });
+
+  const {
+    isLoading: isPincodeLoading,
+    infoMessage: pincodeInfoMessage,
+    isKarnataka: isPincodeKarnataka,
+    lookupPincode,
+  } = usePincodeLookup({
+    onAutoPopulate: ({ city: autoCity, state: autoState }) => {
+      setProposer((prev) => ({ ...prev, city: autoCity, state: autoState }));
+    },
   });
 
   // Step 1: Life Assured & Underwriting State (Swapped: Now Step 1)
@@ -763,13 +775,36 @@ export function LifeQuoteWizard({
                 </FieldLabel>
 
                 <FieldLabel label="Pincode (6 Digits)">
-                  <input
-                    className={inputCls}
-                    maxLength={6}
-                    placeholder="400001"
-                    value={proposer.pincode}
-                    onChange={(e) => setProposer({ ...proposer, pincode: e.target.value.replace(/\D/g, '') })}
-                  />
+                  <div className="space-y-1">
+                    <div className="relative">
+                      <input
+                        className={`${inputCls} font-mono`}
+                        maxLength={6}
+                        placeholder="560001"
+                        value={proposer.pincode}
+                        onChange={(e) => {
+                          const val = e.target.value.replace(/\D/g, '').slice(0, 6);
+                          setProposer((prev) => ({ ...prev, pincode: val }));
+                          lookupPincode(val);
+                        }}
+                      />
+                      {isPincodeLoading && (
+                        <div className="absolute right-2.5 top-2.5">
+                          <Loader2 className="w-3.5 h-3.5 animate-spin text-primary" />
+                        </div>
+                      )}
+                    </div>
+                    {pincodeInfoMessage && (
+                      <p className="text-[10px] text-amber-600 dark:text-amber-400 leading-tight">
+                        {pincodeInfoMessage}
+                      </p>
+                    )}
+                    {isPincodeKarnataka && (
+                      <p className="text-[10px] text-emerald-600 dark:text-emerald-400 leading-tight font-medium">
+                        ✓ Karnataka PIN code detected. City & State auto-populated.
+                      </p>
+                    )}
+                  </div>
                 </FieldLabel>
               </div>
             </div>
