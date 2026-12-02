@@ -37,6 +37,7 @@ import { toast } from 'sonner';
 import { apiClient } from '../../../../lib/api-client';
 import { NewLeadModal } from '../../../../components/leads/NewLeadModal';
 import { CustomerAcceptanceDialog } from '../../../../components/leads/motor-quote/CustomerAcceptanceDialog';
+import { usePincodeLookup } from '../../../../hooks/usePincodeLookup';
 
 export default function CustomerDetailPage() {
   const params = useParams();
@@ -52,6 +53,17 @@ export default function CustomerDetailPage() {
 
   // Edit form state
   const [editFormData, setEditFormData] = useState<Partial<Customer>>({});
+
+  const {
+    isLoading: isPincodeLoading,
+    infoMessage: pincodeInfoMessage,
+    isKarnataka: isPincodeKarnataka,
+    lookupPincode,
+  } = usePincodeLookup({
+    onAutoPopulate: ({ city, state }) => {
+      setEditFormData((prev) => ({ ...prev, city, state }));
+    },
+  });
 
   const { data: customer, isLoading, isError, refetch } = useQuery({
     queryKey: ['customer-detail', customerId],
@@ -1298,6 +1310,29 @@ export default function CustomerDetailPage() {
                 </div>
 
                 <div>
+                  <label className="font-semibold block mb-1">PIN Code (6 digits)</label>
+                  <div className="relative">
+                    <input
+                      type="text"
+                      maxLength={6}
+                      value={editFormData.pincode || ''}
+                      onChange={(e) => {
+                        const val = e.target.value.replace(/\D/g, '').slice(0, 6);
+                        setEditFormData({ ...editFormData, pincode: val });
+                        lookupPincode(val);
+                      }}
+                      placeholder="560001"
+                      className="w-full px-3 py-2 rounded-lg border bg-background font-mono"
+                    />
+                    {isPincodeLoading && (
+                      <div className="absolute right-2.5 top-2.5">
+                        <Loader2 className="w-3.5 h-3.5 animate-spin text-primary" />
+                      </div>
+                    )}
+                  </div>
+                </div>
+
+                <div>
                   <label className="font-semibold block mb-1">City</label>
                   <input
                     type="text"
@@ -1306,15 +1341,31 @@ export default function CustomerDetailPage() {
                     className="w-full px-3 py-2 rounded-lg border bg-background"
                   />
                 </div>
-                <div>
-                  <label className="font-semibold block mb-1">Pincode</label>
+
+                <div className="col-span-2">
+                  <label className="font-semibold block mb-1">State</label>
                   <input
                     type="text"
-                    value={editFormData.pincode || ''}
-                    onChange={(e) => setEditFormData({ ...editFormData, pincode: e.target.value })}
-                    className="w-full px-3 py-2 rounded-lg border bg-background font-mono"
+                    value={editFormData.state || ''}
+                    onChange={(e) => setEditFormData({ ...editFormData, state: e.target.value })}
+                    className="w-full px-3 py-2 rounded-lg border bg-background"
                   />
                 </div>
+
+                {pincodeInfoMessage && (
+                  <div className="col-span-2">
+                    <p className="text-[10px] text-amber-600 dark:text-amber-400 leading-tight">
+                      {pincodeInfoMessage}
+                    </p>
+                  </div>
+                )}
+                {isPincodeKarnataka && (
+                  <div className="col-span-2">
+                    <p className="text-[10px] text-emerald-600 dark:text-emerald-400 leading-tight font-medium">
+                      ✓ Karnataka PIN code detected. City & State auto-populated.
+                    </p>
+                  </div>
+                )}
 
                 <div className="col-span-2 flex items-center gap-2 pt-2">
                   <input

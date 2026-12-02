@@ -518,5 +518,10 @@ export class UpdateHealthCaseLeftoverDetailsDto {
   @IsOptional()
   @IsNumber()
   annualIncome?: number;
+
+  @ApiPropertyOptional({ description: 'Assigned agent profile ID' })
+  @IsOptional()
+  @IsUUID()
+  agentId?: string;
 }
 

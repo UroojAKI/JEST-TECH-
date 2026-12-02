@@ -34,6 +34,22 @@ export class QuotationMapper {
     dto.leadId = q.leadId;
     dto.contactId = q.contactId;
     dto.accountId = q.accountId;
+    dto.agentId = q.agentId ?? null;
+    dto.agent = (q as any).agent
+      ? {
+          id: (q as any).agent.id,
+          agentCode: (q as any).agent.agentCode,
+          user: (q as any).agent.user
+            ? {
+                id: (q as any).agent.user.id,
+                firstName: (q as any).agent.user.firstName,
+                lastName: (q as any).agent.user.lastName,
+                email: (q as any).agent.user.email,
+                phone: (q as any).agent.user.phone,
+              }
+            : null,
+        }
+      : null;
     dto.insurerId = q.insurerId ?? null;
     dto.insurerName = q.insurerName;
     dto.productType = q.productType;

@@ -65,6 +65,7 @@ import { AppService } from './app.service';
 import { AuthorizationModule } from './common/authorization.module';
 import { APP_INTERCEPTOR } from '@nestjs/core';
 import { IdempotencyInterceptor } from './common/interceptors/idempotency.interceptor';
+import { PincodesModule } from './modules/pincodes/pincodes.module';
 
 @Module({
   imports: [
@@ -146,6 +147,7 @@ import { IdempotencyInterceptor } from './common/interceptors/idempotency.interc
     DashboardRegistryModule,
     WorkspaceModule,
     PortalModule,
+    PincodesModule,
   ],
   controllers: [AppController],
   providers: [

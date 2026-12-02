@@ -705,6 +705,16 @@ export function MotorQuotationsWorkspace() {
                             <td className="px-3 py-3">
                               <div className="font-semibold text-foreground">{quote.insurerName || 'Insurer not recorded'}</div>
                               <div className="font-mono text-[10px] text-muted-foreground">{quote.quotationCode}</div>
+                              {((quote as any).agent || (quote as any).agentId) && (
+                                <div className="text-[10px] text-muted-foreground flex items-center gap-1 mt-0.5">
+                                  <span>
+                                    Agent:{' '}
+                                    {(quote as any).agent?.user
+                                      ? `${(quote as any).agent.user.firstName} ${(quote as any).agent.user.lastName}`
+                                      : (quote as any).agent?.agentCode || 'Assigned'}
+                                  </span>
+                                </div>
+                              )}
                             </td>
                             <td className="px-3 py-3">
                               <div className="font-medium">{(quote as any).policyType || '—'}</div>

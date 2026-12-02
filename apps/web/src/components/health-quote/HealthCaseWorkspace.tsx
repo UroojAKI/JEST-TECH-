@@ -26,7 +26,9 @@ import { useAuthStore } from '../../store/auth-store';
 import { Address } from '../../types';
 import { apiClient } from '../../lib/api-client';
 import { useInsurers } from '../../hooks/useInsurers';
+import { usePincodeLookup } from '../../hooks/usePincodeLookup';
 import { healthApiError, healthQuotationRepository } from '../../repositories/health-quotation.repository';
+import { AgentSelector } from '../agents/AgentSelector';
 import {
   INDEMNITY_TYPE_OPTIONS,
   NOMINEE_RELATIONS,
@@ -249,6 +251,7 @@ export function HealthCaseWorkspace({ caseId }: { caseId: string }) {
             <p className="text-xs text-muted-foreground">
               {labelOf(PLAN_CATEGORIES, hc.planCategory)} • {labelOf(POLICY_FORMS, hc.policyForm)} • {`${(hc.customerSnapshot as any)?.firstName || hc.contact?.firstName || ''} ${(hc.customerSnapshot as any)?.lastName ?? hc.contact?.lastName ?? ''}`.trim()}
               {hc.lead ? ` • ${hc.lead.leadCode}` : ''}
+              {hc.agent ? ` • Agent: ${hc.agent?.user ? `${hc.agent.user.firstName} ${hc.agent.user.lastName}` : hc.agent?.agentCode || 'Assigned'}` : ''}
             </p>
           </div>
         </div>
@@ -394,11 +397,16 @@ export function HealthCaseWorkspace({ caseId }: { caseId: string }) {
 
           <div className="space-y-0.5">
             <div className="font-bold text-foreground text-sm">
-              {hc.contact?.firstName} {hc.contact?.lastName}
+              {`${(hc.customerSnapshot as any)?.firstName || hc.contact?.firstName || ''} ${(hc.customerSnapshot as any)?.lastName ?? hc.contact?.lastName ?? ''}`.trim()}
             </div>
             <div className="text-muted-foreground text-[11px] flex items-center gap-2 flex-wrap">
               {hc.contact?.phone && <span>📞 {hc.contact.phone}</span>}
               {hc.contact?.email && <span>✉️ {hc.contact.email}</span>}
+              {hc.agent && (
+                <span className="font-semibold text-primary">
+                  👤 Agent: {hc.agent?.user ? `${hc.agent.user.firstName} ${hc.agent.user.lastName}` : hc.agent?.agentCode || 'Assigned'}
+                </span>
+              )}
             </div>
           </div>
 
@@ -1138,11 +1146,24 @@ function EditLeftoverDetailsModal({
     state: addr.state || '',
     pincode: addr.pincode || '',
   });
+  const [assignedAgentId, setAssignedAgentId] = useState<string>(healthCase.agentId || healthCase.agent?.id || '');
+
+  const {
+    isLoading: isPincodeLoading,
+    infoMessage: pincodeInfoMessage,
+    isKarnataka: isPincodeKarnataka,
+    lookupPincode,
+  } = usePincodeLookup({
+    onAutoPopulate: ({ city, state }) => {
+      setForm((prev) => ({ ...prev, city, state }));
+    },
+  });
 
   React.useEffect(() => {
     if (isOpen) {
       const contactObj = healthCase.contact || {};
       const addrObj = (healthCase.addressSnapshot as any) || {};
+      setAssignedAgentId(healthCase.agentId || healthCase.agent?.id || '');
       setForm({
         panNumber: isMaskedPii(contactObj.panNumber) ? '' : contactObj.panNumber || '',
         aadhaarNumber: isMaskedPii(contactObj.aadhaarNumber) ? '' : contactObj.aadhaarNumber || '',
@@ -1227,6 +1248,7 @@ function EditLeftoverDetailsModal({
       occupation: form.occupation.trim() || undefined,
       annualIncome: form.annualIncome ? Number(form.annualIncome) : undefined,
       ...(addressPayload ? { address: addressPayload } : {}),
+      agentId: assignedAgentId || undefined,
     };
 
     onSubmit(payload);
@@ -1410,14 +1432,35 @@ function EditLeftoverDetailsModal({
               </div>
               <div>
                 <label className="block font-bold text-[11px] mb-1">Pincode</label>
-                <input
-                  type="text"
-                  maxLength={6}
-                  value={form.pincode}
-                  onChange={(e) => setForm({ ...form, pincode: e.target.value.replace(/\D/g, '').slice(0, 6) })}
-                  className={inputCls}
-                  placeholder="6-digit PIN"
-                />
+                <div className="relative">
+                  <input
+                    type="text"
+                    maxLength={6}
+                    value={form.pincode}
+                    onChange={(e) => {
+                      const val = e.target.value.replace(/\D/g, '').slice(0, 6);
+                      setForm({ ...form, pincode: val });
+                      lookupPincode(val);
+                    }}
+                    className={inputCls}
+                    placeholder="6-digit PIN"
+                  />
+                  {isPincodeLoading && (
+                    <div className="absolute right-2.5 top-2.5">
+                      <Loader2 className="w-3.5 h-3.5 animate-spin text-primary" />
+                    </div>
+                  )}
+                </div>
+                {pincodeInfoMessage && (
+                  <p className="text-[10px] text-amber-600 dark:text-amber-400 mt-1 leading-tight">
+                    {pincodeInfoMessage}
+                  </p>
+                )}
+                {isPincodeKarnataka && (
+                  <p className="text-[10px] text-emerald-600 dark:text-emerald-400 mt-1 leading-tight font-medium">
+                    ✓ Karnataka PIN code detected. City & State auto-populated.
+                  </p>
+                )}
               </div>
             </div>
           </div>
@@ -1451,6 +1494,18 @@ function EditLeftoverDetailsModal({
                 />
               </div>
             </div>
+          </div>
+
+          {/* Section 6: Agent Assignment */}
+          <div className="space-y-2 pt-2 border-t">
+            <span className="font-black text-[11px] text-muted-foreground uppercase tracking-wider">
+              Agent Assignment
+            </span>
+            <AgentSelector
+              value={assignedAgentId}
+              onChange={(id) => setAssignedAgentId(id)}
+              label="Assigned Agent"
+            />
           </div>
 
           <div className="pt-3 flex items-center justify-end gap-2 border-t">

@@ -26,6 +26,8 @@ import {
   toPayload,
 } from './healthFormConfig';
 import { FieldLabel, HealthFields, YesNo, inputCls } from './HealthFields';
+import { AgentSelector } from '../agents/AgentSelector';
+import { usePincodeLookup } from '../../hooks/usePincodeLookup';
 
 const STEPS = ['Proposer & KYC', 'Plan & Details', 'Insured Members', 'Review'];
 
@@ -136,6 +138,12 @@ export function HealthQuoteWizard({
   );
 
   // Proposer state (Step 0)
+  const [selectedAgentId, setSelectedAgentId] = useState<string>('');
+  const [selectedAgentCode, setSelectedAgentCode] = useState<string>('');
+  const [selectedAgentCodeSystem, setSelectedAgentCodeSystem] = useState<string>('');
+  const [isManualAgent, setIsManualAgent] = useState(false);
+  const [manualAgentDetails, setManualAgentDetails] = useState<{ name: string; code?: string; phone?: string } | null>(null);
+
   const [proposer, setProposer] = useState({
     firstName: '',
     lastName: '',
@@ -149,6 +157,17 @@ export function HealthQuoteWizard({
   const [occupation, setOccupation] = useState('');
   const [annualIncome, setAnnualIncome] = useState('');
   const [address, setAddress] = useState({ line1: '', line2: '', city: '', state: '', pincode: '' });
+
+  const {
+    isLoading: isPincodeLoading,
+    infoMessage: pincodeInfoMessage,
+    isKarnataka: isPincodeKarnataka,
+    lookupPincode,
+  } = usePincodeLookup({
+    onAutoPopulate: ({ city, state }) => {
+      setAddress((prev) => ({ ...prev, city, state }));
+    },
+  });
 
   // Plan state (Step 1)
   const [planCategory, setPlanCategory] = useState('');
@@ -582,6 +601,7 @@ export function HealthQuoteWizard({
         contactId: finalContactId,
         ...(shouldAttachCustomerId ? { customerId: initialCustomerId } : {}),
         ...(leadId ? { leadId } : {}),
+        ...(selectedAgentId ? { agentId: selectedAgentId } : {}),
         occupation,
         ...(annualIncome ? { annualIncome: Number(annualIncome) } : {}),
         address: effectiveAddress,
@@ -774,23 +794,73 @@ export function HealthQuoteWizard({
 
             <h3 className="font-bold text-xs pt-2">Communication Address (Optional)</h3>
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-              {(['line1', 'line2', 'city', 'state', 'pincode'] as const).map((k) => (
-                <input
-                  key={k}
-                  className={inputCls}
-                  placeholder={
-                    {
-                      line1: 'Address line 1 (Optional)',
-                      line2: 'Address line 2 (Optional)',
-                      city: 'City (Optional)',
-                      state: 'State (Optional)',
-                      pincode: 'Pincode (Optional)',
-                    }[k]
-                  }
-                  value={address[k]}
-                  onChange={(e) => setAddress({ ...address, [k]: e.target.value })}
-                />
-              ))}
+              {(['line1', 'line2', 'pincode', 'city', 'state'] as const).map((k) =>
+                k === 'pincode' ? (
+                  <div key={k} className="space-y-1">
+                    <div className="relative">
+                      <input
+                        className={`${inputCls} font-mono`}
+                        maxLength={6}
+                        placeholder="Pincode (Optional - 6 digits)"
+                        value={address.pincode}
+                        onChange={(e) => {
+                          const val = e.target.value.replace(/\D/g, '').slice(0, 6);
+                          setAddress((prev) => ({ ...prev, pincode: val }));
+                          lookupPincode(val);
+                        }}
+                      />
+                      {isPincodeLoading && (
+                        <div className="absolute right-2.5 top-2.5">
+                          <Loader2 className="w-3.5 h-3.5 animate-spin text-primary" />
+                        </div>
+                      )}
+                    </div>
+                    {pincodeInfoMessage && (
+                      <p className="text-[10px] text-amber-600 dark:text-amber-400 leading-tight">
+                        {pincodeInfoMessage}
+                      </p>
+                    )}
+                    {isPincodeKarnataka && (
+                      <p className="text-[10px] text-emerald-600 dark:text-emerald-400 leading-tight font-medium">
+                        ✓ Karnataka PIN code detected. City & State auto-populated.
+                      </p>
+                    )}
+                  </div>
+                ) : (
+                  <input
+                    key={k}
+                    className={inputCls}
+                    placeholder={
+                      {
+                        line1: 'Address line 1 (Optional)',
+                        line2: 'Address line 2 (Optional)',
+                        city: 'City (Optional)',
+                        state: 'State (Optional)',
+                      }[k]
+                    }
+                    value={address[k]}
+                    onChange={(e) => setAddress({ ...address, [k]: e.target.value })}
+                  />
+                ),
+              )}
+            </div>
+
+            <div className="space-y-1.5 pt-3 border-t border-border">
+              <AgentSelector
+                value={selectedAgentId}
+                onChange={(agentId, agentCode, codeSystem) => {
+                  setSelectedAgentId(agentId);
+                  setSelectedAgentCode(agentCode);
+                  setSelectedAgentCodeSystem(codeSystem || '');
+                }}
+                isManualAgent={isManualAgent}
+                manualAgentName={manualAgentDetails?.name}
+                onManualAgentChange={(manual, details) => {
+                  setIsManualAgent(manual);
+                  if (details) setManualAgentDetails(details);
+                }}
+                label="Authoritative Assigned Agent (Ownership & Commission)"
+              />
             </div>
           </>
         )}

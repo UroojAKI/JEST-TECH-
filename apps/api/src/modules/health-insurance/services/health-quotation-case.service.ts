@@ -45,11 +45,43 @@ const caseInclude = {
     },
   },
   lead: { select: { id: true, leadCode: true, title: true } },
+  agent: {
+    select: {
+      id: true,
+      agentCode: true,
+      userId: true,
+      user: {
+        select: {
+          id: true,
+          firstName: true,
+          lastName: true,
+          email: true,
+          phone: true,
+        },
+      },
+    },
+  },
   members: { orderBy: { createdAt: 'asc' as const } },
   quotations: {
     include: {
       motorPaymentRecord: true,
       policy: true,
+      agent: {
+        select: {
+          id: true,
+          agentCode: true,
+          userId: true,
+          user: {
+            select: {
+              id: true,
+              firstName: true,
+              lastName: true,
+              email: true,
+              phone: true,
+            },
+          },
+        },
+      },
     },
     orderBy: { createdAt: 'desc' as const },
   },
@@ -57,6 +89,22 @@ const caseInclude = {
     include: {
       motorPaymentRecord: true,
       policy: true,
+      agent: {
+        select: {
+          id: true,
+          agentCode: true,
+          userId: true,
+          user: {
+            select: {
+              id: true,
+              firstName: true,
+              lastName: true,
+              email: true,
+              phone: true,
+            },
+          },
+        },
+      },
     },
   },
   documents: true,
@@ -1021,6 +1069,19 @@ export class HealthQuotationCaseService {
     // Update customer snapshot to reflect current KYC presence
     const prevSnapshot = (healthCase.customerSnapshot as Record<string, any>) || {};
     const snapshotWithoutPii = { ...prevSnapshot };
+    let assignedAgentId: string | null | undefined = undefined;
+    if (dto.agentId !== undefined) {
+      if (dto.agentId) {
+        await this.tenantAuthService.assertAssignableAgent(dto.agentId, user);
+        const canonical = await this.agentIdentityResolver.validateAgentOwnership(dto.agentId, user.companyId);
+        assignedAgentId = canonical.id;
+        caseUpdates.agent = { connect: { id: canonical.id } };
+      } else {
+        assignedAgentId = null;
+        caseUpdates.agent = { disconnect: true };
+      }
+    }
+
     delete snapshotWithoutPii.panNumber;
     delete snapshotWithoutPii.aadhaarNumber;
     delete snapshotWithoutPii.proposerPan;
@@ -1051,6 +1112,7 @@ export class HealthQuotationCaseService {
         await this.prisma.quotation.update({
           where: { id: q.id },
           data: {
+            ...(assignedAgentId !== undefined ? { agentId: assignedAgentId } : {}),
             healthMetadata: {
               ...nextMeta,
               proposerEmail: updatedContact.email || prevMeta.proposerEmail,

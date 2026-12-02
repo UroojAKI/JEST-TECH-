@@ -1,6 +1,7 @@
 import { PrismaClient, PermissionCategory, RoleType, AccessScope, NotificationType, UserStatus } from '@prisma/client';
 import * as argon2 from 'argon2';
 import { seedKarnatakaRtos } from './seed-karnataka-rtos';
+import { seedKarnatakaPincodes } from './seed-karnataka-pincodes';
 import { seedMotorConfig } from './seed-motor-config';
 import { seedPartnerInsurers } from './seed-insurers';
 
@@ -924,6 +925,11 @@ async function main() {
     // 9. SEED AUTHORITATIVE RTO MASTER DIRECTORY (WP-04)
     // -------------------------------------------------------------------------
     await seedKarnatakaRtos(tx);
+
+    // -------------------------------------------------------------------------
+    // 9.1 SEED AUTHORITATIVE KARNATAKA PINCODE MASTER DIRECTORY
+    // -------------------------------------------------------------------------
+    await seedKarnatakaPincodes(tx);
 
     // -------------------------------------------------------------------------
     // 10. SEED STATUTORY MOTOR TARIFFS & CONFIGURATION (WP-01)
