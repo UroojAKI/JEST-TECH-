@@ -200,7 +200,7 @@ CREATE INDEX "loan_documents_loanCaseId_idx" ON "public"."loan_documents"("loanC
 CREATE INDEX "loan_documents_documentId_idx" ON "public"."loan_documents"("documentId");
 
 -- AddForeignKey
-ALTER TABLE "public"."loan_application_cases" ADD CONSTRAINT "loan_application_cases_companyId_fkey" FOREIGN KEY ("companyId") REFERENCES "public"."companies"("id") ON DELETE CASCADE ON UPDATE CASCADE;
+ALTER TABLE "public"."loan_application_cases" ADD CONSTRAINT "loan_application_cases_companyId_fkey" FOREIGN KEY ("companyId") REFERENCES "public"."Company"("id") ON DELETE CASCADE ON UPDATE CASCADE;
 ALTER TABLE "public"."loan_application_cases" ADD CONSTRAINT "loan_application_cases_contactId_fkey" FOREIGN KEY ("contactId") REFERENCES "public"."contacts"("id") ON DELETE RESTRICT ON UPDATE CASCADE;
 ALTER TABLE "public"."loan_application_cases" ADD CONSTRAINT "loan_application_cases_agentId_fkey" FOREIGN KEY ("agentId") REFERENCES "public"."agents"("id") ON DELETE SET NULL ON UPDATE CASCADE;
 ALTER TABLE "public"."loan_application_cases" ADD CONSTRAINT "loan_application_cases_agentExternalCodeId_fkey" FOREIGN KEY ("agentExternalCodeId") REFERENCES "public"."agent_external_codes"("id") ON DELETE SET NULL ON UPDATE CASCADE;
@@ -221,7 +221,7 @@ ALTER TABLE "public"."loan_lender_offers" ADD CONSTRAINT "loan_lender_offers_fac
 ALTER TABLE "public"."loan_add_ons" ADD CONSTRAINT "loan_add_ons_facilityId_fkey" FOREIGN KEY ("facilityId") REFERENCES "public"."loan_facilities"("id") ON DELETE CASCADE ON UPDATE CASCADE;
 
 -- AddForeignKey
-ALTER TABLE "public"."loan_documents" ADD CONSTRAINT "loan_documents_companyId_fkey" FOREIGN KEY ("companyId") REFERENCES "public"."companies"("id") ON DELETE CASCADE ON UPDATE CASCADE;
+ALTER TABLE "public"."loan_documents" ADD CONSTRAINT "loan_documents_companyId_fkey" FOREIGN KEY ("companyId") REFERENCES "public"."Company"("id") ON DELETE CASCADE ON UPDATE CASCADE;
 ALTER TABLE "public"."loan_documents" ADD CONSTRAINT "loan_documents_loanCaseId_fkey" FOREIGN KEY ("loanCaseId") REFERENCES "public"."loan_application_cases"("id") ON DELETE CASCADE ON UPDATE CASCADE;
 ALTER TABLE "public"."loan_documents" ADD CONSTRAINT "loan_documents_documentId_fkey" FOREIGN KEY ("documentId") REFERENCES "public"."documents"("id") ON DELETE CASCADE ON UPDATE CASCADE;
 
