@@ -3,7 +3,7 @@
 import React, { useState, useEffect } from 'react';
 import Link from 'next/link';
 import { AppShell } from '../../../components/layout/app-shell';
-import { Users, Plus, Key, Lock, Unlock, Search, Loader2, CheckCircle2, Copy, Eye, Phone } from 'lucide-react';
+import { Users, Plus, Key, Lock, Unlock, Search, Loader2, CheckCircle2, Copy, Eye, Phone, ChevronLeft, ChevronRight } from 'lucide-react';
 import { StatusBadge } from '../../../components/ui/status-badge';
 import { toast } from 'sonner';
 import { useAdminUsers } from '../../../hooks/useAdmin';
@@ -17,10 +17,14 @@ export default function UserManagementPage() {
   const [statusFilter, setStatusFilter] = useState<string>('ALL');
   const [searchQuery, setSearchQuery] = useState<string>('');
   const [debouncedSearch, setDebouncedSearch] = useState<string>('');
+  const [page, setPage] = useState<number>(1);
+  const [pageSize, setPageSize] = useState<number>(50);
+  const [viewAll, setViewAll] = useState<boolean>(false);
 
   useEffect(() => {
     const timer = setTimeout(() => {
       setDebouncedSearch(searchQuery);
+      setPage(1);
     }, 300);
     return () => clearTimeout(timer);
   }, [searchQuery]);
@@ -59,10 +63,27 @@ export default function UserManagementPage() {
   const [editPhoneValue, setEditPhoneValue] = useState('');
   const [isSavingPhone, setIsSavingPhone] = useState(false);
 
-  const { users, isLoading, isFetching, isError, updateUserStatus, updateUser, isUpdating } = useAdminUsers({
+  const {
+    users,
+    total,
+    totalPages,
+    isLoading,
+    isFetching,
+    isError,
+    updateUserStatus,
+    updateUser,
+    isUpdating,
+  } = useAdminUsers({
     status: statusFilter !== 'ALL' ? statusFilter : undefined,
     search: debouncedSearch || undefined,
+    page,
+    limit: pageSize,
+    viewAll,
   });
+
+  const userRows = Array.isArray(users) ? users : ((users as any)?.data || (users as any)?.items || []);
+  const totalUsersCount = total ?? userRows.length;
+  const computedTotalPages = totalPages ?? 1;
 
   if (isLoading && users.length === 0) {
     return (
@@ -472,7 +493,10 @@ export default function UserManagementPage() {
           ].map((view) => (
             <button
               key={view.id}
-              onClick={() => setStatusFilter(view.id)}
+              onClick={() => {
+                setStatusFilter(view.id);
+                setPage(1);
+              }}
               className={`px-3 py-1.5 rounded-md font-semibold transition-colors ${
                 statusFilter === view.id
                   ? 'bg-primary text-primary-foreground shadow'
@@ -484,15 +508,32 @@ export default function UserManagementPage() {
           ))}
         </div>
 
-        <div className="relative w-full sm:w-64">
-          <Search className="absolute left-3 top-2.5 h-3.5 w-3.5 text-muted-foreground" />
-          <input
-            type="text"
-            placeholder="Search by name, email, mobile, code..."
-            value={searchQuery}
-            onChange={(e) => setSearchQuery(e.target.value)}
-            className="w-full pl-8 pr-3 py-1.5 rounded-lg border bg-background text-xs focus:outline-none focus:ring-1 focus:ring-primary"
-          />
+        <div className="flex flex-wrap items-center gap-2">
+          <button
+            type="button"
+            onClick={() => {
+              setViewAll((prev) => !prev);
+              setPage(1);
+            }}
+            className={`px-3 py-1.5 rounded-lg border text-xs font-semibold transition-colors ${
+              viewAll
+                ? 'bg-primary text-primary-foreground border-primary shadow-xs'
+                : 'bg-background text-foreground hover:bg-accent'
+            }`}
+          >
+            {viewAll ? `Showing All (${totalUsersCount})` : `View All Users (${totalUsersCount})`}
+          </button>
+
+          <div className="relative w-full sm:w-64">
+            <Search className="absolute left-3 top-2.5 h-3.5 w-3.5 text-muted-foreground" />
+            <input
+              type="text"
+              placeholder="Search by name, email, mobile, code..."
+              value={searchQuery}
+              onChange={(e) => setSearchQuery(e.target.value)}
+              className="w-full pl-8 pr-3 py-1.5 rounded-lg border bg-background text-xs focus:outline-none focus:ring-1 focus:ring-primary"
+            />
+          </div>
         </div>
       </div>
 
@@ -513,7 +554,7 @@ export default function UserManagementPage() {
             </tr>
           </thead>
           <tbody className="divide-y">
-            {(Array.isArray(users) ? users : ((users as any)?.data || (users as any)?.items || [])).map((u: any) => (
+            {userRows.map((u: any) => (
               <tr key={u.id} className="hover:bg-accent/40">
                 <td className="p-3 font-mono font-bold text-primary">
                   <Link href={`/admin/users/${u.id}`} className="hover:underline text-primary flex items-center gap-1">
@@ -597,13 +638,69 @@ export default function UserManagementPage() {
                 </td>
               </tr>
             ))}
-            {(!users || users.length === 0) && (
+            {userRows.length === 0 && (
               <tr>
                 <td colSpan={9} className="p-4 text-center text-muted-foreground">No users found.</td>
               </tr>
             )}
           </tbody>
         </table>
+
+        {/* Pagination & View All Footer */}
+        {totalUsersCount > 0 && (
+          <div className="flex flex-col sm:flex-row items-center justify-between gap-3 px-4 py-3 border-t bg-muted/20 text-xs">
+            <div className="text-muted-foreground">
+              Showing{' '}
+              <span className="font-semibold text-foreground">
+                {viewAll ? 1 : (page - 1) * pageSize + 1}–{viewAll ? userRows.length : Math.min(page * pageSize, totalUsersCount)}
+              </span>{' '}
+              of <span className="font-semibold text-foreground">{totalUsersCount}</span> users
+            </div>
+
+            <div className="flex items-center gap-2">
+              {!viewAll && (
+                <>
+                  <label className="text-muted-foreground flex items-center gap-1.5">
+                    <span>Per page:</span>
+                    <select
+                      value={pageSize}
+                      onChange={(e) => {
+                        setPageSize(Number(e.target.value));
+                        setPage(1);
+                      }}
+                      className="px-2 py-1 rounded border bg-background text-xs font-medium"
+                    >
+                      <option value={25}>25</option>
+                      <option value={50}>50</option>
+                      <option value={100}>100</option>
+                    </select>
+                  </label>
+                  <button
+                    type="button"
+                    onClick={() => setPage((p) => Math.max(1, p - 1))}
+                    disabled={page <= 1 || isFetching}
+                    className="px-2.5 py-1 rounded border bg-background hover:bg-accent disabled:opacity-40 inline-flex items-center gap-1 font-medium"
+                  >
+                    <ChevronLeft className="h-3.5 w-3.5" />
+                    <span>Prev</span>
+                  </button>
+                  <span className="px-2 font-medium text-muted-foreground">
+                    Page {page} of {computedTotalPages}
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => setPage((p) => Math.min(computedTotalPages, p + 1))}
+                    disabled={page >= computedTotalPages || isFetching}
+                    className="px-2.5 py-1 rounded border bg-background hover:bg-accent disabled:opacity-40 inline-flex items-center gap-1 font-medium"
+                  >
+                    <span>Next</span>
+                    <ChevronRight className="h-3.5 w-3.5" />
+                  </button>
+                </>
+              )}
+            </div>
+          </div>
+        )}
       </div>
 
       {/* Admin Reset Password Modal */}

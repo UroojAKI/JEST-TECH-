@@ -165,4 +165,47 @@ describe('UserManagementPage mobile number workflow', () => {
       });
     });
   });
+
+  it('supports pagination and View All Users toggle to inspect all existing users', () => {
+    (useAdminUsers as any).mockReturnValue({
+      users: [
+        {
+          id: 'user-1',
+          employeeCode: 'EMP-000047',
+          firstName: 'Asha',
+          lastName: 'Verma',
+          email: 'asha@example.com',
+          phone: '1234567890',
+          role: 'AGENT',
+          status: 'ACTIVE',
+          collectContacts: false,
+        },
+      ],
+      total: 75,
+      page: 1,
+      limit: 50,
+      totalPages: 2,
+      isLoading: false,
+      isFetching: false,
+      isError: false,
+      updateUserStatus: vi.fn(),
+      updateUser: updateUserMock,
+      isUpdating: false,
+    });
+
+    render(<UserManagementPage />);
+
+    expect(screen.getByText(/Page 1 of 2/i)).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /View All Users \(75\)/i })).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('button', { name: /Next/i }));
+    expect(useAdminUsers).toHaveBeenLastCalledWith(
+      expect.objectContaining({ page: 2, limit: 50, viewAll: false }),
+    );
+
+    fireEvent.click(screen.getByRole('button', { name: /View All Users \(75\)/i }));
+    expect(useAdminUsers).toHaveBeenLastCalledWith(
+      expect.objectContaining({ page: 1, viewAll: true }),
+    );
+  });
 });

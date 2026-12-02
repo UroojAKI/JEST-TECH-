@@ -470,6 +470,73 @@ export const adminRepository = {
     return response.data;
   },
 
+  async getUsersPage(params?: {
+    status?: string;
+    role?: string;
+    search?: string;
+    limit?: number;
+    page?: number;
+    sortBy?: string;
+    sortOrder?: 'asc' | 'desc';
+    viewAll?: boolean;
+  }): Promise<{ items: UserItem[]; total: number; page: number; limit: number; totalPages: number }> {
+    const extract = (raw: any, reqPage: number, reqLimit: number) => {
+      if (Array.isArray(raw)) {
+        return {
+          items: raw as UserItem[],
+          total: raw.length,
+          page: reqPage,
+          limit: reqLimit,
+          totalPages: 1,
+        };
+      }
+      const items: UserItem[] = Array.isArray(raw?.items)
+        ? raw.items
+        : Array.isArray(raw?.data)
+          ? raw.data
+          : [];
+      const total = Number(raw?.total ?? raw?.meta?.total ?? items.length) || items.length;
+      const limit = Number(raw?.limit ?? raw?.meta?.limit ?? reqLimit) || reqLimit;
+      const page = Number(raw?.page ?? raw?.meta?.page ?? reqPage) || reqPage;
+      const totalPages =
+        Number(raw?.totalPages ?? raw?.meta?.totalPages) ||
+        Math.max(1, Math.ceil(total / Math.max(1, limit)));
+      return { items, total, page, limit, totalPages };
+    };
+
+    if (params?.viewAll) {
+      const { viewAll: _ignored, ...baseParams } = params;
+      const firstRes = await apiClient.get('/users', {
+        params: { ...baseParams, page: 1, limit: 100 },
+      });
+      const first = extract(firstRes.data, 1, 100);
+      const allItems = [...first.items];
+      const maxPages = Math.min(first.totalPages, 25);
+      for (let nextPage = 2; nextPage <= maxPages; nextPage++) {
+        const nextRes = await apiClient.get('/users', {
+          params: { ...baseParams, page: nextPage, limit: 100 },
+        });
+        const nextData = extract(nextRes.data, nextPage, 100);
+        allItems.push(...nextData.items);
+      }
+      return {
+        items: allItems,
+        total: first.total || allItems.length,
+        page: 1,
+        limit: allItems.length || 100,
+        totalPages: 1,
+      };
+    }
+
+    const reqPage = params?.page ?? 1;
+    const reqLimit = params?.limit ?? 50;
+    const { viewAll: _unused, ...queryParams } = params ?? {};
+    const response = await apiClient.get('/users', {
+      params: { ...queryParams, page: reqPage, limit: reqLimit },
+    });
+    return extract(response.data, reqPage, reqLimit);
+  },
+
   async getUsers(params?: { status?: string; role?: string; search?: string; limit?: number; page?: number }): Promise<UserItem[]> {
     const response = await apiClient.get('/users', { params });
     // Handle both flat array and paginated { items/data: [], total, page } responses
