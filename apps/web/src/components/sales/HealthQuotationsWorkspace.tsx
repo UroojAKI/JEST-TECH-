@@ -55,9 +55,9 @@ export function HealthQuotationsWorkspace() {
       const term = searchQuery.toLowerCase();
       result = result.filter((c: any) => 
         String(c.caseCode || '').toLowerCase().includes(term) ||
-        String(c.contact?.firstName || '').toLowerCase().includes(term) ||
-        String(c.contact?.lastName || '').toLowerCase().includes(term) ||
-        String(c.contact?.phone || '').includes(term)
+        String((c.customerSnapshot as any)?.firstName || c.contact?.firstName || '').toLowerCase().includes(term) ||
+        String((c.customerSnapshot as any)?.lastName ?? c.contact?.lastName ?? '').toLowerCase().includes(term) ||
+        String((c.customerSnapshot as any)?.phone || c.contact?.phone || '').includes(term)
       );
     }
     
@@ -170,8 +170,8 @@ export function HealthQuotationsWorkspace() {
       ) : (
         <div className="space-y-6">
           {filteredCases.map((hc: any) => {
-            const customerName = `${hc.contact?.firstName || ''} ${hc.contact?.lastName || ''}`.trim() || 'Prospect Customer';
-            const mobile = hc.contact?.phone || 'No phone';
+            const customerName = `${(hc.customerSnapshot as any)?.firstName || hc.contact?.firstName || ''} ${(hc.customerSnapshot as any)?.lastName ?? hc.contact?.lastName ?? ''}`.trim() || 'Prospect Customer';
+            const mobile = (hc.customerSnapshot as any)?.phone || hc.contact?.phone || 'No phone';
             const quotes = hc.quotations || [];
             return (
               <div key={hc.id} className="rounded-xl border bg-card p-5 space-y-4">

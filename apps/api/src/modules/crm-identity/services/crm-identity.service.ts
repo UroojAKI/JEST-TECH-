@@ -9,6 +9,10 @@ import {
 import { PrismaService } from '../../../database/prisma.service';
 import { Prisma } from '@prisma/client';
 import {
+  arePersonNamesCompatible,
+  isPlaceholderPersonName,
+} from '../../../common/utils/identity-name.util';
+import {
   IdentityMatch,
   ResolveIdentityParams,
   EnsureIdentityParams,
@@ -706,14 +710,7 @@ export class CrmIdentityService {
   }
 
   isPlaceholderName(firstName?: string | null, lastName?: string | null): boolean {
-    const norm = (firstName || '').trim().toLowerCase();
-    return (
-      !norm ||
-      norm === 'provisional' ||
-      norm === 'unknown' ||
-      norm === 'prospect' ||
-      (norm === 'customer' && !lastName)
-    );
+    return isPlaceholderPersonName(firstName, lastName);
   }
 
   isNameCompatible(
@@ -722,15 +719,11 @@ export class CrmIdentityService {
     incomingFirst?: string | null,
     incomingLast?: string | null,
   ): boolean {
-    if (this.isPlaceholderName(incomingFirst, incomingLast) || this.isPlaceholderName(existingFirst, existingLast)) {
-      return true;
-    }
-    const clean = (s?: string | null) => (s || '').toLowerCase().replace(/[^a-z0-9]/g, ' ').trim();
-    const eFull = `${clean(existingFirst)} ${clean(existingLast)}`.trim();
-    const iFull = `${clean(incomingFirst)} ${clean(incomingLast)}`.trim();
-    if (eFull === iFull) return true;
-    const eWords = eFull.split(/\s+/).filter((w) => w.length > 2);
-    const iWords = iFull.split(/\s+/).filter((w) => w.length > 2);
-    return iWords.some((w) => eWords.includes(w));
+    return arePersonNamesCompatible(
+      existingFirst,
+      existingLast,
+      incomingFirst,
+      incomingLast,
+    );
   }
 }

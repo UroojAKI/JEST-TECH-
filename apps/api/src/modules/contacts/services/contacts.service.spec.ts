@@ -194,6 +194,58 @@ describe('ContactsService', () => {
     ).rejects.toThrow(ConflictException);
   });
 
+  it('allows creating a family member contact with the same phone when the name differs', async () => {
+    repository.findByPhone.mockResolvedValue({
+      id: 'existing-father',
+      firstName: 'Sadashiv',
+      lastName: 'Koli',
+    });
+    repository.findByEmail.mockResolvedValue(null);
+    repository.generateContactCode.mockResolvedValue('CONT-SON-001');
+    repository.create.mockResolvedValue({
+      id: 'contact-son-1',
+      contactCode: 'CONT-SON-001',
+      firstName: 'SHITAL SADASHIV',
+      lastName: 'KOLI',
+      phone: '9972139810',
+    });
+
+    const created = await service.create(
+      {
+        type: 'INDIVIDUAL' as any,
+        firstName: 'SHITAL SADASHIV',
+        lastName: 'KOLI',
+        phone: '9972139810',
+      },
+      'user-1',
+    );
+
+    expect(created.id).toBe('contact-son-1');
+    expect(repository.create).toHaveBeenCalled();
+  });
+
+  it('rejects duplicate phone creation when the existing contact has a compatible name', async () => {
+    repository.findByPhone.mockResolvedValue({
+      id: 'existing-father',
+      firstName: 'Sadashiv',
+      lastName: 'Koli',
+    });
+
+    await expect(
+      service.create(
+        {
+          type: 'INDIVIDUAL' as any,
+          firstName: 'Sadashiv',
+          lastName: 'Koli',
+          phone: '9972139810',
+        },
+        'user-1',
+      ),
+    ).rejects.toThrow(ConflictException);
+
+    expect(repository.create).not.toHaveBeenCalled();
+  });
+
   it('keeps the authenticated creator separate from the canonical assigned Agent', async () => {
     repository.findByPhone.mockResolvedValue(null);
     repository.findByEmail.mockResolvedValue(null);

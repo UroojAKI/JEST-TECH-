@@ -17,6 +17,7 @@ import { VehicleCategory } from '@prisma/client';
 import { TenantResourceAuthorizationService } from '../../../auth/services/tenant-resource-authorization.service';
 import { AgentIdentityResolverService } from '../../../agents/agent-identity-resolver.service';
 import { CrmIdentityService } from '../../../crm-identity/services/crm-identity.service';
+import { arePersonNamesCompatible } from '../../../../common/utils/identity-name.util';
 import { Optional } from '@nestjs/common';
 
 @Injectable()
@@ -220,9 +221,29 @@ export class CreateMotorQuotationCommand {
     }
 
     // ── 2. Contact Resolution (Tenant-Scoped) ──
+    const proposer = dto.proposerDetails || {};
     let contactId = dto.contactId;
     if (contactId) {
       await this.tenantAuthService.assertTenantResource('Contact', contactId, user);
+      const rawIncomingName = String(proposer['customerName'] || '').trim();
+      if (
+        rawIncomingName &&
+        !dto.customerId &&
+        !dto.caseId &&
+        !dto.renewalOfPolicyId &&
+        !dto.leadId
+      ) {
+        const linkedContact = await this.prisma.contact.findFirst({
+          where: { id: contactId, companyId, deletedAt: null },
+          select: { id: true, firstName: true, lastName: true },
+        });
+        if (
+          linkedContact &&
+          !this.isNameCompatible(linkedContact.firstName, linkedContact.lastName, rawIncomingName)
+        ) {
+          contactId = undefined;
+        }
+      }
     } else if (dto.leadId) {
       const lead = await this.prisma.lead.findFirst({
         where: { id: dto.leadId, companyId, deletedAt: null },
@@ -230,8 +251,6 @@ export class CreateMotorQuotationCommand {
       });
       contactId = lead?.contactId || undefined;
     }
-
-    const proposer = dto.proposerDetails || {};
 
     // MOTOR-0042: Server-side validation for mobile, email, PAN, and lead source
     if (proposer['mobileNumber']) {
@@ -1137,26 +1156,12 @@ export class CreateMotorQuotationCommand {
     incomingFullName?: string | null,
   ): boolean {
     if (!incomingFullName) return true;
-    const norm = (s?: string | null) =>
-      (s || '').toLowerCase().replace(/[^a-z0-9]/g, ' ').trim();
-    const eFirst = norm(existingFirst);
-    const eLast = norm(existingLast);
-    const incFull = norm(incomingFullName);
-
-    const isPlaceholder = (f: string, l: string) =>
-      !f ||
-      f === 'provisional' ||
-      f === 'unknown' ||
-      f === 'prospect' ||
-      (f === 'customer' && !l);
-    if (isPlaceholder(eFirst, eLast)) return true;
-
-    const existingFull = `${eFirst} ${eLast}`.trim();
-    if (existingFull === incFull) return true;
-
-    const existingWords = existingFull.split(/\s+/).filter((w) => w.length > 2);
-    const incomingWords = incFull.split(/\s+/).filter((w) => w.length > 2);
-
-    return incomingWords.some((w) => existingWords.includes(w));
+    const parts = incomingFullName.trim().split(/\s+/);
+    return arePersonNamesCompatible(
+      existingFirst,
+      existingLast,
+      parts[0],
+      parts.slice(1).join(' '),
+    );
   }
 }

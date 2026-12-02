@@ -19,6 +19,7 @@ import {
   RENEWAL_FIELDS,
   SECTION_A_FIELDS,
   initialValues,
+  isIdentityNameCompatible,
   isMaskedPii,
   labelOf,
   missingRequired,
@@ -26,6 +27,7 @@ import {
 } from './healthFormConfig';
 import { FieldLabel, HealthFields, YesNo, inputCls } from './HealthFields';
 import { AgentSelector } from '../agents/AgentSelector';
+import { usePincodeLookup } from '../../hooks/usePincodeLookup';
 
 const STEPS = ['Proposer & KYC', 'Plan & Details', 'Insured Members', 'Review'];
 
@@ -107,10 +109,12 @@ const syncMembersWithCount = (
 const isMultiMemberPlan = (cat?: string) => cat === 'FAMILY_FLOATER' || cat === 'GROUP_CORPORATE';
 
 export function HealthQuoteWizard({
+  customerId: initialCustomerId,
   contactId: initialContactId,
   leadId,
   renewPolicyId,
 }: {
+  customerId?: string;
   contactId?: string;
   leadId?: string;
   renewPolicyId?: string;
@@ -153,6 +157,17 @@ export function HealthQuoteWizard({
   const [occupation, setOccupation] = useState('');
   const [annualIncome, setAnnualIncome] = useState('');
   const [address, setAddress] = useState({ line1: '', line2: '', city: '', state: '', pincode: '' });
+
+  const {
+    isLoading: isPincodeLoading,
+    infoMessage: pincodeInfoMessage,
+    isKarnataka: isPincodeKarnataka,
+    lookupPincode,
+  } = usePincodeLookup({
+    onAutoPopulate: ({ city, state }) => {
+      setAddress((prev) => ({ ...prev, city, state }));
+    },
+  });
 
   // Plan state (Step 1)
   const [planCategory, setPlanCategory] = useState('');
@@ -214,6 +229,12 @@ export function HealthQuoteWizard({
     }
   }, [renewalPolicy, renewPolicyId, initialContactId]);
 
+  const { data: customerRecord, isLoading: isLoadingCustomer } = useQuery({
+    queryKey: ['health-customer', initialCustomerId],
+    queryFn: () => (initialCustomerId ? healthQuotationRepository.getCustomer(initialCustomerId) : null),
+    enabled: Boolean(initialCustomerId),
+  });
+
   const contactIdForPrefill = resolvedContactId || initialContactId;
   const { data: contact, isLoading: isLoadingContact } = useQuery({
     queryKey: ['health-contact', contactIdForPrefill],
@@ -227,34 +248,52 @@ export function HealthQuoteWizard({
     enabled: Boolean(leadId),
   });
 
-  // Prefill from Contact
+  // Authoritative Customer-first prefill: when launched from Customer 360 (customerId present),
+  // Customer identity is authoritative and never overwritten by a stale/mismatched Contact record.
   useEffect(() => {
-    if (contact) {
+    const contactMatchesCustomer =
+      !customerRecord ||
+      !contact ||
+      isIdentityNameCompatible(
+        customerRecord.firstName,
+        customerRecord.lastName,
+        contact.firstName,
+        contact.lastName,
+      );
+
+    const safeContact = contactMatchesCustomer ? contact : null;
+    if (customerRecord && contact && !contactMatchesCustomer) {
+      setResolvedContactId(undefined);
+    } else if (safeContact?.id) {
+      setResolvedContactId(safeContact.id);
+    }
+
+    const primarySource = customerRecord || safeContact;
+    if (primarySource) {
+      const srcPan = customerRecord?.panNumber || safeContact?.panNumber;
+      const srcAadhaar = customerRecord?.aadhaarNumber || safeContact?.aadhaarNumber;
       setProposer((prev) => ({
-        firstName: contact.firstName || prev.firstName,
-        lastName: contact.lastName || prev.lastName,
-        phone: contact.phone || contact.mobile || prev.phone,
-        email: contact.email || prev.email,
-        panNumber: isMaskedPii(contact.panNumber) ? prev.panNumber : contact.panNumber || prev.panNumber,
-        aadhaarNumber: isMaskedPii(contact.aadhaarNumber) ? prev.aadhaarNumber : contact.aadhaarNumber || prev.aadhaarNumber,
-        gender: contact.gender || prev.gender,
-        dateOfBirth: contact.dateOfBirth ? String(contact.dateOfBirth).slice(0, 10) : prev.dateOfBirth,
+        firstName: (customerRecord?.firstName ?? safeContact?.firstName) || prev.firstName,
+        lastName: (customerRecord ? (customerRecord.lastName || '') : safeContact?.lastName) ?? prev.lastName,
+        phone: (customerRecord?.mobile || safeContact?.phone || safeContact?.mobile) || prev.phone,
+        email: (customerRecord?.email || safeContact?.email) || prev.email,
+        panNumber: isMaskedPii(srcPan) ? prev.panNumber : srcPan || prev.panNumber,
+        aadhaarNumber: isMaskedPii(srcAadhaar) ? prev.aadhaarNumber : srcAadhaar || prev.aadhaarNumber,
+        gender: safeContact?.gender || prev.gender,
+        dateOfBirth: safeContact?.dateOfBirth ? String(safeContact.dateOfBirth).slice(0, 10) : prev.dateOfBirth,
       }));
       setAddress((prev) => ({
-        line1: contact.addressLine1 || contact.address || prev.line1,
-        line2: contact.addressLine2 || prev.line2,
-        city: contact.city || prev.city,
-        state: contact.state || prev.state,
-        pincode: contact.pincode || prev.pincode,
+        line1: (customerRecord?.addressLine1 || safeContact?.addressLine1 || safeContact?.address) || prev.line1,
+        line2: (customerRecord?.addressLine2 || safeContact?.addressLine2) || prev.line2,
+        city: (customerRecord?.city || safeContact?.city) || prev.city,
+        state: (customerRecord?.state || safeContact?.state) || prev.state,
+        pincode: (customerRecord?.pincode || safeContact?.pincode) || prev.pincode,
       }));
-      if (contact.occupation && OCCUPATIONS.some((o) => o.value === contact.occupation)) {
-        setOccupation(contact.occupation);
-      }
-      if (contact.id) {
-        setResolvedContactId(contact.id);
+      if (safeContact?.occupation && OCCUPATIONS.some((o) => o.value === safeContact.occupation)) {
+        setOccupation(safeContact.occupation);
       }
     }
-  }, [contact]);
+  }, [customerRecord, contact]);
 
   // Prefill from Lead Context
   useEffect(() => {
@@ -488,6 +527,14 @@ export function HealthQuoteWizard({
         (cleanPhone ? `${cleanPhone}@health.internal` : undefined);
 
       let finalContactId = resolvedContactId;
+      if (
+        finalContactId &&
+        contact &&
+        proposer.firstName.trim() &&
+        !isIdentityNameCompatible(contact.firstName, contact.lastName, proposer.firstName, proposer.lastName)
+      ) {
+        finalContactId = undefined;
+      }
       if (!finalContactId && leadContext?.contactId) {
         finalContactId = leadContext.contactId;
         setResolvedContactId(finalContactId);
@@ -538,10 +585,21 @@ export function HealthQuoteWizard({
         isSmoker: Boolean(m.isSmoker),
       }));
 
+      const shouldAttachCustomerId =
+        Boolean(initialCustomerId) &&
+        (!customerRecord ||
+          isIdentityNameCompatible(
+            customerRecord.firstName,
+            customerRecord.lastName,
+            proposer.firstName,
+            proposer.lastName,
+          ));
+
       const created = await healthQuotationRepository.createCase({
         planCategory,
         policyForm,
         contactId: finalContactId,
+        ...(shouldAttachCustomerId ? { customerId: initialCustomerId } : {}),
         ...(leadId ? { leadId } : {}),
         ...(selectedAgentId ? { agentId: selectedAgentId } : {}),
         occupation,
@@ -595,7 +653,7 @@ export function HealthQuoteWizard({
           <div>
             <h1 className="text-lg font-black text-foreground">Generate Health Quotation</h1>
             <p className="text-xs text-muted-foreground">
-              {(isLoadingContact || isLoadingRenewalPolicy) ? (
+              {(isLoadingCustomer || isLoadingContact || isLoadingRenewalPolicy) ? (
                 'Loading customer details...'
               ) : proposer.firstName || proposer.phone ? (
                 `${proposer.firstName} ${proposer.lastName || ''} • ${proposer.phone}`
@@ -736,23 +794,73 @@ export function HealthQuoteWizard({
 
             <h3 className="font-bold text-xs pt-2">Communication Address (Optional)</h3>
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-              {(['line1', 'line2', 'city', 'state', 'pincode'] as const).map((k) => (
-                <input
-                  key={k}
-                  className={inputCls}
-                  placeholder={
-                    {
-                      line1: 'Address line 1 (Optional)',
-                      line2: 'Address line 2 (Optional)',
-                      city: 'City (Optional)',
-                      state: 'State (Optional)',
-                      pincode: 'Pincode (Optional)',
-                    }[k]
-                  }
-                  value={address[k]}
-                  onChange={(e) => setAddress({ ...address, [k]: e.target.value })}
-                />
-              ))}
+              {(['line1', 'line2', 'pincode', 'city', 'state'] as const).map((k) =>
+                k === 'pincode' ? (
+                  <div key={k} className="space-y-1">
+                    <div className="relative">
+                      <input
+                        className={`${inputCls} font-mono`}
+                        maxLength={6}
+                        placeholder="Pincode (Optional - 6 digits)"
+                        value={address.pincode}
+                        onChange={(e) => {
+                          const val = e.target.value.replace(/\D/g, '').slice(0, 6);
+                          setAddress((prev) => ({ ...prev, pincode: val }));
+                          lookupPincode(val);
+                        }}
+                      />
+                      {isPincodeLoading && (
+                        <div className="absolute right-2.5 top-2.5">
+                          <Loader2 className="w-3.5 h-3.5 animate-spin text-primary" />
+                        </div>
+                      )}
+                    </div>
+                    {pincodeInfoMessage && (
+                      <p className="text-[10px] text-amber-600 dark:text-amber-400 leading-tight">
+                        {pincodeInfoMessage}
+                      </p>
+                    )}
+                    {isPincodeKarnataka && (
+                      <p className="text-[10px] text-emerald-600 dark:text-emerald-400 leading-tight font-medium">
+                        ✓ Karnataka PIN code detected. City & State auto-populated.
+                      </p>
+                    )}
+                  </div>
+                ) : (
+                  <input
+                    key={k}
+                    className={inputCls}
+                    placeholder={
+                      {
+                        line1: 'Address line 1 (Optional)',
+                        line2: 'Address line 2 (Optional)',
+                        city: 'City (Optional)',
+                        state: 'State (Optional)',
+                      }[k]
+                    }
+                    value={address[k]}
+                    onChange={(e) => setAddress({ ...address, [k]: e.target.value })}
+                  />
+                ),
+              )}
+            </div>
+
+            <div className="space-y-1.5 pt-3 border-t border-border">
+              <AgentSelector
+                value={selectedAgentId}
+                onChange={(agentId, agentCode, codeSystem) => {
+                  setSelectedAgentId(agentId);
+                  setSelectedAgentCode(agentCode);
+                  setSelectedAgentCodeSystem(codeSystem || '');
+                }}
+                isManualAgent={isManualAgent}
+                manualAgentName={manualAgentDetails?.name}
+                onManualAgentChange={(manual, details) => {
+                  setIsManualAgent(manual);
+                  if (details) setManualAgentDetails(details);
+                }}
+                label="Authoritative Assigned Agent (Ownership & Commission)"
+              />
             </div>
 
             <div className="space-y-1.5 pt-3 border-t border-border">

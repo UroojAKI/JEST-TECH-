@@ -274,6 +274,21 @@ describe('CrmIdentityService', () => {
       expect(result.status).toBe('MATCH');
       expect(result.contact.id).toBe('con-prashant');
     });
+
+    it('returns NEW when son shares father name as middle name and same phone number', async () => {
+      mockPrisma.contact.findMany.mockResolvedValue([
+        { id: 'con-father', firstName: 'Sadashiv', lastName: 'Koli', phone: '9972139810', email: null },
+      ]);
+
+      const result = await service.resolveIdentity({
+        companyId: 'org-1',
+        phone: '9972139810',
+        firstName: 'SHITAL SADASHIV',
+        lastName: 'KOLI',
+      });
+
+      expect(result.status).toBe('NEW');
+    });
   });
 
   describe('Transactional Link Guarantee & Unique Code Generation', () => {

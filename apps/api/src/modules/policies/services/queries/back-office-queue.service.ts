@@ -371,9 +371,16 @@ export class BackOfficeQueueService {
         // Track issued policies; only include them when explicitly querying status=ISSUED
         if (q.policy) {
           const searchTerm = String(params?.search || '').toLowerCase().trim();
+          const healthSnap = (q.healthCase as any)?.customerSnapshot;
+          const healthSnapName = healthSnap
+            ? `${healthSnap.firstName || ''} ${healthSnap.lastName || ''}`.trim()
+            : '';
           const issuedProposer =
             (q.motorMetadata as any)?.proposerDetails?.customerName ||
-            (q.case as any)?.customerSnapshot?.customerName;
+            (q.case as any)?.customerSnapshot?.customerName ||
+            healthSnap?.customerName ||
+            healthSnapName ||
+            undefined;
           const issuedSearchFields = [
             q.quotationCode, q.contact?.firstName, q.contact?.lastName,
             issuedProposer,
@@ -715,12 +722,17 @@ export class BackOfficeQueueService {
         const motorProposer = (q.motorMetadata as any)?.proposerDetails;
         const caseCustomer = (q.case as any)?.customerSnapshot;
         const healthCustomer = (q.healthCase as any)?.customerSnapshot;
+        const healthSnapFullName = healthCustomer
+          ? `${healthCustomer.firstName || ''} ${healthCustomer.lastName || ''}`.trim()
+          : '';
         const proposerName =
           motorProposer?.customerName ||
           caseCustomer?.customerName ||
           caseCustomer?.name ||
           healthCustomer?.customerName ||
-          healthCustomer?.name;
+          healthCustomer?.name ||
+          healthSnapFullName ||
+          undefined;
 
         const contactName = q.contact
           ? `${q.contact.firstName || ''} ${q.contact.lastName || ''}`.trim() ||

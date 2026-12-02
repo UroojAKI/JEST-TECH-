@@ -19,11 +19,17 @@ export class PolicyMapper {
     dto.createdAt = p.createdAt;
     dto.updatedAt = p.updatedAt;
 
+    const healthSnap = (p.quotation as any)?.healthCase?.customerSnapshot;
+    const healthSnapName = healthSnap
+      ? healthSnap.customerName ||
+        `${healthSnap.firstName || ''} ${healthSnap.lastName || ''}`.trim()
+      : null;
     const rawProposer =
       (p as any).motorMetadata?.proposerDetails?.customerName ||
       (p.quotation as any)?.motorMetadata?.proposerDetails?.customerName ||
       (p as any).proposerDetails?.customerName ||
-      (p.quotation as any)?.proposerDetails?.customerName;
+      (p.quotation as any)?.proposerDetails?.customerName ||
+      healthSnapName;
     const proposerName = rawProposer
       ? String(rawProposer).replace(/\u00a0/g, ' ').trim()
       : null;

@@ -8,6 +8,51 @@ export type Option = { value: string; label: string };
 
 export const isMaskedPii = (value?: string | null) => Boolean(value && /X{2,}/i.test(value));
 
+export const isPlaceholderPersonName = (firstName?: string | null, lastName?: string | null): boolean => {
+  const norm = (firstName || '').trim().toLowerCase();
+  return !norm || norm === 'provisional' || norm === 'unknown' || norm === 'prospect' || (norm === 'customer' && !lastName);
+};
+
+export const isIdentityNameCompatible = (
+  existingFirst?: string | null,
+  existingLast?: string | null,
+  incomingFirst?: string | null,
+  incomingLast?: string | null,
+): boolean => {
+  if (isPlaceholderPersonName(existingFirst, existingLast) || isPlaceholderPersonName(incomingFirst, incomingLast)) {
+    return true;
+  }
+  const clean = (s?: string | null) => (s || '').toLowerCase().replace(/[^a-z0-9]/g, ' ').trim();
+  const eFull = `${clean(existingFirst)} ${clean(existingLast)}`.trim();
+  const iFull = `${clean(incomingFirst)} ${clean(incomingLast)}`.trim();
+  if (!eFull || !iFull || eFull === iFull) return true;
+
+  const eTokens = eFull.split(/\s+/).filter(Boolean);
+  const iTokens = iFull.split(/\s+/).filter(Boolean);
+  if (eTokens.length === 0 || iTokens.length === 0) return true;
+
+  if (eTokens.length === iTokens.length && eTokens.every((t) => iTokens.includes(t))) {
+    return true;
+  }
+
+  const eFirst = eTokens[0];
+  const iFirst = iTokens[0];
+  const eLast = eTokens[eTokens.length - 1];
+  const iLast = iTokens[iTokens.length - 1];
+
+  const firstTokensMatch =
+    eFirst === iFirst ||
+    (eTokens.length > 1 &&
+      iTokens.length > 1 &&
+      eLast === iLast &&
+      ((eFirst.length === 1 && iFirst.startsWith(eFirst)) ||
+        (iFirst.length === 1 && eFirst.startsWith(iFirst))));
+
+  if (!firstTokensMatch) return false;
+  if (eTokens.length > 1 && iTokens.length > 1 && eLast !== iLast) return false;
+  return true;
+};
+
 export type FieldType = 'text' | 'number' | 'select' | 'multiselect' | 'boolean' | 'date';
 
 export interface FieldSpec {

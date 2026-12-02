@@ -250,7 +250,7 @@ export function HealthCaseWorkspace({ caseId }: { caseId: string }) {
           <div>
             <h1 className="text-lg font-black">{hc.caseCode}</h1>
             <p className="text-xs text-muted-foreground">
-              {labelOf(PLAN_CATEGORIES, hc.planCategory)} • {labelOf(POLICY_FORMS, hc.policyForm)} • {hc.contact?.firstName} {hc.contact?.lastName}
+              {labelOf(PLAN_CATEGORIES, hc.planCategory)} • {labelOf(POLICY_FORMS, hc.policyForm)} • {`${(hc.customerSnapshot as any)?.firstName || hc.contact?.firstName || ''} ${(hc.customerSnapshot as any)?.lastName ?? hc.contact?.lastName ?? ''}`.trim()}
               {hc.lead ? ` • ${hc.lead.leadCode}` : ''}
               {hc.agent ? ` • Agent: ${hc.agent?.user ? `${hc.agent.user.firstName} ${hc.agent.user.lastName}` : hc.agent?.agentCode || 'Assigned'}` : ''}
             </p>
@@ -398,7 +398,7 @@ export function HealthCaseWorkspace({ caseId }: { caseId: string }) {
 
           <div className="space-y-0.5">
             <div className="font-bold text-foreground text-sm">
-              {hc.contact?.firstName} {hc.contact?.lastName}
+              {`${(hc.customerSnapshot as any)?.firstName || hc.contact?.firstName || ''} ${(hc.customerSnapshot as any)?.lastName ?? hc.contact?.lastName ?? ''}`.trim()}
             </div>
             <div className="text-muted-foreground text-[11px] flex items-center gap-2 flex-wrap">
               {hc.contact?.phone && <span>📞 {hc.contact.phone}</span>}

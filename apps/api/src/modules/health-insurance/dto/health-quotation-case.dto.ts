@@ -217,6 +217,11 @@ export class CreateHealthQuotationCaseDto {
   @IsUUID()
   contactId: string;
 
+  @ApiPropertyOptional({ description: 'Originating customer ID when launched from Customer 360' })
+  @IsOptional()
+  @IsUUID()
+  customerId?: string;
+
   @ApiPropertyOptional({ description: 'Originating lead ID' })
   @IsOptional()
   @IsUUID()

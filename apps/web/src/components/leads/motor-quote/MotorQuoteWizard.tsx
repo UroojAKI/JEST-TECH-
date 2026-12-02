@@ -282,11 +282,17 @@ export function MotorQuoteWizard({ isOpen, leadId, contactId, customerId, caseId
 
     const mobile = (proposer.mobileNumber || '').replace(/\D/g, '').trim();
     const email = (proposer.emailId || '').trim();
+    const rawCustomerName = (proposer.customerName || '').trim();
+    const nameParts = rawCustomerName ? rawCustomerName.split(/\s+/) : [];
+    const parsedFirstName = nameParts[0] || undefined;
+    const parsedLastName = nameParts.length > 1 ? nameParts.slice(1).join(' ') : undefined;
 
     if (mobile.length !== 10 && !email.includes('@')) {
       setIdentityStatus('IDLE');
       setIdentityMatch(null);
       setMatchedVehicles([]);
+      setResolvedContactId(contactId || null);
+      setResolvedCustomerId(customerId || null);
       return;
     }
 
@@ -296,6 +302,8 @@ export function MotorQuoteWizard({ isOpen, leadId, contactId, customerId, caseId
         const res = await apiClient.post('/contacts/resolve-identity', {
           phone: mobile.length === 10 ? mobile : undefined,
           email: email.includes('@') ? email : undefined,
+          ...(parsedFirstName ? { firstName: parsedFirstName } : {}),
+          ...(parsedLastName ? { lastName: parsedLastName } : {}),
         });
         const data = res.data;
         if (data.status === 'MATCH') {
@@ -313,11 +321,15 @@ export function MotorQuoteWizard({ isOpen, leadId, contactId, customerId, caseId
         } else if (data.status === 'AMBIGUOUS') {
           setIdentityStatus('AMBIGUOUS');
           setIdentityMatch(data);
+          setResolvedContactId(contactId || null);
+          setResolvedCustomerId(customerId || null);
         } else {
           setIdentityStatus('NEW');
           setIdentityMatch(null);
           setMatchedVehicles([]);
           setVehicleSelectionMode('NEW');
+          setResolvedContactId(contactId || null);
+          setResolvedCustomerId(customerId || null);
         }
       } catch {
         setIdentityStatus('IDLE');
@@ -325,7 +337,7 @@ export function MotorQuoteWizard({ isOpen, leadId, contactId, customerId, caseId
     }, 400);
 
     return () => clearTimeout(timer);
-  }, [proposer.mobileNumber, proposer.emailId, isRenewalMode]);
+  }, [proposer.mobileNumber, proposer.emailId, proposer.customerName, contactId, customerId, isRenewalMode]);
   const [journeyId, setJourneyId] = useState<string | null>(null);
   const [showInspectionDialog, setShowInspectionDialog] = useState(false);
   const [isContextLoading, setIsContextLoading] = useState(false);
@@ -608,6 +620,8 @@ export function MotorQuoteWizard({ isOpen, leadId, contactId, customerId, caseId
       setSelectedVehicleId(null);
       setIdentityMatch(null);
       setIdentityStatus('IDLE');
+      setResolvedContactId(contactId || null);
+      setResolvedCustomerId(customerId || null);
       setSavedQuotationId(null);
       setJourneyId(null);
       setShowInspectionDialog(false);
