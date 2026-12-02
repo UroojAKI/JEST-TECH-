@@ -147,10 +147,10 @@ export function HealthQuotationsWorkspace() {
                 <div>
                   <h3 className="font-black text-lg">{hc.caseCode}</h3>
                   <div className="text-sm font-semibold mt-1">
-                    {hc.contact?.firstName} {hc.contact?.lastName}
+                    {`${(hc.customerSnapshot as any)?.firstName || hc.contact?.firstName || ''} ${(hc.customerSnapshot as any)?.lastName ?? hc.contact?.lastName ?? ''}`.trim()}
                   </div>
                   <div className="text-xs text-muted-foreground mt-0.5">
-                    {hc.contact?.phone} {hc.contact?.email ? `• ${hc.contact.email}` : ''}
+                    {(hc.customerSnapshot as any)?.phone || hc.contact?.phone} {((hc.customerSnapshot as any)?.email || hc.contact?.email) ? `• ${(hc.customerSnapshot as any)?.email || hc.contact.email}` : ''}
                   </div>
                 </div>
                 <span className={`px-2.5 py-1 rounded-full text-[10px] font-black uppercase ${

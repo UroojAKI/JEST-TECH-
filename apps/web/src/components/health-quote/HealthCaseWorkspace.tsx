@@ -247,7 +247,7 @@ export function HealthCaseWorkspace({ caseId }: { caseId: string }) {
           <div>
             <h1 className="text-lg font-black">{hc.caseCode}</h1>
             <p className="text-xs text-muted-foreground">
-              {labelOf(PLAN_CATEGORIES, hc.planCategory)} • {labelOf(POLICY_FORMS, hc.policyForm)} • {hc.contact?.firstName} {hc.contact?.lastName}
+              {labelOf(PLAN_CATEGORIES, hc.planCategory)} • {labelOf(POLICY_FORMS, hc.policyForm)} • {`${(hc.customerSnapshot as any)?.firstName || hc.contact?.firstName || ''} ${(hc.customerSnapshot as any)?.lastName ?? hc.contact?.lastName ?? ''}`.trim()}
               {hc.lead ? ` • ${hc.lead.leadCode}` : ''}
             </p>
           </div>

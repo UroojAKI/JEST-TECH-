@@ -566,11 +566,21 @@ export function HealthQuoteWizard({
         isSmoker: Boolean(m.isSmoker),
       }));
 
+      const shouldAttachCustomerId =
+        Boolean(initialCustomerId) &&
+        (!customerRecord ||
+          isIdentityNameCompatible(
+            customerRecord.firstName,
+            customerRecord.lastName,
+            proposer.firstName,
+            proposer.lastName,
+          ));
+
       const created = await healthQuotationRepository.createCase({
         planCategory,
         policyForm,
         contactId: finalContactId,
-        ...(initialCustomerId ? { customerId: initialCustomerId } : {}),
+        ...(shouldAttachCustomerId ? { customerId: initialCustomerId } : {}),
         ...(leadId ? { leadId } : {}),
         occupation,
         ...(annualIncome ? { annualIncome: Number(annualIncome) } : {}),

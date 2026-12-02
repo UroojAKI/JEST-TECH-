@@ -26,10 +26,31 @@ export const isIdentityNameCompatible = (
   const eFull = `${clean(existingFirst)} ${clean(existingLast)}`.trim();
   const iFull = `${clean(incomingFirst)} ${clean(incomingLast)}`.trim();
   if (!eFull || !iFull || eFull === iFull) return true;
-  const eWords = eFull.split(/\s+/).filter((w) => w.length > 2);
-  const iWords = iFull.split(/\s+/).filter((w) => w.length > 2);
-  if (eWords.length === 0 || iWords.length === 0) return eFull === iFull;
-  return iWords.some((w) => eWords.includes(w));
+
+  const eTokens = eFull.split(/\s+/).filter(Boolean);
+  const iTokens = iFull.split(/\s+/).filter(Boolean);
+  if (eTokens.length === 0 || iTokens.length === 0) return true;
+
+  if (eTokens.length === iTokens.length && eTokens.every((t) => iTokens.includes(t))) {
+    return true;
+  }
+
+  const eFirst = eTokens[0];
+  const iFirst = iTokens[0];
+  const eLast = eTokens[eTokens.length - 1];
+  const iLast = iTokens[iTokens.length - 1];
+
+  const firstTokensMatch =
+    eFirst === iFirst ||
+    (eTokens.length > 1 &&
+      iTokens.length > 1 &&
+      eLast === iLast &&
+      ((eFirst.length === 1 && iFirst.startsWith(eFirst)) ||
+        (iFirst.length === 1 && eFirst.startsWith(iFirst))));
+
+  if (!firstTokensMatch) return false;
+  if (eTokens.length > 1 && iTokens.length > 1 && eLast !== iLast) return false;
+  return true;
 };
 
 export type FieldType = 'text' | 'number' | 'select' | 'multiselect' | 'boolean' | 'date';
