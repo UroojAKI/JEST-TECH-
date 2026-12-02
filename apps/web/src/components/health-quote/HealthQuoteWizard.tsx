@@ -862,24 +862,6 @@ export function HealthQuoteWizard({
                 label="Authoritative Assigned Agent (Ownership & Commission)"
               />
             </div>
-
-            <div className="space-y-1.5 pt-3 border-t border-border">
-              <AgentSelector
-                value={selectedAgentId}
-                onChange={(agentId, agentCode, codeSystem) => {
-                  setSelectedAgentId(agentId);
-                  setSelectedAgentCode(agentCode);
-                  setSelectedAgentCodeSystem(codeSystem || '');
-                }}
-                isManualAgent={isManualAgent}
-                manualAgentName={manualAgentDetails?.name}
-                onManualAgentChange={(manual, details) => {
-                  setIsManualAgent(manual);
-                  if (details) setManualAgentDetails(details);
-                }}
-                label="Authoritative Assigned Agent (Ownership & Commission)"
-              />
-            </div>
           </>
         )}
 
