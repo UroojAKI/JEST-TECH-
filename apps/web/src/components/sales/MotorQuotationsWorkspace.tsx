@@ -16,6 +16,7 @@ import { QuotationCompletionView } from '../leads/motor-quote/QuotationCompletio
 import { QuotationManagementDialog } from './QuotationManagementDialog';
 import type { VehicleCategory, SavedMotorQuote } from '../leads/motor-quote/motorFormTypes';
 import { MotorProductCards } from '../workspaces/sales/MotorProductCards';
+import { AgentCodeBadge, matchesAgentSearch } from '../agents/AgentCodeBadge';
 import { useAuthStore } from '../../store/auth-store';
 import { policiesRepository } from '../../repositories/policies.repository';
 import {
@@ -346,6 +347,10 @@ export function MotorQuotationsWorkspace() {
           leadId: item.leadId,
           caseId: item.caseId,
           renewalOfPolicyId: item.renewalOfPolicyId,
+          agentId: item.agentId || null,
+          agent: item.agent || null,
+          agentExternalCode: item.agentExternalCode || null,
+          motorMetadata: item.motorMetadata || null,
           backOfficeSubmittedAt: item.backOfficeSubmittedAt,
           previousPolicyDetails: item.motorMetadata?.previousPolicyDetails,
         } as SavedMotorQuote;
@@ -382,7 +387,8 @@ export function MotorQuotationsWorkspace() {
       return String(q.registrationNumber || '').toLowerCase().includes(term) ||
         String(q.quotationCode || '').toLowerCase().includes(term) ||
         String(q.proposerDetails?.customerName || '').toLowerCase().includes(term) ||
-        String(q.proposerDetails?.mobileNumber || '').includes(term);
+        String(q.proposerDetails?.mobileNumber || '').includes(term) ||
+        matchesAgentSearch(q, term);
     });
 
     const active: SavedMotorQuote[] = [];
@@ -621,7 +627,7 @@ export function MotorQuotationsWorkspace() {
         </div>
         <div className="relative w-full sm:max-w-xs">
           <Search className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-muted-foreground" />
-          <input value={searchQuery} onChange={(e) => { setSearchQuery(e.target.value); setPage(1); }} placeholder="Search leads, vehicles, quotes..." className="w-full pl-9 pr-4 py-2 rounded-md border bg-background text-sm" />
+          <input value={searchQuery} onChange={(e) => { setSearchQuery(e.target.value); setPage(1); }} placeholder="Search leads, vehicles, quotes, agent code..." className="w-full pl-9 pr-4 py-2 rounded-md border bg-background text-sm" />
         </div>
       </div>
 
@@ -657,7 +663,15 @@ export function MotorQuotationsWorkspace() {
             return (
               <div key={groupId} className="rounded-xl border bg-card p-5 space-y-4">
                 <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between pb-3 border-b gap-3">
-                  <div><div className="text-sm font-bold">{customerName} <span className="text-muted-foreground">|</span> {vehicle}</div><div className="text-xs text-muted-foreground">{mobile} · {quotes.length} version{quotes.length === 1 ? '' : 's'}</div></div>
+                  <div>
+                    <div className="flex flex-wrap items-center gap-2 text-sm font-bold">
+                      <span>{customerName}</span>
+                      <span className="text-muted-foreground">|</span>
+                      <span>{vehicle}</span>
+                      <AgentCodeBadge record={first} size="xs" />
+                    </div>
+                    <div className="text-xs text-muted-foreground mt-0.5">{mobile} · {quotes.length} version{quotes.length === 1 ? '' : 's'}</div>
+                  </div>
                   <div className="flex flex-wrap items-center gap-2">
                     {editableQuote && (
                       <button
@@ -719,16 +733,9 @@ export function MotorQuotationsWorkspace() {
                             <td className="px-3 py-3">
                               <div className="font-semibold text-foreground">{quote.insurerName || 'Insurer not recorded'}</div>
                               <div className="font-mono text-[10px] text-muted-foreground">{quote.quotationCode}</div>
-                              {((quote as any).agent || (quote as any).agentId) && (
-                                <div className="text-[10px] text-muted-foreground flex items-center gap-1 mt-0.5">
-                                  <span>
-                                    Agent:{' '}
-                                    {(quote as any).agent?.user
-                                      ? `${(quote as any).agent.user.firstName} ${(quote as any).agent.user.lastName}`
-                                      : (quote as any).agent?.agentCode || 'Assigned'}
-                                  </span>
-                                </div>
-                              )}
+                              <div className="mt-1">
+                                <AgentCodeBadge record={quote} size="xs" />
+                              </div>
                             </td>
                             <td className="px-3 py-3">
                               <div className="font-medium">{(quote as any).policyType || '—'}</div>

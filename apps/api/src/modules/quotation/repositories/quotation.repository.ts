@@ -36,12 +36,20 @@ export const quotationWithRelations =
           user: {
             select: {
               id: true,
+              employeeCode: true,
               firstName: true,
               lastName: true,
               email: true,
               phone: true,
             },
           },
+        },
+      },
+      agentExternalCode: {
+        select: {
+          id: true,
+          externalCode: true,
+          codeSystem: true,
         },
       },
       lead: true,
@@ -139,12 +147,20 @@ export const quotationSummaryRelations =
           user: {
             select: {
               id: true,
+              employeeCode: true,
               firstName: true,
               lastName: true,
               email: true,
               phone: true,
             },
           },
+        },
+      },
+      agentExternalCode: {
+        select: {
+          id: true,
+          externalCode: true,
+          codeSystem: true,
         },
       },
       lead: { select: { id: true, leadCode: true, status: true } },

@@ -53,12 +53,20 @@ const caseInclude = {
       user: {
         select: {
           id: true,
+          employeeCode: true,
           firstName: true,
           lastName: true,
           email: true,
           phone: true,
         },
       },
+    },
+  },
+  agentExternalCode: {
+    select: {
+      id: true,
+      externalCode: true,
+      codeSystem: true,
     },
   },
   members: { orderBy: { createdAt: 'asc' as const } },
@@ -74,12 +82,20 @@ const caseInclude = {
           user: {
             select: {
               id: true,
+              employeeCode: true,
               firstName: true,
               lastName: true,
               email: true,
               phone: true,
             },
           },
+        },
+      },
+      agentExternalCode: {
+        select: {
+          id: true,
+          externalCode: true,
+          codeSystem: true,
         },
       },
     },
@@ -97,12 +113,20 @@ const caseInclude = {
           user: {
             select: {
               id: true,
+              employeeCode: true,
               firstName: true,
               lastName: true,
               email: true,
               phone: true,
             },
           },
+        },
+      },
+      agentExternalCode: {
+        select: {
+          id: true,
+          externalCode: true,
+          codeSystem: true,
         },
       },
     },

@@ -7,6 +7,7 @@ import { useQuery } from '@tanstack/react-query';
 import { apiClient } from '../../lib/api-client';
 import { HeartPulse, Plus, Search, RefreshCw, Users, FileText, CheckCircle2, AlertCircle, X, Loader2, Car, Shield, Landmark, Building2, ChevronRight } from 'lucide-react';
 import { labelOf, PLAN_CATEGORIES, POLICY_FORMS } from '../health-quote/healthFormConfig';
+import { AgentCodeBadge, matchesAgentSearch } from '../agents/AgentCodeBadge';
 
 export function HealthQuotationsWorkspace() {
   const router = useRouter();
@@ -57,7 +58,9 @@ export function HealthQuotationsWorkspace() {
         String(c.caseCode || '').toLowerCase().includes(term) ||
         String((c.customerSnapshot as any)?.firstName || c.contact?.firstName || '').toLowerCase().includes(term) ||
         String((c.customerSnapshot as any)?.lastName ?? c.contact?.lastName ?? '').toLowerCase().includes(term) ||
-        String((c.customerSnapshot as any)?.phone || c.contact?.phone || '').includes(term)
+        String((c.customerSnapshot as any)?.phone || c.contact?.phone || '').includes(term) ||
+        matchesAgentSearch(c, term) ||
+        (c.quotations || []).some((q: any) => matchesAgentSearch(q, term, c))
       );
     }
     
@@ -144,7 +147,7 @@ export function HealthQuotationsWorkspace() {
         </div>
         <div className="relative w-full sm:max-w-xs">
           <Search className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-muted-foreground" />
-          <input value={searchQuery} onChange={(e) => setSearchQuery(e.target.value)} placeholder="Search case code, customer name..." className="w-full pl-9 pr-4 py-2 rounded-md border bg-background text-sm" />
+          <input value={searchQuery} onChange={(e) => setSearchQuery(e.target.value)} placeholder="Search case code, customer, agent code..." className="w-full pl-9 pr-4 py-2 rounded-md border bg-background text-sm" />
         </div>
       </div>
 
@@ -184,6 +187,7 @@ export function HealthQuotationsWorkspace() {
                       <span className="font-mono text-xs font-black text-primary">{hc.caseCode}</span>
                       <span className="text-muted-foreground">|</span>
                       <span className="text-xs font-semibold text-muted-foreground">{labelOf(PLAN_CATEGORIES, hc.planCategory)}</span>
+                      <AgentCodeBadge record={hc} size="xs" />
                     </div>
                     <div className="text-xs text-muted-foreground mt-0.5">
                       {mobile} · {labelOf(POLICY_FORMS, hc.policyForm)} · {hc.members?.length || 0} member{(hc.members?.length || 0) === 1 ? '' : 's'} · {quotes.length} quote{quotes.length === 1 ? '' : 's'}
@@ -244,6 +248,9 @@ export function HealthQuotationsWorkspace() {
                                   <span>{quote.insurerName || 'Insurer not recorded'}</span>
                                 </div>
                                 <div className="font-mono text-[10px] text-muted-foreground">{quote.quotationCode}</div>
+                                <div className="mt-1">
+                                  <AgentCodeBadge record={quote} fallback={hc} size="xs" />
+                                </div>
                               </td>
                               <td className="px-3 py-3">
                                 <div className="font-medium text-foreground">{quote.healthMetadata?.planName || quote.productType || 'Health Plan'}</div>

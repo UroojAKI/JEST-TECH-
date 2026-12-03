@@ -36,6 +36,7 @@ import {
   getLifeCategoryLabel,
   getCategoryBadgeStyle,
 } from '../life-quote/lifeFormConfig';
+import { AgentCodeBadge, matchesAgentSearch } from '../agents/AgentCodeBadge';
 
 export function LifeQuotationsWorkspace() {
   const router = useRouter();
@@ -98,7 +99,9 @@ export function LifeQuotationsWorkspace() {
           String(c.lifeAssuredName || '').toLowerCase().includes(term) ||
           String(c.contact?.firstName || '').toLowerCase().includes(term) ||
           String(c.contact?.lastName || '').toLowerCase().includes(term) ||
-          String(c.contact?.phone || '').includes(term),
+          String(c.contact?.phone || '').includes(term) ||
+          matchesAgentSearch(c, term) ||
+          (c.quotations || []).some((q: any) => matchesAgentSearch(q, term, c)),
       );
     }
 
@@ -235,7 +238,7 @@ export function LifeQuotationsWorkspace() {
           <input
             value={searchQuery}
             onChange={(e) => setSearchQuery(e.target.value)}
-            placeholder="Search proposal code, customer name..."
+            placeholder="Search proposal code, customer, agent code..."
             className="w-full pl-9 pr-4 py-2 rounded-xl border border-border bg-background text-xs font-semibold focus:outline-none focus:ring-1 focus:ring-primary"
           />
         </div>
@@ -278,6 +281,7 @@ export function LifeQuotationsWorkspace() {
                       <span className="font-mono text-xs font-black text-primary">{lc.caseCode}</span>
                       <span className="text-muted-foreground">|</span>
                       <span className="text-xs font-semibold text-muted-foreground">Life Assured: {lc.lifeAssuredName}</span>
+                      <AgentCodeBadge record={lc} size="xs" />
                     </div>
                     <div className="text-xs text-muted-foreground mt-0.5">
                       {mobile} · {labelOf(PLAN_CATEGORIES, lc.planCategory)} · {labelOf(POLICY_FORMS, lc.policyForm)} · {quotes.length} quote{quotes.length === 1 ? '' : 's'}
@@ -346,6 +350,9 @@ export function LifeQuotationsWorkspace() {
                                   <span>{quote.insurerName || 'Insurer not recorded'}</span>
                                 </div>
                                 <div className="font-mono text-[10px] text-muted-foreground">{quote.quotationCode}</div>
+                                <div className="mt-1">
+                                  <AgentCodeBadge record={quote} fallback={lc} size="xs" />
+                                </div>
                               </td>
                               <td className="px-3 py-3">
                                 <span className={`inline-flex items-center gap-1 px-2 py-0.5 rounded text-[10px] font-bold border ${getCategoryBadgeStyle(quoteCategory)}`}>

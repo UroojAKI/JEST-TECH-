@@ -86,11 +86,17 @@ export class QuotationResponseDto {
     agentCode?: string | null;
     user?: {
       id?: string;
+      employeeCode?: string | null;
       firstName?: string;
       lastName?: string;
       email?: string;
       phone?: string;
     } | null;
+  } | null;
+  agentExternalCode?: {
+    id: string;
+    externalCode: string;
+    codeSystem: string;
   } | null;
   backOfficeSubmittedAt?: Date | null;
   renewalOfPolicyId?: string | null;

@@ -42,12 +42,20 @@ export class QuotationMapper {
           user: (q as any).agent.user
             ? {
                 id: (q as any).agent.user.id,
+                employeeCode: (q as any).agent.user.employeeCode ?? null,
                 firstName: (q as any).agent.user.firstName,
                 lastName: (q as any).agent.user.lastName,
                 email: (q as any).agent.user.email,
                 phone: (q as any).agent.user.phone,
               }
             : null,
+        }
+      : null;
+    dto.agentExternalCode = (q as any).agentExternalCode
+      ? {
+          id: (q as any).agentExternalCode.id,
+          externalCode: (q as any).agentExternalCode.externalCode,
+          codeSystem: (q as any).agentExternalCode.codeSystem,
         }
       : null;
     dto.insurerId = q.insurerId ?? null;

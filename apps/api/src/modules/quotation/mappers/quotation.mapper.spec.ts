@@ -105,4 +105,60 @@ describe('QuotationMapper PII masking', () => {
     expect(response.motorPaymentRecord?.status).toBe('PAID');
     expect((response.workflowState as any)?.status).toBe('APPROVED');
   });
+
+  it('maps agent employeeCode and agentExternalCode when present', () => {
+    const response = QuotationMapper.toResponse({
+      id: 'quote-3',
+      quotationCode: 'QT-2026-12-000001',
+      title: 'Motor quote with agent',
+      status: 'DRAFT',
+      leadId: null,
+      contactId: 'contact-1',
+      accountId: null,
+      agentId: 'agent-1',
+      agent: {
+        id: 'agent-1',
+        agentCode: 'AGT-001',
+        user: {
+          id: 'user-1',
+          employeeCode: '000047',
+          firstName: 'Hanumant',
+          lastName: 'Donawade',
+          email: 'hanumant@example.test',
+          phone: '9876543210',
+        },
+      },
+      agentExternalCode: {
+        id: 'ext-1',
+        externalCode: 'POS-99',
+        codeSystem: 'ICICI',
+      },
+      insurerName: 'ICICI Lombard',
+      productType: 'MOTOR',
+      sumInsured: 500000,
+      basePremium: 10000,
+      gstAmount: 1800,
+      totalPremium: 11800,
+      ncbPercentage: 20,
+      discountAmount: 0,
+      expiryDate: new Date('2026-12-30T00:00:00.000Z'),
+      createdById: 'user-1',
+      updatedById: 'user-1',
+      createdAt: new Date('2026-12-01T00:00:00.000Z'),
+      updatedAt: new Date('2026-12-01T00:00:00.000Z'),
+      versions: [],
+      addons: [],
+      discounts: [],
+      histories: [],
+      documents: [],
+    } as any);
+
+    expect(response.agent?.agentCode).toBe('AGT-001');
+    expect(response.agent?.user?.employeeCode).toBe('000047');
+    expect(response.agentExternalCode).toEqual({
+      id: 'ext-1',
+      externalCode: 'POS-99',
+      codeSystem: 'ICICI',
+    });
+  });
 });

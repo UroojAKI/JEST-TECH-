@@ -54,12 +54,20 @@ const caseInclude = {
       user: {
         select: {
           id: true,
+          employeeCode: true,
           firstName: true,
           lastName: true,
           email: true,
           phone: true,
         },
       },
+    },
+  },
+  agentExternalCode: {
+    select: {
+      id: true,
+      externalCode: true,
+      codeSystem: true,
     },
   },
   quotations: {
@@ -75,12 +83,20 @@ const caseInclude = {
           user: {
             select: {
               id: true,
+              employeeCode: true,
               firstName: true,
               lastName: true,
               email: true,
               phone: true,
             },
           },
+        },
+      },
+      agentExternalCode: {
+        select: {
+          id: true,
+          externalCode: true,
+          codeSystem: true,
         },
       },
     },
@@ -99,12 +115,20 @@ const caseInclude = {
           user: {
             select: {
               id: true,
+              employeeCode: true,
               firstName: true,
               lastName: true,
               email: true,
               phone: true,
             },
           },
+        },
+      },
+      agentExternalCode: {
+        select: {
+          id: true,
+          externalCode: true,
+          codeSystem: true,
         },
       },
     },
