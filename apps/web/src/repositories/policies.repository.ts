@@ -135,7 +135,7 @@ export const policiesRepository = {
     return response.data;
   },
 
-  async getBackOfficeQueue(params?: { search?: string; status?: string }): Promise<any> {
+  async getBackOfficeQueue(params?: { search?: string; status?: string; page?: number; limit?: number; productType?: 'MOTOR' | 'HEALTH' }): Promise<any> {
     const response = await apiClient.get('/back-office/queue', { params });
     return response.data;
   },

@@ -92,6 +92,20 @@ export class MotorCalculationInputDto {
   @IsString()
   policyType: 'THIRD_PARTY_ONLY' | 'STANDALONE_OD' | 'PACKAGE_COMPREHENSIVE';
 
+  /** Component-level policy durations; OD is one year, TP is independently validated. */
+  @IsOptional()
+  @IsNumber()
+  @Min(1)
+  @Max(1)
+  odTenureYears?: number;
+
+  @IsOptional()
+  @IsNumber()
+  @Min(1)
+  @Max(5)
+  tpTenureYears?: number;
+
+  /** Legacy TP tenure alias; prefer tpTenureYears. */
   @IsOptional()
   @IsNumber()
   policyTenure?: number;
@@ -202,6 +216,13 @@ export class MotorCalculationInputDto {
   @Min(0)
   @Max(100)
   tpDiscountPercent?: number;
+
+  /** Compulsory PA discount percentage applied on PA premium. */
+  @IsOptional()
+  @IsNumber()
+  @Min(0)
+  @Max(100)
+  paDiscountPercent?: number;
 
   @IsOptional()
   @IsString()
@@ -457,6 +478,8 @@ export interface PayableSummary {
   odDiscount?: number;
   tpDiscountAmount?: number;
   tpDiscount?: number;
+  paDiscountAmount?: number;
+  paDiscount?: number;
   commercialDiscountAmount?: number;
   commercialAdjustment?: number;
   /** Fixed ₹ commercial adjustment (Phase 3 canonical path). Mirrors commercialDiscountAmount when set. */

@@ -3,21 +3,26 @@ import { QuotationWithRelations } from '../repositories/quotation.repository';
 import { EncryptionUtil } from '../../../common/utils/encryption.util';
 
 export class QuotationMapper {
-  private static maskPiiData(value: any): any {
-    if (Array.isArray(value)) return value.map((item) => this.maskPiiData(item));
-    if (!value || typeof value !== 'object') return value;
+  private static maskPiiData(value: any, depth = 0): any {
+    if (depth > 5 || !value) return value;
+    if (Array.isArray(value)) return value.map((item) => this.maskPiiData(item, depth + 1));
+    if (typeof value !== 'object' || value instanceof Date) return value;
 
-    return Object.fromEntries(
-      Object.entries(value).map(([key, item]) => {
-        if (typeof item === 'string' && /pan(?:number)?$/i.test(key)) {
-          return [key, EncryptionUtil.maskPan(item)];
-        }
-        if (typeof item === 'string' && /aadhaar/i.test(key)) {
-          return [key, EncryptionUtil.maskAadhaar(item)];
-        }
-        return [key, this.maskPiiData(item)];
-      }),
-    );
+    try {
+      return Object.fromEntries(
+        Object.entries(value).map(([key, item]) => {
+          if (typeof item === 'string' && /pan(?:number)?$/i.test(key)) {
+            return [key, EncryptionUtil.maskPan(item)];
+          }
+          if (typeof item === 'string' && /aadhaar/i.test(key)) {
+            return [key, EncryptionUtil.maskAadhaar(item)];
+          }
+          return [key, this.maskPiiData(item, depth + 1)];
+        }),
+      );
+    } catch {
+      return value;
+    }
   }
 
   static toResponse(q: QuotationWithRelations): QuotationResponseDto {
@@ -42,6 +47,9 @@ export class QuotationMapper {
     dto.updatedById = q.updatedById;
     dto.createdAt = q.createdAt;
     dto.updatedAt = q.updatedAt;
+    dto.caseId = q.caseId;
+    dto.backOfficeSubmittedAt = q.backOfficeSubmittedAt;
+    dto.renewalOfPolicyId = q.renewalOfPolicyId;
     dto.vehicleCategory = q.vehicleCategory;
     dto.policyType = q.policyType;
     dto.registrationNumber = q.registrationNumber;
@@ -155,16 +163,31 @@ export class QuotationMapper {
       }));
 
     if (q.contact) {
-      const c = q.contact;
+      const c = q.contact as any;
+      const proposer = (q.motorMetadata as any)?.proposerDetails || {};
+      const customer = c.customer || {};
+      const resolvedAddress =
+        proposer.address ||
+        proposer.communicationAddress ||
+        [customer.addressLine1, customer.addressLine2, customer.city, customer.state]
+          .filter(Boolean)
+          .join(', ') ||
+        c.address ||
+        undefined;
       dto.contact = {
         id: c.id,
         firstName: c.firstName,
         lastName: c.lastName,
         email: c.email,
         phone: c.phone,
+        dateOfBirth: c.dateOfBirth ?? null,
         panNumber: EncryptionUtil.maskPan(c.panNumber),
-        aadhaarNumber: EncryptionUtil.maskAadhaar((c as any).aadhaarNumber),
-        address: (c as any).address,
+        aadhaarNumber: EncryptionUtil.maskAadhaar(c.aadhaarNumber),
+        address: resolvedAddress,
+        addressLine1: customer.addressLine1 ?? proposer.address ?? undefined,
+        city: customer.city ?? proposer.city ?? undefined,
+        state: customer.state ?? proposer.state ?? undefined,
+        pincode: customer.pincode ?? proposer.pincode ?? proposer.pinCode ?? undefined,
       };
     }
 
@@ -192,6 +215,20 @@ export class QuotationMapper {
   static toResponseList(
     quotations: QuotationWithRelations[],
   ): QuotationResponseDto[] {
-    return quotations.map((q) => this.toResponse(q));
+    return (quotations || []).map((q) => {
+      try {
+        return this.toResponse(q);
+      } catch (err) {
+        const dto = new QuotationResponseDto();
+        dto.id = q.id;
+        dto.quotationCode = q.quotationCode;
+        dto.title = q.title;
+        dto.status = q.status;
+        dto.productType = q.productType;
+        dto.totalPremium = Number(q.totalPremium || 0);
+        dto.createdAt = q.createdAt;
+        return dto;
+      }
+    });
   }
 }

@@ -3,6 +3,7 @@
 import React, { useRef, useState } from 'react';
 import Link from 'next/link';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { canUserSubmitToBackOffice } from '../../repositories/quotations.repository';
 import { toast } from 'sonner';
 import {
   AlertCircle,
@@ -21,6 +22,7 @@ import {
   X,
 } from 'lucide-react';
 import { useAuthStore } from '../../store/auth-store';
+import { Address } from '../../types';
 import { apiClient } from '../../lib/api-client';
 import { healthApiError, healthQuotationRepository } from '../../repositories/health-quotation.repository';
 import {
@@ -125,6 +127,18 @@ export function HealthCaseWorkspace({ caseId }: { caseId: string }) {
       refresh();
     },
     onError: (err) => toast.error(healthApiError(err, 'Could not select quote')),
+  });
+
+  const handoffMutation = useMutation({
+    mutationFn: async (quotationId: string) => {
+      const response = await apiClient.post(`/quotations/${quotationId}/submit-to-back-office`);
+      return response.data;
+    },
+    onSuccess: () => {
+      toast.success('Selected health quotation sent to back office');
+      refresh();
+    },
+    onError: (err) => toast.error(healthApiError(err, 'Could not submit selected quotation to back office')),
   });
 
   const recordPaymentMutation = useMutation({
@@ -664,6 +678,21 @@ export function HealthCaseWorkspace({ caseId }: { caseId: string }) {
               </div>
             </div>
             <div className="flex items-center gap-2">
+              {canUserSubmitToBackOffice([user?.role, ...(user?.roles || [])]) && !selectedQuote.policy && (
+                <button
+                  type="button"
+                  disabled={handoffMutation.isPending || Boolean(selectedQuote.backOfficeSubmittedAt)}
+                  onClick={() => handoffMutation.mutate(selectedQuote.id)}
+                  className={`flex cursor-pointer items-center gap-1.5 px-3 py-2 rounded-xl border text-xs font-bold shadow-xs transition-all active:scale-[0.98] disabled:cursor-not-allowed ${
+                    selectedQuote.backOfficeSubmittedAt
+                      ? 'bg-emerald-600/15 text-emerald-700 border-emerald-500/30 opacity-90'
+                      : 'bg-blue-600 text-white border-blue-600 hover:bg-blue-700 active:bg-blue-800 disabled:opacity-60'
+                  }`}
+                >
+                  {handoffMutation.isPending ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <CheckCircle2 className="h-3.5 w-3.5" />}
+                  {selectedQuote.backOfficeSubmittedAt ? 'Sent to Back Office' : 'Send Selected Quote to Back Office'}
+                </button>
+              )}
               {paymentStatus === 'PAID' && !selectedQuote.policy && isBackOfficeOrAdmin && (
                 <button
                   type="button"
@@ -1075,6 +1104,47 @@ function EditLeftoverDetailsModal({
       return;
     }
 
+    const hasAnyAddressField = Boolean(
+      form.addressLine1.trim() ||
+      form.addressLine2.trim() ||
+      form.city.trim() ||
+      form.state.trim() ||
+      form.pincode.trim()
+    );
+
+    if (hasAnyAddressField) {
+      if (!form.addressLine1.trim()) {
+        toast.error('Address Line 1 is required when providing address');
+        return;
+      }
+      if (!form.city.trim()) {
+        toast.error('City is required when providing address');
+        return;
+      }
+      if (!form.state.trim()) {
+        toast.error('State is required when providing address');
+        return;
+      }
+      if (!form.pincode.trim()) {
+        toast.error('Pincode is required when providing address');
+        return;
+      }
+      if (!/^\d{6}$/.test(form.pincode.trim())) {
+        toast.error('Pincode must be a 6-digit number');
+        return;
+      }
+    }
+
+    const addressPayload: Address | undefined = hasAnyAddressField
+      ? {
+          line1: form.addressLine1.trim(),
+          line2: form.addressLine2.trim() || undefined,
+          city: form.city.trim(),
+          state: form.state.trim(),
+          pincode: form.pincode.trim(),
+        }
+      : undefined;
+
     const payload: any = {
       panNumber: panClean || undefined,
       aadhaarNumber: aadhaarClean || undefined,
@@ -1084,13 +1154,7 @@ function EditLeftoverDetailsModal({
       nomineeRelation: form.nomineeRelation || undefined,
       occupation: form.occupation.trim() || undefined,
       annualIncome: form.annualIncome ? Number(form.annualIncome) : undefined,
-      address: {
-        addressLine1: form.addressLine1.trim() || undefined,
-        addressLine2: form.addressLine2.trim() || undefined,
-        city: form.city.trim() || undefined,
-        state: form.state.trim() || undefined,
-        pincode: form.pincode.trim() || undefined,
-      },
+      ...(addressPayload ? { address: addressPayload } : {}),
     };
 
     onSubmit(payload);

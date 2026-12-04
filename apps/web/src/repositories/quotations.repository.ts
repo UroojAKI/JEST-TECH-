@@ -1,6 +1,22 @@
 import { apiClient } from '../lib/api-client';
 import { PaginatedResult, PaginationParams } from '../types';
 
+const CUSTOMER_PORTAL_ROLES = new Set(['CUSTOMER', 'CLIENT']);
+
+/**
+ * Returns true when at least one assigned role represents internal agency staff
+ * (Agent, Back Office, or Admin) permitted to hand off quotations to Back Office.
+ */
+export function canUserSubmitToBackOffice(
+  roles: Array<string | null | undefined>,
+): boolean {
+  const normalized = roles
+    .filter((r): r is string => Boolean(r))
+    .map((r) => String(r).toUpperCase());
+  if (normalized.length === 0) return true;
+  return normalized.some((r) => !CUSTOMER_PORTAL_ROLES.has(r));
+}
+
 export interface QuotationItem {
   id: string;
   quotationNumber: string;
@@ -42,6 +58,22 @@ export const quotationsRepository = {
     return response.data;
   },
 
+  async submitToBackOffice(id: string): Promise<any> {
+    const response = await apiClient.post(`/quotations/${id}/submit-to-back-office`);
+    return response.data;
+  },
+
+  /**
+   * Binds the winning quotation to its Motor Quotation Case (when linked to a case)
+   * and submits it into the Back-Office Policy Issuance queue.
+   */
+  async selectAndSubmitMotorQuotation(quotationId: string, caseId?: string | null): Promise<any> {
+    if (caseId) {
+      await apiClient.post(`/motor/quotation-cases/${caseId}/select`, { quotationId });
+    }
+    return this.submitToBackOffice(quotationId);
+  },
+
   async createQuotation(data: any): Promise<QuotationItem> {
     const response = await apiClient.post('/quotations', data);
     return response.data;
@@ -62,8 +94,16 @@ export const quotationsRepository = {
     return response.data;
   },
 
-  async acceptQuotation(id: string, comments?: string): Promise<QuotationItem> {
-    const response = await apiClient.post(`/quotations/${id}/accept`, { comments });
+  async acceptQuotation(
+    id: string,
+    evidence: {
+      evidenceMethod: 'EMAIL' | 'SMS' | 'WHATSAPP' | 'PHYSICAL_SIGNATURE' | 'VERBAL_CALL_RECORDING' | 'PORTAL_CLICK';
+      evidenceReference?: string;
+      comments?: string;
+      selectedGstRate?: number;
+    },
+  ): Promise<QuotationItem> {
+    const response = await apiClient.post(`/quotations/${id}/accept`, evidence);
     return response.data;
   },
 
