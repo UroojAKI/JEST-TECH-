@@ -357,6 +357,122 @@ describe('BackOfficeQueueService (G021 Multi-Gate Policy Issuance Queue)', () =>
     expect(result.data[0].gates.customer.detail).toContain('Customer KYC verified');
   });
 
+  it('passes customer gate without phone/email/KYC when assigned agent has collectContacts=false', async () => {
+    const optionalContactQuote = {
+      ...baseQuote,
+      contact: {
+        firstName: 'Provisional',
+        lastName: 'Customer',
+        phone: null,
+        email: null,
+        panNumber: null,
+        aadhaarNumber: null,
+      },
+      agent: {
+        id: 'ag-opt',
+        user: {
+          id: 'u-opt',
+          firstName: 'Agent',
+          lastName: 'Optional',
+          email: 'opt@example.com',
+          collectContacts: false,
+        },
+      },
+    };
+
+    mockPrisma.quotation.findMany.mockResolvedValue([optionalContactQuote]);
+    mockPrisma.document.findMany.mockResolvedValue([
+      {
+        id: 'doc-1',
+        verificationStatus: DocumentVerificationStatus.VERIFIED,
+      },
+    ]);
+
+    const gateCheck = await service.validateIssuanceGates('quote-100');
+    expect(gateCheck).toEqual({
+      allowed: true,
+      quotationCode: 'QT-2026-001',
+    });
+
+    const result = await service.getBackOfficeQueue();
+    expect(result.data[0].gates.customer.passed).toBe(true);
+    expect(result.data[0].gates.customer.detail).toBe(
+      'Customer contact details optional',
+    );
+  });
+
+  it('blocks customer gate without phone/email/KYC when assigned agent has collectContacts=true', async () => {
+    const requiredContactQuote = {
+      ...baseQuote,
+      contact: {
+        firstName: 'Provisional',
+        lastName: 'Customer',
+        phone: null,
+        email: null,
+        panNumber: null,
+        aadhaarNumber: null,
+      },
+      agent: {
+        id: 'ag-req',
+        user: {
+          id: 'u-req',
+          firstName: 'Agent',
+          lastName: 'Required',
+          email: 'req@example.com',
+          collectContacts: true,
+        },
+      },
+    };
+
+    mockPrisma.quotation.findMany.mockResolvedValue([requiredContactQuote]);
+    mockPrisma.document.findMany.mockResolvedValue([
+      {
+        id: 'doc-1',
+        verificationStatus: DocumentVerificationStatus.VERIFIED,
+      },
+    ]);
+
+    await expect(service.validateIssuanceGates('quote-100')).rejects.toThrow(
+      /Customer Gate: Missing customer contact phone\/email or KYC identity/,
+    );
+  });
+
+  it('passes customer gate for manual agent and optional creator when phone/email/KYC absent, but still blocks rejected KYC', async () => {
+    const manualAgentQuote = {
+      ...baseQuote,
+      contact: {
+        firstName: 'Walkin',
+        lastName: 'Buyer',
+        phone: null,
+        email: null,
+        panNumber: null,
+        aadhaarNumber: null,
+      },
+      motorMetadata: {
+        registrationNumber: 'KA01AB1234',
+        manualAgent: { isManual: true, name: 'External', code: 'MAN-1' },
+      },
+    };
+    const rejectedKycQuote = {
+      ...manualAgentQuote,
+      id: 'quote-rejected',
+      account: { kycStatus: 'REJECTED' },
+    };
+
+    mockPrisma.quotation.findMany.mockResolvedValue([
+      manualAgentQuote,
+      rejectedKycQuote,
+    ]);
+    mockPrisma.document.findMany.mockResolvedValue([]);
+
+    const result = await service.getBackOfficeQueue();
+    expect(result.data[0].gates.customer.passed).toBe(true);
+    expect(result.data[1].gates.customer.passed).toBe(false);
+    expect(result.data[1].gates.customer.detail).toBe(
+      'Customer KYC has been rejected',
+    );
+  });
+
   it('validateIssuanceGates throws BadRequestException when vehicle plate gate fails', async () => {
     const missingVehicleQuote = {
       ...baseQuote,

@@ -301,7 +301,27 @@ export class BackOfficeQueueService {
             addons: true,
             discounts: true,
             createdBy: {
-              select: { id: true, firstName: true, lastName: true, email: true },
+              select: {
+                id: true,
+                firstName: true,
+                lastName: true,
+                email: true,
+                collectContacts: true,
+              },
+            },
+            agent: {
+              select: {
+                id: true,
+                user: {
+                  select: {
+                    id: true,
+                    firstName: true,
+                    lastName: true,
+                    email: true,
+                    collectContacts: true,
+                  },
+                },
+              },
             },
             policy: true,
             motorInspection: true,
@@ -320,11 +340,28 @@ export class BackOfficeQueueService {
               },
             },
             healthDocuments: true,
-            healthCase: { include: { documents: true, members: true } },
+            healthCase: {
+              include: {
+                documents: true,
+                members: true,
+                agent: {
+                  select: {
+                    id: true,
+                    user: { select: { id: true, collectContacts: true } },
+                  },
+                },
+              },
+            },
             lifeDocuments: true,
             lifeCase: {
               include: {
                 documents: true,
+                agent: {
+                  select: {
+                    id: true,
+                    user: { select: { id: true, collectContacts: true } },
+                  },
+                },
                 contact: {
                   include: {
                     customer: true,
@@ -418,6 +455,12 @@ export class BackOfficeQueueService {
         const hasContactDetails = !!(
           q.contact?.phone ||
           q.contact?.email ||
+          (q.motorMetadata as any)?.proposerDetails?.mobileNumber ||
+          (q.motorMetadata as any)?.proposerDetails?.emailId ||
+          (q.motorMetadata as any)?.proposerDetails?.email ||
+          (q.case as any)?.customerSnapshot?.mobileNumber ||
+          (q.case as any)?.customerSnapshot?.emailId ||
+          (q.case as any)?.customerSnapshot?.email ||
           lifeKyc?.phone ||
           lifeKyc?.mobileNumber ||
           lifeKyc?.email ||
@@ -464,12 +507,19 @@ export class BackOfficeQueueService {
             (d: any) => d.verificationStatus === 'VERIFIED',
           );
 
-        // PAN and Aadhaar are optional for issuance as long as KYC is not rejected
+        // PAN and Aadhaar are optional for issuance as long as KYC is not rejected.
+        // Contact phone/email/KYC requirement follows the assigned agent/creator's collectContacts setting.
+        const requiresContactCollection =
+          this.resolveRequiresContactCollection(q);
         const hasKyc = !isKycRejected;
         const customerPassed =
           hasCustomer &&
           hasKyc &&
-          (hasPan || hasAadhaar || hasVerifiedKycDoc || hasContactDetails);
+          (!requiresContactCollection ||
+            hasPan ||
+            hasAadhaar ||
+            hasVerifiedKycDoc ||
+            hasContactDetails);
 
         const customerGate: GateStatus = {
           passed: customerPassed,
@@ -486,7 +536,9 @@ export class BackOfficeQueueService {
                     ? 'Customer KYC verified (KYC documents on file & verified)'
                     : hasContactDetails
                       ? 'Customer contact verified (PAN & Aadhaar optional)'
-                      : 'Missing customer contact phone/email or KYC identity',
+                      : !requiresContactCollection
+                        ? 'Customer contact details optional'
+                        : 'Missing customer contact phone/email or KYC identity',
         };
 
         // 2. Vehicle Integrity Gate (only applicable to MOTOR)
@@ -923,6 +975,27 @@ export class BackOfficeQueueService {
     }
 
     return { allowed: true, quotationCode: item.quotationCode };
+  }
+
+  /**
+   * Resolves whether customer contact/KYC details are compulsory for this quotation,
+   * matching the quote-creation rule: assigned agent -> manual agent (false) -> creator.
+   */
+  private resolveRequiresContactCollection(q: any): boolean {
+    const assignedAgentUser =
+      q.agent?.user ||
+      q.healthCase?.agent?.user ||
+      q.lifeCase?.agent?.user;
+    if (assignedAgentUser) {
+      return Boolean(assignedAgentUser.collectContacts);
+    }
+    if ((q.motorMetadata as any)?.manualAgent?.isManual) {
+      return false;
+    }
+    if (typeof q.createdBy?.collectContacts === 'boolean') {
+      return q.createdBy.collectContacts;
+    }
+    return true;
   }
 
   private extractPricingDetails(q: any, isHealth: boolean) {
