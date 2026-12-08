@@ -67,7 +67,10 @@ TOOLS = [
     },
 ]
 
-TOOL_NAMES = {t["function"]["name"] for t in TOOLS}
+# answer_faq is added per call (its ids depend on the call's approved answers; see agent/faq.py).
+TOOL_NAMES = {t["function"]["name"] for t in TOOLS} | {"answer_faq"}
+# Helpline (inbound) actions too, so a name written into speech is never read out (agent/safety.py).
+TOOL_NAMES |= {"book_appointment", "register_complaint", "end_call"}
 
 
 import json as _json

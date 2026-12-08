@@ -118,8 +118,15 @@ export class VoiceDialProcessor extends WorkerHost {
     });
 
     try {
-      await this.telephony.placeCall({ voiceCallId: call.id, companyId, toPhone: policy.contact.phone! });
-      await this.prisma.voiceCall.update({ where: { id: call.id }, data: { status: VoiceCallStatus.DIALING } });
+      const { providerCallId } = await this.telephony.placeCall({
+        voiceCallId: call.id,
+        companyId,
+        toPhone: policy.contact.phone!,
+      });
+      await this.prisma.voiceCall.update({
+        where: { id: call.id },
+        data: { status: VoiceCallStatus.DIALING, providerCallId },
+      });
       return { dialing: true, voiceCallId: call.id };
     } catch (err: any) {
       await this.prisma.voiceCall.update({

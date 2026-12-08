@@ -1,5 +1,5 @@
 import { Injectable, NotFoundException } from '@nestjs/common';
-import { VoiceCallOutcome, VoiceCallStatus } from '@prisma/client';
+import { VoiceCallDirection, VoiceCallOutcome, VoiceCallStatus } from '@prisma/client';
 import { PrismaService } from '../../database/prisma.service';
 
 export const MAX_VERIFY_ATTEMPTS = 2;
@@ -28,6 +28,36 @@ const istDate = (d: Date) => new Date(d.getTime() + IST_OFFSET_MS).toISOString()
 export class CallContextService {
   constructor(private readonly prisma: PrismaService) {}
 
+  /**
+   * The live renewal call an Exotel stream belongs to: by Exotel's CallSid (stored when the
+   * call was placed). If none, the one call to the stream's number placed in the last
+   * 15 minutes; two or more such calls count as none, rather than guessing.
+   */
+  async findLiveOutbound(providerCallId: string, phones: string[]): Promise<{ id: string; language: string }> {
+    const live = [VoiceCallStatus.DIALING, VoiceCallStatus.IN_PROGRESS];
+    const bySid = await this.prisma.voiceCall.findFirst({
+      where: { providerCallId, direction: VoiceCallDirection.OUTBOUND, status: { in: live } },
+      select: { id: true, language: true },
+    });
+    if (bySid) return bySid;
+
+    const wanted = new Set(phones.map((p) => p.replace(/\D/g, '').slice(-10)).filter((p) => p.length === 10));
+    if (wanted.size) {
+      const recent = await this.prisma.voiceCall.findMany({
+        where: {
+          direction: VoiceCallDirection.OUTBOUND,
+          status: { in: live },
+          createdAt: { gte: new Date(Date.now() - 15 * 60 * 1000) },
+        },
+        select: { id: true, language: true, contact: { select: { phone: true } } },
+        take: 200,
+      });
+      const matches = recent.filter((c) => wanted.has((c.contact?.phone ?? '').replace(/\D/g, '').slice(-10)));
+      if (matches.length === 1) return { id: matches[0].id, language: matches[0].language };
+    }
+    throw new NotFoundException('Voice call not found');
+  }
+
   private async loadCall(callId: string) {
     const call = await this.prisma.voiceCall.findUnique({
       where: { id: callId },
@@ -47,11 +77,18 @@ export class CallContextService {
         scriptVersion: { select: { version: true, content: true } },
       },
     });
-    // Defence in depth: the call, its policy and its tenant must agree.
-    if (!call || call.policy.companyId !== call.companyId) {
+    // Defence in depth: the call, its policy and its tenant must agree. Helpline calls
+    // (no single policy) use InboundCallService instead.
+    if (
+      !call ||
+      call.direction !== VoiceCallDirection.OUTBOUND ||
+      !call.policy ||
+      !call.contact ||
+      call.policy.companyId !== call.companyId
+    ) {
       throw new NotFoundException('Voice call not found');
     }
-    return call;
+    return { ...call, policy: call.policy, contact: call.contact };
   }
 
   private verificationMethod(call: Awaited<ReturnType<CallContextService['loadCall']>>): VerificationMethod | null {

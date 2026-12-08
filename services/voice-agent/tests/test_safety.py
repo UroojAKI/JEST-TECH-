@@ -140,3 +140,24 @@ def test_claimed_action_without_tool_is_not_spoken():
         assert "claimed_action_blocked" in c.flags, t
     # Offering to do something is fine.
     assert post_check("Shall I send you the payment link by SMS?", [], CTX, "en").flags == []
+
+
+# ---------------------------------------------------------------- Telugu letters in Kannada replies
+
+def test_a_few_telugu_letters_in_kannada_are_repaired():
+    from agent.safety import post_check
+    # (no numbers here: with an empty call context the number guard would block them)
+    checked = post_check("ನಿಮ್ಮ Family Health Optima పాలసీ ಡಿಸೆಂಬರ್ ನಲ್ಲಿ ಮುಗಿಯಲಿದೆ.", [], {}, "kn")
+    assert checked.text == "ನಿಮ್ಮ Family Health Optima ಪಾಲಸೀ ಡಿಸೆಂಬರ್ ನಲ್ಲಿ ಮುಗಿಯಲಿದೆ."
+    assert "telugu_letters_fixed" in checked.flags
+
+
+def test_a_reply_in_telugu_is_still_rejected():
+    from agent.safety import post_check
+    checked = post_check("మీ పాలసీ డిసెంబర్ 30న ముగుస్తుంది.", [], {}, "kn")
+    assert checked.flags == ["wrong_script"]
+
+
+def test_telugu_letters_are_not_repaired_in_other_languages():
+    from agent.safety import post_check
+    assert post_check("Your పాలసీ ends soon.", [], {}, "en").flags == ["wrong_script"]

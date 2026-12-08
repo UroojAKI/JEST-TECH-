@@ -5266,6 +5266,16 @@ enum VoiceCallOutcome {
   WRONG_NUMBER
   VERIFICATION_FAILED
   NO_OUTCOME
+  // Helpline (inbound) calls
+  APPOINTMENT_BOOKED
+  COMPLAINT_REGISTERED
+  RESOLVED
+}
+
+/// OUTBOUND: the bot calls a customer (renewal campaign). INBOUND: a customer calls the helpline.
+enum VoiceCallDirection {
+  OUTBOUND
+  INBOUND
 }
 
 enum ConsentPurpose {
@@ -5317,13 +5327,17 @@ model VoiceCall {
   id              String              @id @default(uuid())
   companyId       String
   company         Company             @relation(fields: [companyId], references: [id], onDelete: Restrict)
+  direction       VoiceCallDirection  @default(OUTBOUND)
   campaignId      String?
   campaign        VoiceCampaign?      @relation(fields: [campaignId], references: [id], onDelete: SetNull)
-  campaignType    VoiceCampaignType
-  policyId        String
-  policy          Policy              @relation(fields: [policyId], references: [id], onDelete: Restrict)
-  contactId       String
-  contact         Contact             @relation(fields: [contactId], references: [id], onDelete: Restrict)
+  // Outbound calls always have a campaign type, policy and contact. A helpline call has no
+  // campaign or single policy, and a contact only when the caller's number is matched.
+  campaignType    VoiceCampaignType?
+  policyId        String?
+  policy          Policy?             @relation(fields: [policyId], references: [id], onDelete: Restrict)
+  contactId       String?
+  contact         Contact?            @relation(fields: [contactId], references: [id], onDelete: Restrict)
+  callerPhone     String? // helpline calls: the number that called (to call an unknown caller back)
   agentId         String?
   agent           Agent?              @relation(fields: [agentId], references: [id], onDelete: SetNull)
   scriptVersionId String?
@@ -5345,6 +5359,9 @@ model VoiceCall {
   durationSeconds Int?
   recordingKey    String? // object-store key, encrypted per tenant
   failureReason   String?
+  // The telephony provider's id for the call (Exotel CallSid): links its status reports and
+  // the live audio stream back to this row.
+  providerCallId  String?   @unique
 
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
@@ -5355,6 +5372,7 @@ model VoiceCall {
   @@index([companyId, status])
   @@index([contactId, answeredAt])
   @@index([policyId, campaignType, createdAt])
+  @@index([companyId, direction, createdAt])
   @@map("voice_calls")
 }
 

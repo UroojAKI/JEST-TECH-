@@ -7,8 +7,7 @@ export interface PlaceCallRequest {
 }
 
 /**
- * Adapter for the SIP provider / LiveKit bridge (Exotel, Plivo, ...).
- * The real adapter is written once the telecom contract is signed (Phase 0).
+ * Adapter for the telephony provider. Exotel: telephony/exotel-telephony.ts.
  */
 export interface VoiceTelephony {
   /** False when lines or GPU capacity are exhausted: the dialer then slows down. */
@@ -22,7 +21,7 @@ export class TelephonyNotConfiguredError extends Error {
   }
 }
 
-/** Default until a provider is contracted: never dials anyone. */
+/** Default when no provider is configured: never dials anyone. */
 @Injectable()
 export class DisabledVoiceTelephony implements VoiceTelephony {
   private readonly logger = new Logger(DisabledVoiceTelephony.name);

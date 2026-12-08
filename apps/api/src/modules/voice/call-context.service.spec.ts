@@ -6,6 +6,7 @@ function makeCall(overrides: any = {}) {
   return {
     id: 'call-1',
     companyId: 'co-1',
+    direction: 'OUTBOUND',
     campaignType: 'RENEWAL',
     language: 'hi',
     status: VoiceCallStatus.DIALING,
@@ -97,5 +98,46 @@ describe('CallContextService', () => {
     prisma.voiceCall.findUnique.mockResolvedValue(makeCall({ verifyAttempts: 2 }));
     await expect(service.verify('call-1', { vehicleLast4: '7712' })).resolves.toEqual({ verified: false, attemptsLeft: 0 });
     expect(prisma.voiceCall.update).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe('CallContextService.findLiveOutbound', () => {
+  let prisma: any;
+  let service: CallContextService;
+
+  beforeEach(() => {
+    prisma = { voiceCall: { findFirst: jest.fn().mockResolvedValue(null), findMany: jest.fn().mockResolvedValue([]) } };
+    service = new CallContextService(prisma);
+  });
+
+  it("finds the live renewal call by Exotel's CallSid", async () => {
+    prisma.voiceCall.findFirst.mockResolvedValue({ id: 'call-1', language: 'hi' });
+    await expect(service.findLiveOutbound('CA1', [])).resolves.toEqual({ id: 'call-1', language: 'hi' });
+    expect(prisma.voiceCall.findFirst.mock.calls[0][0].where).toMatchObject({
+      providerCallId: 'CA1',
+      direction: 'OUTBOUND',
+      status: { in: [VoiceCallStatus.DIALING, VoiceCallStatus.IN_PROGRESS] },
+    });
+    expect(prisma.voiceCall.findMany).not.toHaveBeenCalled();
+  });
+
+  it("falls back to the one recent call to the stream's number", async () => {
+    prisma.voiceCall.findMany.mockResolvedValue([
+      { id: 'call-1', language: 'ta', contact: { phone: '+91 98765 00001' } },
+      { id: 'call-2', language: 'en', contact: { phone: '+919876500002' } },
+    ]);
+    await expect(service.findLiveOutbound('CA1', ['09876500001', '08047000000'])).resolves.toEqual({
+      id: 'call-1',
+      language: 'ta',
+    });
+  });
+
+  it('two recent calls to the same number, or none, is not found', async () => {
+    prisma.voiceCall.findMany.mockResolvedValue([
+      { id: 'call-1', language: 'ta', contact: { phone: '9876500001' } },
+      { id: 'call-2', language: 'en', contact: { phone: '+919876500001' } },
+    ]);
+    await expect(service.findLiveOutbound('CA1', ['9876500001'])).rejects.toThrow(NotFoundException);
+    await expect(service.findLiveOutbound('CA1', [])).rejects.toThrow(NotFoundException);
   });
 });

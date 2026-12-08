@@ -10,8 +10,8 @@ from dataclasses import dataclass, field
 # Digits with optional Indian/Western grouping and decimals: 18,450 / 1,00,000 / 5.5 / 2026
 _NUM_RE = re.compile(r"(?<![\w.])\d[\d,]*(?:\.\d+)?(?![\w])")
 
-# Hindi/Devanagari digits -> ASCII, so "१८४५०" is checked too.
-_DEVANAGARI = str.maketrans("०१२३४५६७८९", "0123456789")
+# Devanagari, Tamil and Kannada digits -> ASCII, so "१८४५०" is checked too.
+_DEVANAGARI = str.maketrans("०१२३४५६७८९௦௧௨௩௪௫௬௭௮௯೦೧೨೩೪೫೬೭೮೯", "0123456789" * 3)
 
 # Small numbers are allowed freely (e.g. "1 minute", "2 options", "24x7").
 SAFE_SMALL_MAX = 10

@@ -40,7 +40,7 @@ describe('VoiceDialProcessor', () => {
   it('dials when every rule passes', async () => {
     await expect(processor.process(job)).resolves.toEqual({ dialing: true, voiceCallId: 'call-1' });
     expect(telephony.placeCall).toHaveBeenCalledWith({ voiceCallId: 'call-1', companyId: 'co-1', toPhone: '+919800000000' });
-    expect(prisma.voiceCall.update).toHaveBeenCalledWith({ where: { id: 'call-1' }, data: { status: VoiceCallStatus.DIALING } });
+    expect(prisma.voiceCall.update).toHaveBeenCalledWith({ where: { id: 'call-1' }, data: { status: VoiceCallStatus.DIALING, providerCallId: 'p1' } });
   });
 
   it('only looks up the policy inside the job company (tenant isolation)', async () => {

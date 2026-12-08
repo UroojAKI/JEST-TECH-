@@ -1,0 +1,118 @@
+# Approved answers the bot speaks WORD FOR WORD.
+#
+# The LLM only chooses which answer fits the customer's question (action answer_faq);
+# it never writes these answers itself, so they cannot come out wrong or invented.
+#
+# Fields:
+#   id          stable name the LLM picks
+#   applies_to  ALL, MOTOR or HEALTH (matched to the policy's line of business)
+#   when        when to use it (shown to the LLM, English)
+#   approved    false = DRAFT. Drafts are used only when VOICE_FAQ_ALLOW_DRAFT=1 (local testing).
+#               Set true only after compliance has checked the wording and the facts.
+#   answers     one per call language. Keep each under ~50 words: it is spoken on a phone call.
+#
+# A company can replace this whole list with its own approved list in the CRM
+# (voice_script_versions.content.faq), which is sent to the bot in the call context.
+#
+# REVIEW BEFORE APPROVING: facts (payment methods, grace periods, 14-day transfer rule)
+# and every hi / kn / ta translation (written by engineering, needs a native speaker).
+
+- id: payment_methods
+  applies_to: ALL
+  when: How to pay, payment options, UPI, card, net banking, cash or cheque.
+  approved: false
+  answers:
+    en: You can pay through the secure payment link using UPI, debit card, credit card or net banking. Your advisor will send the link to your registered mobile. Shall I arrange it?
+    hi: आप सुरक्षित पेमेंट लिंक से यूपीआई, डेबिट कार्ड, क्रेडिट कार्ड या नेट बैंकिंग द्वारा भुगतान कर सकते हैं। आपके सलाहकार यह लिंक आपके रजिस्टर्ड मोबाइल पर भेजेंगे। क्या मैं इसकी व्यवस्था कर दूँ?
+    kn: ಸುರಕ್ಷಿತ ಪೇಮೆಂಟ್ ಲಿಂಕ್ ಮೂಲಕ ಯುಪಿಐ, ಡೆಬಿಟ್ ಕಾರ್ಡ್, ಕ್ರೆಡಿಟ್ ಕಾರ್ಡ್ ಅಥವಾ ನೆಟ್ ಬ್ಯಾಂಕಿಂಗ್ ಬಳಸಿ ಪಾವತಿಸಬಹುದು. ನಿಮ್ಮ ಸಲಹೆಗಾರರು ಈ ಲಿಂಕ್ ಅನ್ನು ನಿಮ್ಮ ನೋಂದಾಯಿತ ಮೊಬೈಲ್‌ಗೆ ಕಳುಹಿಸುತ್ತಾರೆ. ವ್ಯವಸ್ಥೆ ಮಾಡಲೇ?
+    ta: பாதுகாப்பான பேமெண்ட் லிங்க் மூலம் யுபிஐ, டெபிட் கார்டு, கிரெடிட் கார்டு அல்லது நெட் பேங்கிங் மூலம் பணம் செலுத்தலாம். உங்கள் ஆலோசகர் இந்த லிங்கை உங்கள் பதிவு செய்த மொபைலுக்கு அனுப்புவார். ஏற்பாடு செய்யவா?
+
+- id: grace_period_motor
+  applies_to: MOTOR
+  when: Grace period, renewing late, what happens if the policy is not renewed before expiry, renewing after expiry.
+  approved: false
+  answers:
+    en: Motor insurance has no grace period. After the expiry date your vehicle is not covered, and driving without insurance is against the law. It is best to renew before the expiry date. Shall I arrange the payment link?
+    hi: मोटर इंश्योरेंस में कोई ग्रेस पीरियड नहीं होता। एक्सपायरी के बाद आपकी गाड़ी कवर नहीं रहती, और बिना इंश्योरेंस गाड़ी चलाना कानून के खिलाफ है। एक्सपायरी से पहले रिन्यू करना बेहतर है। क्या मैं पेमेंट लिंक की व्यवस्था कर दूँ?
+    kn: ಮೋಟಾರ್ ಇನ್ಶೂರೆನ್ಸ್‌ಗೆ ಗ್ರೇಸ್ ಅವಧಿ ಇಲ್ಲ. ಮುಕ್ತಾಯದ ದಿನಾಂಕದ ನಂತರ ನಿಮ್ಮ ವಾಹನಕ್ಕೆ ಕವರ್ ಇರುವುದಿಲ್ಲ, ಮತ್ತು ಇನ್ಶೂರೆನ್ಸ್ ಇಲ್ಲದೆ ವಾಹನ ಓಡಿಸುವುದು ಕಾನೂನುಬಾಹಿರ. ಮುಕ್ತಾಯಕ್ಕೆ ಮೊದಲೇ ನವೀಕರಿಸುವುದು ಉತ್ತಮ. ಪೇಮೆಂಟ್ ಲಿಂಕ್ ವ್ಯವಸ್ಥೆ ಮಾಡಲೇ?
+    ta: மோட்டார் இன்சூரன்ஸுக்கு கிரேஸ் பீரியட் இல்லை. காலாவதி தேதிக்குப் பிறகு உங்கள் வாகனத்துக்கு கவர் இருக்காது, இன்சூரன்ஸ் இல்லாமல் வாகனம் ஓட்டுவது சட்டப்படி குற்றம். காலாவதிக்கு முன்பே புதுப்பிப்பது நல்லது. பேமெண்ட் லிங்க் ஏற்பாடு செய்யவா?
+
+- id: grace_period_health
+  applies_to: HEALTH
+  when: Grace period, renewing late, what happens if the policy is not renewed before expiry, renewing after expiry.
+  approved: false
+  answers:
+    en: Health policies usually have a grace period of 30 days after expiry. If you renew within it, you keep benefits like waiting period credit. Claims during the grace period depend on your insurer's terms, so it is safest to renew before the expiry date.
+    hi: हेल्थ पॉलिसी में आमतौर पर एक्सपायरी के बाद 30 दिन का ग्रेस पीरियड होता है। इसके अंदर रिन्यू करने पर वेटिंग पीरियड जैसे लाभ बने रहते हैं। ग्रेस पीरियड में क्लेम आपकी इंश्योरेंस कंपनी की शर्तों पर निर्भर करता है, इसलिए एक्सपायरी से पहले रिन्यू करना सबसे सुरक्षित है।
+    kn: ಹೆಲ್ತ್ ಪಾಲಿಸಿಗಳಲ್ಲಿ ಸಾಮಾನ್ಯವಾಗಿ ಮುಕ್ತಾಯದ ನಂತರ 30 ದಿನಗಳ ಗ್ರೇಸ್ ಅವಧಿ ಇರುತ್ತದೆ. ಆ ಅವಧಿಯಲ್ಲಿ ನವೀಕರಿಸಿದರೆ ವೇಟಿಂಗ್ ಪೀರಿಯಡ್‌ನಂತಹ ಲಾಭಗಳು ಉಳಿಯುತ್ತವೆ. ಗ್ರೇಸ್ ಅವಧಿಯಲ್ಲಿ ಕ್ಲೈಮ್ ನಿಮ್ಮ ಇನ್ಶೂರೆನ್ಸ್ ಕಂಪನಿಯ ನಿಯಮಗಳನ್ನು ಅವಲಂಬಿಸಿದೆ, ಆದ್ದರಿಂದ ಮುಕ್ತಾಯಕ್ಕೆ ಮೊದಲೇ ನವೀಕರಿಸುವುದು ಸುರಕ್ಷಿತ.
+    ta: ஹெல்த் பாலிசிகளில் பொதுவாக காலாவதிக்குப் பிறகு 30 நாள் கிரேஸ் பீரியட் இருக்கும். அதற்குள் புதுப்பித்தால் வெயிட்டிங் பீரியட் போன்ற நன்மைகள் தொடரும். கிரேஸ் பீரியடில் க்ளெய்ம் உங்கள் இன்சூரன்ஸ் நிறுவனத்தின் விதிகளைப் பொறுத்தது, அதனால் காலாவதிக்கு முன்பே புதுப்பிப்பது பாதுகாப்பானது.
+
+- id: documents_needed
+  applies_to: ALL
+  when: Which documents, papers or KYC are needed to renew.
+  approved: false
+  answers:
+    en: To renew the same policy you usually do not need any new documents. If anything is needed, your advisor will tell you when they send the payment link.
+    hi: उसी पॉलिसी को रिन्यू करने के लिए आमतौर पर कोई नया डॉक्यूमेंट नहीं चाहिए। अगर कुछ चाहिए होगा, तो पेमेंट लिंक भेजते समय आपके सलाहकार बता देंगे।
+    kn: ಅದೇ ಪಾಲಿಸಿಯನ್ನು ನವೀಕರಿಸಲು ಸಾಮಾನ್ಯವಾಗಿ ಯಾವುದೇ ಹೊಸ ದಾಖಲೆಗಳು ಬೇಕಾಗುವುದಿಲ್ಲ. ಏನಾದರೂ ಬೇಕಾದರೆ, ಪೇಮೆಂಟ್ ಲಿಂಕ್ ಕಳುಹಿಸುವಾಗ ನಿಮ್ಮ ಸಲಹೆಗಾರರು ತಿಳಿಸುತ್ತಾರೆ.
+    ta: அதே பாலிசியைப் புதுப்பிக்க பொதுவாக புதிய ஆவணங்கள் எதுவும் தேவையில்லை. ஏதாவது தேவைப்பட்டால், பேமெண்ட் லிங்க் அனுப்பும்போது உங்கள் ஆலோசகர் சொல்வார்.
+
+- id: renewal_process
+  applies_to: ALL
+  when: How renewal works, what happens after paying, when or how the renewed policy is received.
+  approved: false
+  answers:
+    en: Your advisor sends a secure payment link to your registered mobile. After you pay, your insurer issues the renewed policy and your advisor shares it with you.
+    hi: आपके सलाहकार आपके रजिस्टर्ड मोबाइल पर सुरक्षित पेमेंट लिंक भेजेंगे। भुगतान के बाद आपकी इंश्योरेंस कंपनी रिन्यू की हुई पॉलिसी जारी करेगी और आपके सलाहकार उसे आपके साथ साझा करेंगे।
+    kn: ನಿಮ್ಮ ಸಲಹೆಗಾರರು ನಿಮ್ಮ ನೋಂದಾಯಿತ ಮೊಬೈಲ್‌ಗೆ ಸುರಕ್ಷಿತ ಪೇಮೆಂಟ್ ಲಿಂಕ್ ಕಳುಹಿಸುತ್ತಾರೆ. ಪಾವತಿಯ ನಂತರ ನಿಮ್ಮ ಇನ್ಶೂರೆನ್ಸ್ ಕಂಪನಿ ನವೀಕರಿಸಿದ ಪಾಲಿಸಿಯನ್ನು ನೀಡುತ್ತದೆ, ಮತ್ತು ನಿಮ್ಮ ಸಲಹೆಗಾರರು ಅದನ್ನು ನಿಮಗೆ ಕಳುಹಿಸುತ್ತಾರೆ.
+    ta: உங்கள் ஆலோசகர் உங்கள் பதிவு செய்த மொபைலுக்கு பாதுகாப்பான பேமெண்ட் லிங்க் அனுப்புவார். பணம் செலுத்திய பிறகு உங்கள் இன்சூரன்ஸ் நிறுவனம் புதுப்பித்த பாலிசியை வழங்கும், உங்கள் ஆலோசகர் அதை உங்களுக்கு அனுப்புவார்.
+
+- id: ncb_meaning
+  applies_to: MOTOR
+  when: What No Claim Bonus or NCB is, or what the customer's NCB is.
+  approved: false
+  answers:
+    en: No Claim Bonus is a discount on your premium for every year without a claim, and it belongs to you, not the vehicle. Your advisor will confirm your exact No Claim Bonus with the renewal premium.
+    hi: नो क्लेम बोनस हर उस साल के लिए प्रीमियम पर मिलने वाली छूट है जिसमें कोई क्लेम नहीं हुआ, और यह आपका होता है, गाड़ी का नहीं। आपका सही नो क्लेम बोनस आपके सलाहकार रिन्यूअल प्रीमियम के साथ कन्फर्म करेंगे।
+    kn: ನೋ ಕ್ಲೈಮ್ ಬೋನಸ್ ಎಂದರೆ ಕ್ಲೈಮ್ ಇಲ್ಲದ ಪ್ರತಿ ವರ್ಷಕ್ಕೆ ಪ್ರೀಮಿಯಂ ಮೇಲೆ ಸಿಗುವ ರಿಯಾಯಿತಿ, ಮತ್ತು ಅದು ವಾಹನಕ್ಕಲ್ಲ, ನಿಮಗೆ ಸೇರಿದ್ದು. ನಿಮ್ಮ ನಿಖರ ನೋ ಕ್ಲೈಮ್ ಬೋನಸ್ ಅನ್ನು ನಿಮ್ಮ ಸಲಹೆಗಾರರು ನವೀಕರಣ ಪ್ರೀಮಿಯಂ ಜೊತೆ ಖಚಿತಪಡಿಸುತ್ತಾರೆ.
+    ta: நோ க்ளெய்ம் போனஸ் என்பது க்ளெய்ம் இல்லாத ஒவ்வொரு வருடத்துக்கும் பிரீமியத்தில் கிடைக்கும் தள்ளுபடி, அது வாகனத்துக்கு அல்ல, உங்களுக்குச் சொந்தமானது. உங்கள் சரியான நோ க்ளெய்ம் போனஸை உங்கள் ஆலோசகர் புதுப்பித்தல் பிரீமியத்துடன் உறுதி செய்வார்.
+
+- id: vehicle_sold
+  applies_to: MOTOR
+  when: The customer says they sold the vehicle, car or bike.
+  approved: false
+  answers:
+    en: Thank you for telling us. When a vehicle is sold, the insurance should be transferred to the new owner within 14 days, and your No Claim Bonus stays with you for your next vehicle. Shall I ask your advisor to call you about it?
+    hi: बताने के लिए धन्यवाद। गाड़ी बेचने पर इंश्योरेंस 14 दिन के अंदर नए मालिक के नाम ट्रांसफर होना चाहिए, और आपका नो क्लेम बोनस आपकी अगली गाड़ी के लिए आपके पास रहता है। क्या मैं आपके सलाहकार से आपको इस बारे में कॉल करने को कहूँ?
+    kn: ತಿಳಿಸಿದ್ದಕ್ಕೆ ಧನ್ಯವಾದಗಳು. ವಾಹನ ಮಾರಾಟವಾದಾಗ ಇನ್ಶೂರೆನ್ಸ್ ಅನ್ನು 14 ದಿನಗಳ ಒಳಗೆ ಹೊಸ ಮಾಲೀಕರಿಗೆ ವರ್ಗಾಯಿಸಬೇಕು, ಮತ್ತು ನಿಮ್ಮ ನೋ ಕ್ಲೈಮ್ ಬೋನಸ್ ನಿಮ್ಮ ಮುಂದಿನ ವಾಹನಕ್ಕಾಗಿ ನಿಮ್ಮೊಂದಿಗೆ ಉಳಿಯುತ್ತದೆ. ಈ ಬಗ್ಗೆ ನಿಮಗೆ ಕರೆ ಮಾಡಲು ನಿಮ್ಮ ಸಲಹೆಗಾರರಿಗೆ ಹೇಳಲೇ?
+    ta: தெரிவித்ததற்கு நன்றி. வாகனத்தை விற்றால், இன்சூரன்ஸை 14 நாட்களுக்குள் புதிய உரிமையாளர் பெயருக்கு மாற்ற வேண்டும், உங்கள் நோ க்ளெய்ம் போனஸ் உங்கள் அடுத்த வாகனத்துக்காக உங்களிடமே இருக்கும். இது பற்றி உங்களை அழைக்க உங்கள் ஆலோசகரிடம் சொல்லவா?
+
+- id: policy_changes
+  applies_to: ALL
+  when: Adding a family member, baby or spouse; increasing the sum insured or cover; changing address, nominee, name, phone or email; any other change to the policy.
+  approved: false
+  answers:
+    en: Changes such as adding a family member, increasing your cover, or updating your address or nominee are handled by your advisor at renewal. Shall I ask your advisor to call you about it?
+    hi: परिवार के सदस्य जोड़ना, कवर बढ़ाना, या पता या नॉमिनी बदलना जैसे बदलाव रिन्यूअल के समय आपके सलाहकार करते हैं। क्या मैं आपके सलाहकार से आपको इस बारे में कॉल करने को कहूँ?
+    kn: ಕುಟುಂಬದ ಸದಸ್ಯರನ್ನು ಸೇರಿಸುವುದು, ಕವರ್ ಹೆಚ್ಚಿಸುವುದು, ಅಥವಾ ವಿಳಾಸ ಅಥವಾ ನಾಮಿನಿ ಬದಲಾಯಿಸುವಂತಹ ಬದಲಾವಣೆಗಳನ್ನು ನವೀಕರಣದ ಸಮಯದಲ್ಲಿ ನಿಮ್ಮ ಸಲಹೆಗಾರರು ಮಾಡುತ್ತಾರೆ. ಈ ಬಗ್ಗೆ ನಿಮಗೆ ಕರೆ ಮಾಡಲು ನಿಮ್ಮ ಸಲಹೆಗಾರರಿಗೆ ಹೇಳಲೇ?
+    ta: குடும்ப உறுப்பினரைச் சேர்ப்பது, கவரை அதிகரிப்பது, அல்லது முகவரி அல்லது நாமினியை மாற்றுவது போன்ற மாற்றங்களை புதுப்பிக்கும் நேரத்தில் உங்கள் ஆலோசகர் செய்வார். இது பற்றி உங்களை அழைக்க உங்கள் ஆலோசகரிடம் சொல்லவா?
+
+- id: motor_addons_explained
+  applies_to: MOTOR
+  when: What zero depreciation, roadside assistance or engine protect means or does.
+  approved: false
+  answers:
+    en: Zero depreciation pays for replaced parts without cutting money for their age. Roadside assistance helps if your vehicle breaks down on the road, such as towing or a flat tyre. Engine protect covers engine damage, for example from water entering the engine. Exact terms are in your policy.
+    hi: ज़ीरो डेप्रिसिएशन में बदले गए पार्ट्स की पूरी कीमत मिलती है, उनकी उम्र के हिसाब से कटौती नहीं होती। रोडसाइड असिस्टेंस में गाड़ी रास्ते में खराब होने पर मदद मिलती है, जैसे टोइंग या पंक्चर। इंजन प्रोटेक्ट इंजन के नुकसान को कवर करता है, जैसे इंजन में पानी जाने से। सही शर्तें आपकी पॉलिसी में लिखी हैं।
+    kn: ಝೀರೋ ಡೆಪ್ರಿಸಿಯೇಷನ್‌ನಲ್ಲಿ ಬದಲಾಯಿಸಿದ ಭಾಗಗಳಿಗೆ ಅವುಗಳ ವಯಸ್ಸಿನ ಕಡಿತವಿಲ್ಲದೆ ಪೂರ್ಣ ಮೊತ್ತ ಸಿಗುತ್ತದೆ. ರೋಡ್‌ಸೈಡ್ ಅಸಿಸ್ಟೆನ್ಸ್ ವಾಹನ ರಸ್ತೆಯಲ್ಲಿ ಕೆಟ್ಟುಹೋದಾಗ ಟೋಯಿಂಗ್ ಅಥವಾ ಪಂಕ್ಚರ್‌ನಂತಹ ಸಹಾಯ ನೀಡುತ್ತದೆ. ಎಂಜಿನ್ ಪ್ರೊಟೆಕ್ಟ್ ಎಂಜಿನ್‌ಗೆ ನೀರು ನುಗ್ಗಿದಂತಹ ಹಾನಿಯನ್ನು ಕವರ್ ಮಾಡುತ್ತದೆ. ನಿಖರ ನಿಯಮಗಳು ನಿಮ್ಮ ಪಾಲಿಸಿಯಲ್ಲಿವೆ.
+    ta: ஜீரோ டெப்ரிசியேஷனில் மாற்றப்படும் பாகங்களுக்கு அவற்றின் வயதுக்கான கழிவு இல்லாமல் முழு தொகை கிடைக்கும். ரோட்சைடு அசிஸ்டன்ஸ் வாகனம் வழியில் பழுதானால் டோயிங் அல்லது பஞ்சர் போன்ற உதவி தரும். என்ஜின் ப்ரொடெக்ட் என்ஜினுக்குள் தண்ணீர் புகுவது போன்ற சேதத்தை கவர் செய்யும். சரியான விதிகள் உங்கள் பாலிசியில் உள்ளன.
+
+- id: cashless_explained
+  applies_to: HEALTH
+  when: What cashless treatment means or how cashless works.
+  approved: false
+  answers:
+    en: Cashless treatment means that at a network hospital, your insurer pays the hospital directly for covered treatment, so you do not pay upfront except for items that are not covered. Your insurer's website or app lists the network hospitals.
+    hi: कैशलेस ट्रीटमेंट का मतलब है कि नेटवर्क अस्पताल में कवर किए गए इलाज का भुगतान आपकी इंश्योरेंस कंपनी सीधे अस्पताल को करती है, इसलिए आपको पहले से पैसे नहीं देने पड़ते, सिवाय उन चीज़ों के जो कवर नहीं हैं। नेटवर्क अस्पतालों की सूची आपकी इंश्योरेंस कंपनी की वेबसाइट या ऐप पर है।
+    kn: ಕ್ಯಾಶ್‌ಲೆಸ್ ಚಿಕಿತ್ಸೆ ಎಂದರೆ ನೆಟ್‌ವರ್ಕ್ ಆಸ್ಪತ್ರೆಯಲ್ಲಿ ಕವರ್ ಆಗಿರುವ ಚಿಕಿತ್ಸೆಗೆ ನಿಮ್ಮ ಇನ್ಶೂರೆನ್ಸ್ ಕಂಪನಿ ನೇರವಾಗಿ ಆಸ್ಪತ್ರೆಗೆ ಪಾವತಿಸುತ್ತದೆ, ಆದ್ದರಿಂದ ಕವರ್ ಆಗದ ವಸ್ತುಗಳನ್ನು ಹೊರತುಪಡಿಸಿ ನೀವು ಮುಂಚಿತವಾಗಿ ಹಣ ಕೊಡಬೇಕಾಗಿಲ್ಲ. ನೆಟ್‌ವರ್ಕ್ ಆಸ್ಪತ್ರೆಗಳ ಪಟ್ಟಿ ನಿಮ್ಮ ಇನ್ಶೂರೆನ್ಸ್ ಕಂಪನಿಯ ವೆಬ್‌ಸೈಟ್ ಅಥವಾ ಆ್ಯಪ್‌ನಲ್ಲಿದೆ.
+    ta: கேஷ்லெஸ் சிகிச்சை என்றால், நெட்வொர்க் மருத்துவமனையில் கவர் ஆகும் சிகிச்சைக்கு உங்கள் இன்சூரன்ஸ் நிறுவனம் நேரடியாக மருத்துவமனைக்குப் பணம் செலுத்தும், அதனால் கவர் ஆகாத செலவுகளைத் தவிர நீங்கள் முன்கூட்டியே பணம் கட்ட வேண்டியதில்லை. நெட்வொர்க் மருத்துவமனைகளின் பட்டியல் உங்கள் இன்சூரன்ஸ் நிறுவனத்தின் இணையதளம் அல்லது ஆப்பில் உள்ளது.

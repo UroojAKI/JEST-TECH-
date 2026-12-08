@@ -1,0 +1,22 @@
+# HTTPS for the voice bot. Only the paths Exotel uses (and the health check) are served.
+{$VOICE_DOMAIN} {
+	encode zstd gzip
+	@bot path /exotel /exotel/next/* /health
+	handle @bot {
+		reverse_proxy voicebot:8095
+	}
+	handle {
+		respond 404
+	}
+	log {
+		output stdout
+		# The Passthru path carries a secret: never write request URIs with it.
+		format filter {
+			wrap json
+			fields {
+				request>uri delete
+				request>headers>Authorization delete
+			}
+		}
+	}
+}

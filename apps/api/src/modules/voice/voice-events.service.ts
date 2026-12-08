@@ -6,6 +6,7 @@ import {
   ConsentStatus,
   TaskPriority,
   TaskType,
+  VoiceCallDirection,
   VoiceCallOutcome,
   VoiceCallStatus,
 } from '@prisma/client';
@@ -19,7 +20,7 @@ import { VOICE_DIAL_JOB, VOICE_DIAL_QUEUE, VoiceDialJobData } from './voice.cons
 const LIVE: VoiceCallStatus[] = [VoiceCallStatus.QUEUED, VoiceCallStatus.DIALING, VoiceCallStatus.IN_PROGRESS];
 
 /** Maps bot outcomes to the existing call_logs.callOutcome vocabulary used by agents. */
-const CALL_LOG_OUTCOME: Record<VoiceCallOutcome, string> = {
+export const CALL_LOG_OUTCOME: Record<VoiceCallOutcome, string> = {
   PAYMENT_LINK_REQUESTED: 'INTERESTED',
   CALLBACK_SCHEDULED: 'SCHEDULED_CALLBACK',
   TRANSFERRED: 'CONNECTED',
@@ -29,6 +30,9 @@ const CALL_LOG_OUTCOME: Record<VoiceCallOutcome, string> = {
   WRONG_NUMBER: 'CONNECTED',
   VERIFICATION_FAILED: 'CONNECTED',
   NO_OUTCOME: 'CONNECTED',
+  APPOINTMENT_BOOKED: 'CONNECTED',
+  COMPLAINT_REGISTERED: 'CONNECTED',
+  RESOLVED: 'CONNECTED',
 };
 
 /** Outcomes that need a human follow-up task for the assigned agent. */
@@ -52,11 +56,15 @@ export class VoiceEventsService {
   ) {}
 
   async handle(callId: string, event: VoiceEventDto) {
-    const call = await this.prisma.voiceCall.findUnique({
+    const found = await this.prisma.voiceCall.findUnique({
       where: { id: callId },
       include: { agent: { select: { userId: true } } },
     });
-    if (!call) throw new NotFoundException('Voice call not found');
+    // Outbound calls only: helpline calls report to InboundCallService.
+    if (!found || found.direction !== VoiceCallDirection.OUTBOUND || !found.policyId || !found.contactId) {
+      throw new NotFoundException('Voice call not found');
+    }
+    const call = { ...found, policyId: found.policyId, contactId: found.contactId };
 
     // Events can be retried by the worker: anything after the call is finished is ignored.
     if (!LIVE.includes(call.status)) return { ignored: true, status: call.status };

@@ -2,7 +2,7 @@ import { Body, Controller, Get, HttpCode, Param, ParseUUIDPipe, Post, UseGuards 
 import { ApiExcludeController } from '@nestjs/swagger';
 import { Public } from '../auth/decorators/public.decorator';
 import { CallContextService } from './call-context.service';
-import { VoiceEventDto, VoiceVerifyDto } from './dto/voice-event.dto';
+import { VoiceEventDto, VoiceLookupDto, VoiceVerifyDto } from './dto/voice-event.dto';
 import { VoiceEventsService } from './voice-events.service';
 import { VoiceServiceAuthGuard } from './voice-service-auth.guard';
 
@@ -19,6 +19,13 @@ export class VoiceController {
     private readonly context: CallContextService,
     private readonly events: VoiceEventsService,
   ) {}
+
+  /** Which renewal call is this live stream? Must be declared before the ':id' routes. */
+  @Post('lookup')
+  @HttpCode(200)
+  lookup(@Body() body: VoiceLookupDto) {
+    return this.context.findLiveOutbound(body.providerCallId, body.phones ?? []);
+  }
 
   @Get(':id/context')
   getContext(@Param('id', ParseUUIDPipe) id: string) {

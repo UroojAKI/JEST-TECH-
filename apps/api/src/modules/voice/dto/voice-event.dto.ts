@@ -102,3 +102,16 @@ export class VoiceVerifyDto {
   @Matches(/^[0-9A-Za-z]{4}$/)
   vehicleLast4?: string;
 }
+
+/** The voice agent finds the renewal call Exotel connected it to. */
+export class VoiceLookupDto {
+  @Matches(/^[A-Za-z0-9_-]{1,64}$/)
+  providerCallId: string;
+
+  /** Numbers on the stream (Exotel's from/to): used only if the CallSid is not stored yet. */
+  @IsOptional()
+  @IsArray()
+  @ArrayMaxSize(4)
+  @Matches(/^\+?[0-9]{6,15}$/, { each: true })
+  phones?: string[];
+}

@@ -11,6 +11,7 @@ describe('VoiceEventsService', () => {
   const call = (overrides: any = {}) => ({
     id: 'call-1',
     companyId: 'co-1',
+    direction: 'OUTBOUND',
     contactId: 'contact-1',
     policyId: 'pol-1',
     campaignType: 'RENEWAL',
@@ -20,6 +21,11 @@ describe('VoiceEventsService', () => {
     answeredAt: new Date('2026-11-05T06:00:00Z'),
     agent: { userId: 'user-agent-1' },
     ...overrides,
+  });
+
+  it('refuses helpline calls (they report to InboundCallService)', async () => {
+    prisma.voiceCall.findUnique.mockResolvedValue(call({ direction: 'INBOUND', policyId: null }));
+    await expect(service.handle('call-1', { type: VoiceEventType.CALL_ANSWERED } as any)).rejects.toThrow('not found');
   });
 
   beforeEach(() => {

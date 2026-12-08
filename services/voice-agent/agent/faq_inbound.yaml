@@ -1,0 +1,29 @@
+# Approved answers for the helpline (customers calling in), spoken WORD FOR WORD.
+# Same format as agent/faq.yaml. The LLM only picks which answer fits.
+#
+# DRAFTS: these were written by engineering as examples. JEST must replace the wording
+# with its real process and approve each one (approved: true) before customers hear it.
+# Drafts are used only when VOICE_FAQ_ALLOW_DRAFT=1 (local testing, the web test page).
+#
+# Policy and claim facts (status, dates, amounts) do not belong here: the bot reads
+# them from the customer's records.
+
+- id: policy_copy
+  applies_to: ALL
+  when: The customer wants a copy of their policy document or certificate.
+  approved: false
+  answers:
+    en: Your advisor can send a copy of your policy document to your registered email or WhatsApp. Shall I arrange a call back from your advisor for this?
+    hi: आपके सलाहकार आपकी पॉलिसी की कॉपी आपके रजिस्टर्ड ईमेल या व्हाट्सएप पर भेज सकते हैं। क्या मैं इसके लिए सलाहकार से कॉल बैक की व्यवस्था कर दूँ?
+    kn: ನಿಮ್ಮ ಸಲಹೆಗಾರರು ನಿಮ್ಮ ಪಾಲಿಸಿಯ ಪ್ರತಿಯನ್ನು ನಿಮ್ಮ ನೋಂದಾಯಿತ ಇಮೇಲ್ ಅಥವಾ ವಾಟ್ಸಾಪ್‌ಗೆ ಕಳುಹಿಸಬಹುದು. ಇದಕ್ಕಾಗಿ ಸಲಹೆಗಾರರಿಂದ ಕಾಲ್ ಬ್ಯಾಕ್ ವ್ಯವಸ್ಥೆ ಮಾಡಲೇ?
+    ta: உங்கள் ஆலோசகர் உங்கள் பாலிசியின் நகலை உங்கள் பதிவு செய்த மின்னஞ்சல் அல்லது வாட்ஸ்அப்புக்கு அனுப்ப முடியும். இதற்காக ஆலோசகரிடமிருந்து கால் பேக் ஏற்பாடு செய்யவா?
+
+- id: update_contact_details
+  applies_to: ALL
+  when: The customer wants to change their address, email, phone number or nominee.
+  approved: false
+  answers:
+    en: Changes to your contact details or nominee are made by your advisor, after checking a document. Shall I arrange a call back from your advisor?
+    hi: आपके संपर्क विवरण या नॉमिनी में बदलाव आपके सलाहकार एक दस्तावेज़ जाँचने के बाद करते हैं। क्या मैं सलाहकार से कॉल बैक की व्यवस्था कर दूँ?
+    kn: ನಿಮ್ಮ ಸಂಪರ್ಕ ವಿವರಗಳು ಅಥವಾ ನಾಮಿನಿ ಬದಲಾವಣೆಯನ್ನು ನಿಮ್ಮ ಸಲಹೆಗಾರರು ಒಂದು ದಾಖಲೆ ಪರಿಶೀಲಿಸಿದ ನಂತರ ಮಾಡುತ್ತಾರೆ. ಸಲಹೆಗಾರರಿಂದ ಕಾಲ್ ಬ್ಯಾಕ್ ವ್ಯವಸ್ಥೆ ಮಾಡಲೇ?
+    ta: உங்கள் தொடர்பு விவரங்கள் அல்லது நாமினி மாற்றத்தை உங்கள் ஆலோசகர் ஒரு ஆவணத்தைச் சரிபார்த்த பிறகு செய்வார். ஆலோசகரிடமிருந்து கால் பேக் ஏற்பாடு செய்யவா?

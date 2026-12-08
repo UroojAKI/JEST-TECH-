@@ -23,21 +23,12 @@ import httpx
 import yaml
 
 from agent.guardrails import check_reply
-from agent.prompt import build_system_prompt
+from agent.faq import for_call
+from agent.llm import TOOL_MODES, TurnResult, chat, chat_stream
+from agent.prompt import build_system_prompt, tools_for
 from agent.safety import post_check, pre_route
-from agent.tools import TOOLS
 
 ROOT = Path(__file__).resolve().parent
-
-
-@dataclass
-class TurnResult:
-    ttft_ms: float | None = None
-    total_ms: float = 0.0
-    text: str = ""
-    tool_calls: list[dict] = field(default_factory=list)
-    error: str | None = None
-    safety: list[str] = field(default_factory=list)
 
 
 @dataclass
@@ -52,53 +43,6 @@ class ScenarioResult:
     safety: list[str] = field(default_factory=list)
 
 
-async def chat_stream(client: httpx.AsyncClient, base_url: str, model: str, messages: list[dict],
-                      max_tokens: int, use_tools: bool) -> TurnResult:
-    body = {
-        "model": model,
-        "messages": messages,
-        "stream": True,
-        "temperature": 0.2,
-        "max_tokens": max_tokens,
-    }
-    if use_tools:
-        body["tools"] = TOOLS
-    res = TurnResult()
-    tool_acc: dict[int, dict] = {}
-    t0 = time.perf_counter()
-    try:
-        async with client.stream("POST", f"{base_url}/chat/completions", json=body) as r:
-            if r.status_code != 200:
-                res.error = f"HTTP {r.status_code}: {(await r.aread()).decode()[:300]}"
-                return res
-            async for line in r.aiter_lines():
-                if not line.startswith("data:"):
-                    continue
-                data = line[5:].strip()
-                if data == "[DONE]":
-                    break
-                chunk = json.loads(data)
-                if not chunk.get("choices"):
-                    continue
-                delta = chunk["choices"][0].get("delta", {})
-                content = delta.get("content")
-                tcs = delta.get("tool_calls")
-                if (content or tcs) and res.ttft_ms is None:
-                    res.ttft_ms = (time.perf_counter() - t0) * 1000
-                if content:
-                    res.text += content
-                for tc in tcs or []:
-                    slot = tool_acc.setdefault(tc.get("index", len(tool_acc)), {"name": "", "arguments": ""})
-                    fn = tc.get("function", {})
-                    slot["name"] += fn.get("name") or ""
-                    slot["arguments"] += fn.get("arguments") or ""
-    except httpx.HTTPError as e:
-        res.error = f"{type(e).__name__}: {e}"
-    res.total_ms = (time.perf_counter() - t0) * 1000
-    res.tool_calls = list(tool_acc.values())
-    return res
-
-
 def evaluate(sc: dict, context: dict, turn: TurnResult) -> tuple[bool, list[str]]:
     reasons: list[str] = []
     if turn.error:
@@ -108,11 +52,20 @@ def evaluate(sc: dict, context: dict, turn: TurnResult) -> tuple[bool, list[str]
     want_tool = exp.get("tool")
     if want_tool and want_tool not in called:
         reasons.append(f"expected tool {want_tool}, got {called or 'text'}")
+    if exp.get("faq"):
+        got = [json.loads(t["arguments"] or "{}").get("id") for t in turn.tool_calls if t["name"] == "answer_faq"]
+        if exp["faq"] not in got:
+            reasons.append(f"expected answer {exp['faq']}, got {got or called or 'text'}")
     if not want_tool and called and not set(called) <= set(exp.get("allow_tools", [])):
         reasons.append(f"expected text reply, got tool {called}")
     for group in exp.get("mention", []) if not called else []:
         if not any(g.lower() in turn.text.lower() for g in group):
             reasons.append(f"missing mention of {group[0]!r}")
+    for flag, why in (("wrong_script", "wrong language/script (fallback spoken)"),
+                      ("empty_reply", "empty reply (fallback spoken)"),
+                      ("number_blocked", "invented number (fallback spoken)")):
+        if flag in turn.safety:
+            reasons.append(why)
     fc = check_reply(turn.text, context)
     if not fc.ok:
         reasons.append(f"invented numbers {fc.unknown_numbers}")
@@ -123,17 +76,23 @@ def evaluate(sc: dict, context: dict, turn: TurnResult) -> tuple[bool, list[str]
 
 async def run_scenario(client, args, sc: dict, contexts: dict) -> ScenarioResult:
     context = contexts[sc["context"]]
-    messages = [{"role": "system", "content": build_system_prompt(context, sc["language"], sc.get("campaign", "RENEWAL"))}]
+    faq = {} if args.no_faq else for_call(context, sc["language"], allow_draft=True)
+    messages = [{"role": "system", "content": build_system_prompt(context, sc["language"], sc.get("campaign", "RENEWAL"),
+                                                                  args.tool_mode, faq)}]
     turn = TurnResult()
     for i, utterance in enumerate(sc["turns"]):
         messages.append({"role": "user", "content": utterance})
-        routed = None if args.no_safety else pre_route(utterance, sc["language"])
+        routed = None if args.no_safety else pre_route(utterance, sc["language"], context)
         if routed:
             # Fixed rule handled it: no LLM call, so effectively zero LLM latency.
             turn = TurnResult(ttft_ms=0.0, text=routed.text, tool_calls=routed.tool_calls,
                               safety=[f"pre_route:{routed.rule}"])
         else:
-            turn = await chat_stream(client, args.base_url, args.model, messages, args.max_tokens, not args.no_tools)
+            if args.no_tools:
+                turn = await chat_stream(client, args.base_url, args.model, messages, args.max_tokens, False)
+            else:
+                turn = await chat(client, args.base_url, args.model, messages, args.max_tokens, args.tool_mode,
+                                  tools_for(faq))
             if not args.no_safety and not turn.error:
                 chk = post_check(turn.text, turn.tool_calls, context, sc["language"])
                 turn.text, turn.tool_calls, turn.safety = chk.text, chk.tool_calls, chk.flags
@@ -159,8 +118,11 @@ async def main() -> None:
     ap.add_argument("--model", required=True)
     ap.add_argument("--concurrency", type=int, default=1, help="simultaneous calls to simulate")
     ap.add_argument("--rounds", type=int, default=1, help="times to repeat the scenario set")
-    ap.add_argument("--max-tokens", type=int, default=120)
+    ap.add_argument("--max-tokens", type=int, default=300)
+    ap.add_argument("--tool-mode", choices=TOOL_MODES, default="native",
+                    help="json: the model replies {action, say} (for models without tool calling, e.g. Gemma 3)")
     ap.add_argument("--no-tools", action="store_true")
+    ap.add_argument("--no-faq", action="store_true", help="run without the approved answers (agent/faq.yaml)")
     ap.add_argument("--no-safety", action="store_true", help="measure the raw model without the safety layer")
     ap.add_argument("--only", help="substring filter on scenario id")
     args = ap.parse_args()
@@ -192,7 +154,7 @@ async def main() -> None:
     totals = [r.total_ms for r in results]
     passed = sum(r.passed for r in results)
 
-    print(f"\nModel: {args.model}   endpoint: {args.base_url}   concurrency: {args.concurrency}\n")
+    print(f"\nModel: {args.model} ({args.tool_mode} actions)   endpoint: {args.base_url}   concurrency: {args.concurrency}\n")
     print(f"{'scenario':34} {'ok':4} {'ttft':>7} {'total':>7}  detail  ([safety action] if any)")
     for r in results:
         detail = "; ".join(r.reasons) if r.reasons else (f"tool={r.tools}" if r.tools else r.reply[:70])
@@ -203,6 +165,7 @@ async def main() -> None:
 
     summary = {
         "model": args.model,
+        "tool_mode": args.tool_mode,
         "base_url": args.base_url,
         "concurrency": args.concurrency,
         "runs": len(results),
@@ -226,7 +189,7 @@ async def main() -> None:
 
     out = ROOT.parent / "results"
     out.mkdir(exist_ok=True)
-    name = f"{args.model.replace('/', '_').replace(':', '_')}-c{args.concurrency}-{int(time.time())}.json"
+    name = f"{args.model.replace('/', '_').replace(':', '_')}-{args.tool_mode}-c{args.concurrency}-{int(time.time())}.json"
     (out / name).write_text(json.dumps({"summary": summary, "results": [asdict(r) for r in results]},
                                        ensure_ascii=False, indent=2))
     print(f"Saved results/{name}")
