@@ -407,7 +407,8 @@ export class BiService {
                 select: { productType: true },
               },
             },
-          }),
+          })
+        : Promise.resolve([]),
     ]);
 
     // Also include motor insurance revenue from MotorPaymentRecord (PAID status)
