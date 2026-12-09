@@ -577,5 +577,172 @@ describe('MotorPolicyIssuanceService (Iteration 8)', () => {
         service.issuePolicy('q-100', validDto, opsActor),
       ).rejects.toThrow(ConflictException);
     });
+
+    it('should allow linked renewal issuance even while predecessor policy has future expiry and mark predecessor RENEWED', async () => {
+      const opsActor = createActor(RoleType.BACK_OFFICE);
+      const predecessorId = 'pol-predecessor-366';
+      const futureExpiry = new Date(Date.now() + 3 * 24 * 60 * 60 * 1000);
+      const renewalStart = new Date(Date.now() + 4 * 24 * 60 * 60 * 1000);
+      const renewalEnd = new Date(renewalStart);
+      renewalEnd.setFullYear(renewalEnd.getFullYear() + 1);
+
+      prisma.quotation.findUnique.mockResolvedValue({
+        ...validQuote,
+        registrationNumber: 'KA30S1568',
+        renewalOfPolicyId: predecessorId,
+      });
+      prisma.motorPaymentRecord.findUnique.mockResolvedValue({
+        quotationId: 'q-100',
+        status: 'PAID',
+        amount: 17638.88,
+      });
+      prisma.policy.findMany = jest.fn().mockImplementation(async (args: any) => {
+        // When predecessor is excluded by id: { not: predecessorId }, no conflicting active policy exists
+        if (args?.where?.id?.not === predecessorId) {
+          return [];
+        }
+        return [
+          {
+            id: predecessorId,
+            policyNumber: '366003312519024642',
+            actualPolicyNumber: '366003312519024642',
+            expiryDate: futureExpiry,
+          },
+        ];
+      });
+      prisma.policy.findUnique = jest.fn().mockResolvedValue({
+        id: predecessorId,
+        policyNumber: '366003312519024642',
+        status: 'ACTIVE',
+      });
+      prisma.policy.create.mockResolvedValue({
+        id: 'pol-renewal-new',
+        policyNumber: 'POL-HDFC-999888',
+        status: 'ISSUED',
+        renewedFromPolicyId: predecessorId,
+      });
+
+      const issued = await service.issuePolicy(
+        'q-100',
+        {
+          ...validDto,
+          startDate: renewalStart.toISOString(),
+          endDate: renewalEnd.toISOString(),
+        },
+        opsActor,
+      );
+
+      expect(issued.id).toBe('pol-renewal-new');
+      expect(prisma.policy.findMany).toHaveBeenCalledWith(
+        expect.objectContaining({
+          where: expect.objectContaining({
+            id: { not: predecessorId },
+          }),
+        }),
+      );
+      expect(prisma.policy.update).toHaveBeenCalledWith(
+        expect.objectContaining({
+          where: { id: predecessorId },
+          data: expect.objectContaining({ status: 'RENEWED' }),
+        }),
+      );
+    });
+
+    it('should allow unlinked non-overlapping renewal within 90-day window and transition predecessor to RENEWED', async () => {
+      const opsActor = createActor(RoleType.BACK_OFFICE);
+      const predecessorId = 'pol-expiring-3days';
+      const futureExpiry = new Date(Date.now() + 3 * 24 * 60 * 60 * 1000);
+      const renewalStart = new Date(Date.now() + 4 * 24 * 60 * 60 * 1000);
+      const renewalEnd = new Date(renewalStart);
+      renewalEnd.setFullYear(renewalEnd.getFullYear() + 1);
+
+      prisma.quotation.findUnique.mockResolvedValue({
+        ...validQuote,
+        registrationNumber: 'KA30S1568',
+        renewalOfPolicyId: null,
+      });
+      prisma.motorPaymentRecord.findUnique.mockResolvedValue({
+        quotationId: 'q-100',
+        status: 'PAID',
+        amount: 17638.88,
+      });
+      prisma.policy.findMany = jest.fn().mockResolvedValue([
+        {
+          id: predecessorId,
+          policyNumber: '366003312519024642',
+          actualPolicyNumber: '366003312519024642',
+          expiryDate: futureExpiry,
+        },
+      ]);
+      prisma.policy.findUnique = jest.fn().mockResolvedValue({
+        id: predecessorId,
+        policyNumber: '366003312519024642',
+        status: 'ACTIVE',
+      });
+      prisma.policy.create.mockResolvedValue({
+        id: 'pol-renewal-unlinked',
+        policyNumber: 'POL-HDFC-999888',
+        status: 'ISSUED',
+      });
+
+      const issued = await service.issuePolicy(
+        'q-100',
+        {
+          ...validDto,
+          startDate: renewalStart.toISOString(),
+          endDate: renewalEnd.toISOString(),
+        },
+        opsActor,
+      );
+
+      expect(issued.id).toBe('pol-renewal-unlinked');
+      expect(prisma.policy.update).toHaveBeenCalledWith(
+        expect.objectContaining({
+          where: { id: predecessorId },
+          data: expect.objectContaining({ status: 'RENEWED' }),
+        }),
+      );
+    });
+
+    it('should still block duplicate policy issuance when existing policy overlaps start date or exceeds 90-day window', async () => {
+      const opsActor = createActor(RoleType.BACK_OFFICE);
+      const farFutureExpiry = new Date(Date.now() + 180 * 24 * 60 * 60 * 1000);
+      const overlappingStart = new Date(Date.now() + 1 * 24 * 60 * 60 * 1000);
+      const overlappingEnd = new Date(overlappingStart);
+      overlappingEnd.setFullYear(overlappingEnd.getFullYear() + 1);
+
+      prisma.quotation.findUnique.mockResolvedValue({
+        ...validQuote,
+        registrationNumber: 'KA30S1568',
+        renewalOfPolicyId: null,
+      });
+      prisma.motorPaymentRecord.findUnique.mockResolvedValue({
+        quotationId: 'q-100',
+        status: 'PAID',
+        amount: 17638.88,
+      });
+      prisma.policy.findMany = jest.fn().mockResolvedValue([
+        {
+          id: 'pol-running-far',
+          policyNumber: '366003312519024642',
+          actualPolicyNumber: '366003312519024642',
+          expiryDate: farFutureExpiry,
+        },
+      ]);
+
+      await expect(
+        service.issuePolicy(
+          'q-100',
+          {
+            ...validDto,
+            startDate: overlappingStart.toISOString(),
+            endDate: overlappingEnd.toISOString(),
+          },
+          opsActor,
+        ),
+      ).rejects.toThrow('already has an active policy issued');
+
+      expect(prisma.policy.create).not.toHaveBeenCalled();
+    });
   });
 });

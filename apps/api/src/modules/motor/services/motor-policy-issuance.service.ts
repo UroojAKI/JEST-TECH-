@@ -552,24 +552,58 @@ export class MotorPolicyIssuanceService {
           ? quote.registrationNumber.toUpperCase().replace(/[\s\-\.]/g, '')
           : undefined;
 
-      // Enforce single active policy issuance invariant per vehicle
+      // Enforce single active policy issuance invariant per vehicle while exempting valid renewals
+      let matchedRenewalPredecessorId: string | null = null;
       if (normalizedReg && normalizedReg !== 'NEW') {
-        const existingActivePolicy = await tx.policy.findFirst({
-          where: {
-            deletedAt: null,
-            ...(quote.companyId ? { companyId: quote.companyId } : {}),
-            quotationId: { not: quote.id },
-            status: { in: ['ACTIVE', 'ISSUED', 'PENDING_RENEWAL'] },
-            expiryDate: { gt: new Date() },
-            OR: [
-              { quotation: { registrationNumber: { equals: normalizedReg, mode: 'insensitive' } } },
-              { vehicle: { registrationNumber: { equals: normalizedReg, mode: 'insensitive' } } },
-            ],
-          },
-          select: { id: true, policyNumber: true, actualPolicyNumber: true, expiryDate: true },
-        });
+        const activeWhere: Prisma.PolicyWhereInput = {
+          deletedAt: null,
+          ...(quote.companyId ? { companyId: quote.companyId } : {}),
+          quotationId: { not: quote.id },
+          ...(quote.renewalOfPolicyId ? { id: { not: quote.renewalOfPolicyId } } : {}),
+          status: { in: ['ACTIVE', 'ISSUED', 'PENDING_RENEWAL'] },
+          expiryDate: { gt: new Date() },
+          OR: [
+            { quotation: { registrationNumber: { equals: normalizedReg, mode: 'insensitive' } } },
+            { vehicle: { registrationNumber: { equals: normalizedReg, mode: 'insensitive' } } },
+          ],
+        };
 
-        if (existingActivePolicy) {
+        const activePolicies =
+          typeof (tx.policy as any)?.findMany === 'function'
+            ? await tx.policy.findMany({
+                where: activeWhere,
+                select: { id: true, policyNumber: true, actualPolicyNumber: true, expiryDate: true },
+              })
+            : await tx.policy
+                .findFirst({
+                  where: activeWhere,
+                  select: { id: true, policyNumber: true, actualPolicyNumber: true, expiryDate: true },
+                })
+                .then((p) => (p ? [p] : []));
+
+        const newPolicyStartBusinessDate = this.policyDateService.toBusinessDate(
+          dto.startDate ? startDate : calculatedDates.effectiveStartDate,
+        );
+        const nowMs = Date.now();
+
+        for (const existingActivePolicy of activePolicies) {
+          const expBusinessDate = this.policyDateService.toBusinessDate(
+            existingActivePolicy.expiryDate,
+          );
+          const daysRemaining = Math.ceil(
+            (new Date(existingActivePolicy.expiryDate).getTime() - nowMs) /
+              (1000 * 60 * 60 * 24),
+          );
+          const isUnlinkedNonOverlappingRenewal =
+            !quote.renewalOfPolicyId &&
+            daysRemaining <= 90 &&
+            this.policyDateService.isAfter(newPolicyStartBusinessDate, expBusinessDate);
+
+          if (isUnlinkedNonOverlappingRenewal && !matchedRenewalPredecessorId) {
+            matchedRenewalPredecessorId = existingActivePolicy.id;
+            continue;
+          }
+
           const pNum = existingActivePolicy.actualPolicyNumber || existingActivePolicy.policyNumber;
           const expDate = new Date(existingActivePolicy.expiryDate);
           const day = String(expDate.getDate()).padStart(2, '0');
@@ -739,7 +773,7 @@ export class MotorPolicyIssuanceService {
             // issuance-time snapshot; the Policy model does not have a direct
             // insurer relation, so this field is the canonical displayed insurer.
             insurerNameSnapshot: quote.insurerName,
-            renewedFromPolicyId: quote.renewalOfPolicyId || undefined,
+            renewedFromPolicyId: quote.renewalOfPolicyId || matchedRenewalPredecessorId || undefined,
             agentId: quote.agentId || null,
             agentExternalCodeId: quote.agentExternalCodeId || null,
             contactId: quote.contactId,
@@ -922,7 +956,8 @@ export class MotorPolicyIssuanceService {
       });
 
       // Predecessor Policy Lifecycle: Transition predecessor policy to RENEWED upon issuance of renewal
-      const predecessorPolicyId = quote.renewalOfPolicyId || policy.renewedFromPolicyId;
+      const predecessorPolicyId =
+        quote.renewalOfPolicyId || policy.renewedFromPolicyId || matchedRenewalPredecessorId;
       if (predecessorPolicyId && typeof tx.policy?.update === 'function') {
         const predecessor = await tx.policy.findUnique({
           where: { id: predecessorPolicyId },
