@@ -106,7 +106,7 @@ export class InboundCallService {
     if (!company) throw new ServiceUnavailableException('The AI helpline is not configured');
 
     const contact = await this.matchCaller(companyId, dto.callerPhone);
-    const method = contact ? await this.verificationMethod(contact.id, contact.dateOfBirth) : null;
+    const method = contact ? await this.verificationMethod(companyId, contact.id, contact.dateOfBirth) : null;
 
     const call = await this.prisma.voiceCall.create({
       data: {
@@ -158,14 +158,14 @@ export class InboundCallService {
   }
 
   /** Year of birth if we have it (one answer, whatever the policies); else a vehicle's last 4. */
-  private async verificationMethod(contactId: string, dateOfBirth: Date | null) {
+  private async verificationMethod(companyId: string, contactId: string, dateOfBirth: Date | null) {
     if (dateOfBirth) return 'YEAR_OF_BIRTH' as const;
-    return (await this.vehicleLast4s(contactId)).length ? ('VEHICLE_LAST4' as const) : null;
+    return (await this.vehicleLast4s(companyId, contactId)).length ? ('VEHICLE_LAST4' as const) : null;
   }
 
-  private async vehicleLast4s(contactId: string): Promise<string[]> {
+  private async vehicleLast4s(companyId: string, contactId: string): Promise<string[]> {
     const policies = await this.prisma.policy.findMany({
-      where: { contactId, deletedAt: null, status: { in: CURRENT_POLICY }, vehicleId: { not: null } },
+      where: { contactId, companyId, deletedAt: null, status: { in: CURRENT_POLICY }, vehicleId: { not: null } },
       select: { vehicle: { select: { registrationNumber: true } } },
       take: 20,
     });
@@ -183,7 +183,7 @@ export class InboundCallService {
     if (call.contact.dateOfBirth) {
       ok = Boolean(answer.yearOfBirth) && answer.yearOfBirth!.trim() === istDate(call.contact.dateOfBirth).slice(0, 4);
     } else if (answer.vehicleLast4) {
-      ok = (await this.vehicleLast4s(call.contact.id)).includes(alnum(answer.vehicleLast4));
+      ok = (await this.vehicleLast4s(call.companyId, call.contact.id)).includes(alnum(answer.vehicleLast4));
     }
     const attempts = call.verifyAttempts + 1;
     await this.prisma.voiceCall.update({
@@ -265,7 +265,7 @@ export class InboundCallService {
     const call = this.requireVerified(await this.loadCall(callId));
     const slot = parseIstSlot(dto.when);
     const agentUserId = call.agent?.userId ?? null;
-    const taken = await this.takenSlots(agentUserId, now);
+    const taken = await this.takenSlots(call.companyId, agentUserId, now);
     if (!slot) {
       return { ok: false, reason: 'That is not a valid date and time.', suggestions: suggestSlots(now, now, taken) };
     }
@@ -447,11 +447,12 @@ export class InboundCallService {
   }
 
   /** Appointment times already in the advisor's diary (open MEETING and CALL tasks). */
-  private async takenSlots(agentUserId: string | null, now: Date): Promise<Set<number>> {
+  private async takenSlots(companyId: string, agentUserId: string | null, now: Date): Promise<Set<number>> {
     if (!agentUserId) return new Set();
     const tasks = await this.prisma.task.findMany({
       where: {
         assignedToId: agentUserId,
+        assignedTo: { companyId },
         deletedAt: null,
         type: { in: [TaskType.MEETING, TaskType.CALL] },
         status: { in: [TaskStatus.PENDING, TaskStatus.IN_PROGRESS] },

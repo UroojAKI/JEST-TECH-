@@ -161,10 +161,18 @@ function bubble(who, text, cls) {
   return el;
 }
 
-function meta(el, text, slow = false) {
+// A small note under a message. Parts are added as plain text (never as HTML), so nothing
+// that comes from the server can run as code; a part given as { bold: "..." } is shown in bold.
+function meta(el, parts, slow = false) {
   const m = document.createElement("div");
   m.className = "meta" + (slow ? " slow" : "");
-  m.innerHTML = text;           // only numbers and fixed words from this page go here
+  for (const part of [].concat(parts)) {
+    if (part && typeof part === "object") {
+      const b = document.createElement("b"); b.textContent = String(part.bold); m.append(b);
+    } else {
+      m.append(String(part));
+    }
+  }
   el.append(m);
 }
 
@@ -216,9 +224,9 @@ function onMessage(msg) {
       break;
     }
     case "latency":
-      if (window.lastBot) meta(window.lastBot,
-        `reply started <b>${sec(m.total_ms)}</b> after you stopped · pause detection ${sec(m.wait_for_end_ms)}` +
-        ` · ears ${sec(m.stt_ms)} · brain ${sec(m.brain_ms)} · voice ${sec(m.voice_ms)}`, m.total_ms > 2000);
+      if (window.lastBot) meta(window.lastBot, [
+        "reply started ", { bold: sec(m.total_ms) }, ` after you stopped · pause detection ${sec(m.wait_for_end_ms)}` +
+        ` · ears ${sec(m.stt_ms)} · brain ${sec(m.brain_ms)} · voice ${sec(m.voice_ms)}`], m.total_ms > 2000);
       break;
     case "stop_audio": stopAudio(); add("sys", "You interrupted the bot"); break;
     case "error": add("sys", m.message, "err"); break;
