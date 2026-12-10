@@ -5278,6 +5278,12 @@ enum VoiceCallDirection {
   INBOUND
 }
 
+/// A person's verdict on an AI call, used to measure the bot's accuracy.
+enum VoiceCallReviewResult {
+  CORRECT
+  INCORRECT
+}
+
 enum ConsentPurpose {
   SERVICE_CALLS
   PROMOTIONAL_CALLS
@@ -5362,6 +5368,12 @@ model VoiceCall {
   // The telephony provider's id for the call (Exotel CallSid): links its status reports and
   // the live audio stream back to this row.
   providerCallId  String?   @unique
+
+  // Accuracy review by a CRM user (AI Calls page): was the bot right on this call?
+  reviewResult VoiceCallReviewResult?
+  reviewNote   String?
+  reviewedById String? // users.id of the reviewer
+  reviewedAt   DateTime?
 
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt

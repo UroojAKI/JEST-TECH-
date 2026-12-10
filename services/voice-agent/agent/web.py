@@ -53,6 +53,11 @@ async def index(request: web.Request) -> web.FileResponse:
     return web.FileResponse(STATIC / "index.html")
 
 
+async def mode(request: web.Request) -> web.Response:
+    """Tells the test page whether callers are looked up in the real CRM or in the sample data."""
+    return web.json_response({"real_crm": bool(request.app["real_crm"])})
+
+
 async def call_socket(request: web.Request) -> web.WebSocketResponse:
     app = request.app
     ws = web.WebSocketResponse(heartbeat=20)
@@ -134,6 +139,7 @@ def make_app(llm, stt, tts, real_crm: bool = False) -> web.Application:
     app["real_crm"] = real_crm
     app.router.add_get("/", index)
     app.router.add_get("/ws", call_socket)
+    app.router.add_get("/mode", mode)
     app.on_startup.append(on_startup)
     app.on_cleanup.append(on_cleanup)
     return app
@@ -154,7 +160,9 @@ def main() -> None:
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(message)s")
 
     tool_mode = os.environ.get("LLM_TOOL_MODE") or ("json" if "gemma" in args.model.lower() else "native")
-    llm = LlmClient(args.base_url, args.model, tool_mode=tool_mode, timeout=30)
+    # LLM_TIMEOUT: seconds to wait for one AI reply. 30 suits a GPU; a laptop without one needs more.
+    llm = LlmClient(args.base_url, args.model, tool_mode=tool_mode,
+                    timeout=float(os.environ.get("LLM_TIMEOUT", "30")))
     print(f"Voice test page: http://localhost:{args.port}  (model {args.model}, Ctrl+C to stop)")
     web.run_app(make_app(llm, SarvamStt.from_env(), tts_from_env(), real_crm=args.real_crm), host=args.host, port=args.port,
                 print=None)

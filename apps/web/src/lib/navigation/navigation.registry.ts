@@ -47,6 +47,12 @@ export const AGENT_NAVIGATION: NavigationItem[] = [
     ],
   },
   {
+    id: 'my-ai-calls',
+    title: 'My AI Calls',
+    href: '/crm/ai-calls',
+    icon: 'Bot',
+  },
+  {
     id: 'my-claims',
     title: 'My Claims',
     href: '/claims',
@@ -88,6 +94,12 @@ export const BACK_OFFICE_NAVIGATION: NavigationItem[] = [
       { id: 'bo-accounts', title: 'Corporate Accounts', href: '/crm/accounts' },
       { id: 'bo-leads', title: 'Operational Leads', href: '/crm/leads' },
     ],
+  },
+  {
+    id: 'bo-ai-calls',
+    title: 'AI Calls',
+    href: '/crm/ai-calls',
+    icon: 'Bot',
   },
   {
     id: 'bo-quotations',
@@ -190,6 +202,12 @@ export const ADMIN_NAVIGATION: NavigationItem[] = [
       { id: 'adm-roles', title: 'Roles & Privileges', href: '/admin/roles' },
       { id: 'adm-branches', title: 'Branch Management', href: '/admin/branches' },
     ],
+  },
+  {
+    id: 'adm-ai-calls',
+    title: 'AI Calls',
+    href: '/crm/ai-calls',
+    icon: 'Bot',
   },
   {
     id: 'adm-policies',

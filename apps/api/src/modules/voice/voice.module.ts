@@ -12,6 +12,8 @@ import { exotelTelephonyFromEnv } from './telephony/exotel-telephony';
 import { DisabledVoiceTelephony } from './telephony/voice-telephony';
 import { VOICE_DIAL_QUEUE, VOICE_TELEPHONY } from './voice.constants';
 import { VoiceController } from './voice.controller';
+import { VoiceCallsController } from './voice-calls.controller';
+import { VoiceCallsService } from './voice-calls.service';
 import { VoiceDialProcessor } from './voice-dial.processor';
 import { VoiceEventsService } from './voice-events.service';
 import { VoiceServiceAuthGuard } from './voice-service-auth.guard';
@@ -23,9 +25,10 @@ import { VoiceServiceAuthGuard } from './voice-service-auth.guard';
  */
 @Module({
   imports: [DatabaseModule, BullModule.registerQueue({ name: VOICE_DIAL_QUEUE })],
-  controllers: [VoiceController, InboundVoiceController, ExotelStatusController],
+  controllers: [VoiceController, InboundVoiceController, ExotelStatusController, VoiceCallsController],
   providers: [
     CallContextService,
+    VoiceCallsService,
     ExotelStatusService,
     InboundCallService,
     VoiceEventsService,

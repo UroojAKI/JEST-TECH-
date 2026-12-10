@@ -103,7 +103,8 @@ class VoiceCall:
                 ignored, self._ignore_utterance = self._ignore_utterance, False
                 if event.pcm and not ignored:
                     self._queue.put_nowait((event.pcm, self.clock()))
-                elif not self.bot_speaking and self._queue.empty():
+                elif not self.bot_speaking and self._queue.empty() and not self._busy:
+                    # (while a reply is still being worked out, a noise must not restart the silence timer)
                     await self._state("listening")
                     self._watch_silence()
         if self._ignore_utterance and self.vad.speech_ms >= BARGE_IN_MS and self.bot_speaking:
@@ -116,6 +117,7 @@ class VoiceCall:
     async def typed(self, text: str) -> None:
         """Text typed on the page instead of spoken: skips the ears."""
         if not self.ended:
+            self._cancel_silence_watch()    # the customer has just "said" something
             self._queue.put_nowait((text.encode("utf-8"), -1.0))
 
     async def hangup(self) -> None:
@@ -254,7 +256,7 @@ class VoiceCall:
 
     async def _silence_after(self, seconds: float) -> None:
         await asyncio.sleep(seconds)
-        if not self.ended and not self.vad.in_speech and self._queue.empty():
+        if not self.ended and not self.vad.in_speech and self._queue.empty() and not self._busy:
             await self._state("thinking")
             self.log.append({"turn": self.turn, "speaker": "customer", "text": "", "event": "silence"})
             reply = await self.session.handle("")

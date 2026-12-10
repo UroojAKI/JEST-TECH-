@@ -75,7 +75,11 @@
           <option value="+919876500001">Priya: car policy, claim open (answer: vehicle digits 7712)</option>
           <option value="+919876500002">Ravi: health + lapsed bike policy (answer: birth year 1985)</option>
           <option value="+919000000000">Unknown number (not a customer)</option>
+          <option value="custom">Another number (type it)…</option>
         </select>
+      </label>
+      <label id="callerOtherBox" hidden>Caller's number
+        <input type="text" inputmode="tel" id="callerOther" placeholder="e.g. 9876543210" maxlength="20" autocomplete="off">
       </label>
       <label id="sampleBox">Customer
         <select id="sample">
@@ -248,10 +252,10 @@ async function startCall() {
   ws.binaryType = "arraybuffer";
   ws.onopen = () => {
     ws.send(JSON.stringify({ type: "start", lang: $("lang").value, mode: $("mode").value,
-                             sample: $("sample").value, caller: $("caller").value }));
+                             sample: $("sample").value, caller: callerNumber() }));
     capture.port.onmessage = (e) => { if (ws && ws.readyState === 1) ws.send(e.data); };
     $("hangupBtn").disabled = false; $("typed").disabled = false; $("typeBtn").disabled = false;
-    for (const id of ["lang", "mode", "sample", "caller"]) $(id).disabled = true;
+    for (const id of ["lang", "mode", "sample", "caller", "callerOther"]) $(id).disabled = true;
   };
   ws.onmessage = onMessage;
   ws.onclose = () => endCall(false);
@@ -269,7 +273,7 @@ function endCall(sendHangup) {
   stream = null; capture = null; ws = null; ctx = null;
   $("startBtn").disabled = false; $("hangupBtn").disabled = true;
   $("typed").disabled = true; $("typeBtn").disabled = true;
-  for (const id of ["lang", "mode", "sample", "caller"]) $(id).disabled = false;
+  for (const id of ["lang", "mode", "sample", "caller", "callerOther"]) $(id).disabled = false;
   $("level").style.width = "0";
   if ($("stateText").textContent !== STATES.ended) setState("ended");
 }
@@ -281,11 +285,29 @@ $("typeForm").onsubmit = (e) => {
   const text = $("typed").value.trim();
   if (text && ws && ws.readyState === 1) { ws.send(JSON.stringify({ type: "typed", text })); $("typed").value = ""; }
 };
+// The number the "call" comes from: a test caller, or any number typed in (e.g. a CRM customer's).
+function callerNumber() {
+  if ($("caller").value !== "custom") return $("caller").value;
+  return $("callerOther").value.replace(/[^0-9+]/g, "").slice(0, 20) || "+919000000000";
+}
 function showMode() {
   const inbound = $("mode").value === "inbound";
   $("callerBox").hidden = !inbound; $("sampleBox").hidden = inbound;
+  $("callerOtherBox").hidden = !inbound || $("caller").value !== "custom";
 }
-$("mode").addEventListener("change", showMode); showMode();
+$("mode").addEventListener("change", showMode);
+$("caller").addEventListener("change", () => { showMode(); if ($("caller").value === "custom") $("callerOther").focus(); });
+showMode();
+// Connected to the real CRM: the sample names above do not exist there, so the caller is
+// looked up by the number typed in (any phone number saved in CRM Contacts).
+fetch("/mode").then((r) => r.json()).then((m) => {
+  if (!m.real_crm) return;
+  $("caller").innerHTML =
+    '<option value="custom">CRM customer (type their phone number)</option>' +
+    '<option value="+919000000000">Unknown number (not a customer)</option>';
+  $("callerOther").placeholder = "e.g. 9876500001";
+  showMode();
+}).catch(() => {});
 </script>
 </body>
 </html>
