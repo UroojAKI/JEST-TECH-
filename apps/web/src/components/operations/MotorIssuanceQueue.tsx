@@ -255,7 +255,6 @@ export function MotorIssuanceQueue() {
   useEffect(() => { setPage(1); }, [statusFilter, productFilter, search]);
 
   useEffect(() => {
-  useEffect(() => {
     const handle = window.setTimeout(() => { void loadQueue(); }, search.trim() ? 250 : 0);
     return () => window.clearTimeout(handle);
     // Search, status, product, page and pageSize changes are intentionally debounced before fetching.

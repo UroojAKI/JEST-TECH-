@@ -86,11 +86,6 @@ export function MotorQuotationsWorkspace() {
   const [acceptanceComments, setAcceptanceComments] = useState('');
   const [acceptanceSubmitting, setAcceptanceSubmitting] = useState(false);
   const [submittingQuoteId, setSubmittingQuoteId] = useState<string | null>(null);
-  const [managementQuoteId, setManagementQuoteId] = useState<string | null>(null);
-  const [acceptanceQuoteId, setAcceptanceQuoteId] = useState<string | null>(null);
-  const [acceptanceMethod, setAcceptanceMethod] = useState<'EMAIL' | 'SMS' | 'WHATSAPP' | 'PHYSICAL_SIGNATURE' | 'VERBAL_CALL_RECORDING' | 'PORTAL_CLICK'>('EMAIL');
-  const [acceptanceReference, setAcceptanceReference] = useState('');
-  const [acceptanceSubmitting, setAcceptanceSubmitting] = useState(false);
   const [comparisonQuotes, setComparisonQuotes] = useState<SavedMotorQuote[] | null>(null);
   const [searchQuery, setSearchQuery] = useState('');
   const [page, setPage] = useState(1);
