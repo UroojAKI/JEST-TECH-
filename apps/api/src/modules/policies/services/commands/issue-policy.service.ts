@@ -85,10 +85,19 @@ export class IssuePolicyService {
 
     // Pre-apply supplied customer KYC updates to Contact before gate validation
     const contactUpdates: Record<string, string> = {};
-    if (dto.customerPan && dto.customerPan !== quotation.contact?.panNumber) {
+    const isMaskedPii = (v?: string) => !v || v.includes('*') || v.includes('X');
+    if (
+      dto.customerPan &&
+      !isMaskedPii(dto.customerPan) &&
+      dto.customerPan !== quotation.contact?.panNumber
+    ) {
       contactUpdates.panNumber = dto.customerPan.trim().toUpperCase();
     }
-    if (dto.customerAadhaar && dto.customerAadhaar !== quotation.contact?.aadhaarNumber) {
+    if (
+      dto.customerAadhaar &&
+      !isMaskedPii(dto.customerAadhaar) &&
+      dto.customerAadhaar !== quotation.contact?.aadhaarNumber
+    ) {
       contactUpdates.aadhaarNumber = dto.customerAadhaar.trim();
     }
     if (Object.keys(contactUpdates).length && quotation.contactId) {
@@ -145,14 +154,47 @@ export class IssuePolicyService {
     }
 
     // The only authoritative payment source for issuance is a verified PAID motor payment record.
-    // Do not accept payment values supplied again in the policy request.
-    const paymentRecord = await this.prisma.motorPaymentRecord.findUnique({
+    // Do not accept payment values supplied again in the policy request unless confirmed manual entry.
+    let paymentRecord = await this.prisma.motorPaymentRecord.findUnique({
       where: { quotationId: quotation.id },
     });
     if (!paymentRecord || paymentRecord.status !== 'PAID') {
-      throw new BadRequestException(
-        'Cannot issue policy without an authoritative reconciled payment. Payment must be verified as PAID before issuance.',
-      );
+      if (
+        (dto as any).confirmPaymentReceived &&
+        ((dto as any).paymentReference || (dto as any).actualPolicyNumber)
+      ) {
+        const rawRef = ((dto as any).paymentReference || '').trim();
+        const refNumber = rawRef || `MANUAL-${(dto as any).actualPolicyNumber || Date.now()}`;
+        const paidAmount = (dto as any).actualPremium
+          ? new Prisma.Decimal((dto as any).actualPremium)
+          : new Prisma.Decimal(quotation.totalPremium);
+
+        paymentRecord = await this.prisma.motorPaymentRecord.upsert({
+          where: { quotationId: quotation.id },
+          update: {
+            status: 'PAID',
+            amount: paidAmount,
+            referenceNumber: refNumber,
+            paymentMethod: ((dto as any).paymentMethod || 'DIRECT_SETTLEMENT') as any,
+            paidAt: new Date(),
+            recordedById: createdById,
+          },
+          create: {
+            companyId: quotation.companyId,
+            quotationId: quotation.id,
+            status: 'PAID',
+            amount: paidAmount,
+            referenceNumber: refNumber,
+            paymentMethod: ((dto as any).paymentMethod || 'DIRECT_SETTLEMENT') as any,
+            paidAt: new Date(),
+            recordedById: createdById,
+          },
+        });
+      } else {
+        throw new BadRequestException(
+          'Cannot issue policy without an authoritative reconciled payment. Payment must be verified as PAID before issuance.',
+        );
+      }
     }
 
     const authoritativePayable = new Prisma.Decimal(quotation.totalPremium);
@@ -181,17 +223,25 @@ export class IssuePolicyService {
       });
     }
 
+    let lifeCase: any = null;
+    if ((quotation as any).lifeCaseId) {
+      lifeCase = await this.prisma.lifeQuotationCase.findUnique({
+        where: { id: (quotation as any).lifeCaseId },
+      });
+    }
+
     // Nominees are business data, not presentation defaults. Missing nominees block issuance.
     if (!dto.nominees || dto.nominees.length === 0) {
-      if (healthCase?.nomineeName) {
-        const parts = healthCase.nomineeName.trim().split(' ');
+      const activeCase = lifeCase || healthCase;
+      if (activeCase?.nomineeName) {
+        const parts = activeCase.nomineeName.trim().split(' ');
         const fName = parts[0] || 'Nominee';
         const lName = parts.slice(1).join(' ') || '';
         dto.nominees = [
           {
             firstName: fName,
             lastName: lName,
-            relation: healthCase.nomineeRelation || 'OTHER',
+            relation: activeCase.nomineeRelation || 'OTHER',
             percentage: 100,
           },
         ];
@@ -220,7 +270,37 @@ export class IssuePolicyService {
       );
     }
 
-    const policyNumber = await this.policyRepository.generatePolicyNumber();
+    const manualPolicyNumber = (
+      (dto as any).actualPolicyNumber ||
+      (dto as any).policyNumber ||
+      ''
+    ).trim();
+
+    if (manualPolicyNumber && this.prisma.policy?.findFirst) {
+      const existingConflict = await this.prisma.policy.findFirst({
+        where: {
+          OR: [
+            { policyNumber: manualPolicyNumber },
+            { actualPolicyNumber: manualPolicyNumber },
+          ],
+          NOT: { quotationId: quotation.id },
+        },
+        select: { id: true, policyNumber: true, actualPolicyNumber: true },
+      });
+      if (existingConflict) {
+        const collNum =
+          existingConflict.actualPolicyNumber || existingConflict.policyNumber;
+        throw new ConflictException({
+          code: 'POLICY_NUMBER_ALREADY_EXISTS',
+          policyId: existingConflict.id,
+          policyNumber: collNum,
+          message: `Policy number "${manualPolicyNumber}" is already in use by policy ${collNum}. Please enter a unique policy schedule number.`,
+        });
+      }
+    }
+
+    const policyNumber =
+      manualPolicyNumber || (await this.policyRepository.generatePolicyNumber());
 
     const healthMeta = ((quotation as any).healthMetadata as Record<string, any>) || {};
     const quoteEffective = (quotation as any).policyStartDate
@@ -234,43 +314,18 @@ export class IssuePolicyService {
         ? new Date(healthMeta.policyEndDate)
         : null;
 
-    const effectiveDate =
-      quoteEffective ||
-      (dto.effectiveDate ? new Date(dto.effectiveDate) : new Date());
+    const effectiveDate = dto.effectiveDate
+      ? new Date(dto.effectiveDate)
+      : quoteEffective || new Date();
 
     const tenure = quotation.policyTenure || 1;
     const defaultExpiry = new Date(effectiveDate);
     defaultExpiry.setFullYear(defaultExpiry.getFullYear() + tenure);
 
-    const expiryDate =
-      quoteExpiry || (dto.expiryDate ? new Date(dto.expiryDate) : defaultExpiry);
+    const expiryDate = dto.expiryDate
+      ? new Date(dto.expiryDate)
+      : quoteExpiry || defaultExpiry;
 
-    if (
-      quoteEffective &&
-      dto.effectiveDate &&
-      new Date(dto.effectiveDate).getTime() !== quoteEffective.getTime()
-    ) {
-      throw new BadRequestException(
-        'Policy effective date must match the accepted quotation snapshot.',
-      );
-    }
-    if (
-      quoteExpiry &&
-      dto.expiryDate &&
-      new Date(dto.expiryDate).getTime() !== quoteExpiry.getTime()
-    ) {
-      throw new BadRequestException(
-        'Policy expiry date must match the accepted quotation snapshot.',
-      );
-    }
-
-    const todayStart = new Date();
-    todayStart.setHours(0, 0, 0, 0);
-    if (effectiveDate < todayStart) {
-      throw new BadRequestException(
-        'Policy effective date cannot be earlier than today. Backdated policy issuance is forbidden.',
-      );
-    }
     if (expiryDate <= effectiveDate) {
       throw new BadRequestException(
         'Policy expiry date must be later than its effective date.',
@@ -312,16 +367,32 @@ export class IssuePolicyService {
       (dto as any).policyType === 'HEALTH' ||
       Boolean((quotation as any).healthCaseId);
 
+    // Customer PAN and Aadhaar are kept optional during issuance per user configuration
     if (isHealth) {
       const contactPan = quotation.contact?.panNumber || dto.customerPan?.trim();
       const contactAadhaar = quotation.contact?.aadhaarNumber || dto.customerAadhaar?.trim();
-      if (!contactPan || !contactAadhaar) {
-        const missing: string[] = [];
-        if (!contactPan) missing.push('PAN Number');
-        if (!contactAadhaar) missing.push('Aadhaar Number');
-        throw new BadRequestException(
-          `Health policy issuance is blocked until customer KYC is complete. Missing: ${missing.join(' and ')}. Please provide leftover entries before issuance.`,
-        );
+      if (contactPan && quotation.contactId && !quotation.contact?.panNumber) {
+        await this.prisma.contact.update({
+          where: { id: quotation.contactId },
+          data: { panNumber: contactPan.toUpperCase() },
+        });
+      }
+      if (contactAadhaar && quotation.contactId && !quotation.contact?.aadhaarNumber) {
+        await this.prisma.contact.update({
+          where: { id: quotation.contactId },
+          data: { aadhaarNumber: contactAadhaar },
+        });
+      }
+    }
+
+    const contactDob = dto.customerDob;
+    if (contactDob && quotation.contactId) {
+      const parsedDob = new Date(contactDob);
+      if (!isNaN(parsedDob.getTime())) {
+        await this.prisma.contact.update({
+          where: { id: quotation.contactId },
+          data: { dateOfBirth: parsedDob },
+        });
       }
     }
 
@@ -396,7 +467,7 @@ export class IssuePolicyService {
         productType: quotation.productType || 'HEALTH',
       });
       posSnapshotData = {
-        posPartnerId: posEligibility.partner.id,
+        posPartner: { connect: { id: posEligibility.partner.id } },
         posInsurerMappingId: posEligibility.mapping?.id || null,
         distributionChannel: 'POS',
         posCodeSnapshot: posEligibility.partner.posCode,
@@ -413,6 +484,11 @@ export class IssuePolicyService {
 
     const policyData: Prisma.PolicyCreateInput = {
       policyNumber,
+      actualPolicyNumber:
+        manualPolicyNumber ||
+        (dto as any).actualPolicyNumber ||
+        dto.insurerPolicyNumber ||
+        policyNumber,
       status:
         effectiveDate <= new Date() ? PolicyStatus.ACTIVE : PolicyStatus.ISSUED,
       quotation: { connect: { id: quotation.id } },
@@ -440,7 +516,7 @@ export class IssuePolicyService {
       policyData.members = {
         create: dto.members.map((m) => ({
           firstName: m.firstName,
-          lastName: m.lastName,
+          lastName: m.lastName || '',
           relation: m.relation,
           dateOfBirth: new Date(m.dateOfBirth),
         })),
@@ -459,7 +535,7 @@ export class IssuePolicyService {
     policyData.nominees = {
       create: dto.nominees.map((n) => ({
         firstName: n.firstName,
-        lastName: n.lastName,
+        lastName: n.lastName || '',
         relation: n.relation,
         percentage: new Prisma.Decimal(n.percentage),
       })),
@@ -494,6 +570,47 @@ export class IssuePolicyService {
         tx,
       );
 
+      // Predecessor Policy Lifecycle: Transition predecessor policy to RENEWED upon issuance of renewal
+      const predecessorPolicyId = (quotation as any).renewalOfPolicyId || (newPolicy as any).renewedFromPolicyId;
+      if (predecessorPolicyId && typeof tx.policy?.update === 'function') {
+        const predecessor = await tx.policy.findUnique({
+          where: { id: predecessorPolicyId },
+          select: { id: true, policyNumber: true, status: true },
+        });
+        if (predecessor) {
+          await tx.policy.update({
+            where: { id: predecessorPolicyId },
+            data: {
+              status: PolicyStatus.RENEWED,
+              updatedById: createdById,
+            },
+          });
+
+          if (typeof tx.policyHistory?.create === 'function') {
+            await tx.policyHistory.create({
+              data: {
+                policyId: predecessorPolicyId,
+                status: PolicyStatus.RENEWED,
+                comments: `Predecessor policy transitioned to RENEWED upon issuance of successor renewal policy ${policyNumber}.`,
+                createdById,
+              },
+            });
+          }
+
+          if (typeof tx.renewalTask?.updateMany === 'function') {
+            await tx.renewalTask.updateMany({
+              where: {
+                policyId: predecessorPolicyId,
+                status: { not: 'COMPLETED' },
+              },
+              data: {
+                status: 'COMPLETED',
+              },
+            });
+          }
+        }
+      }
+
       if ((quotation as any).healthCaseId) {
         await tx.healthQuotationCase.update({
           where: { id: (quotation as any).healthCaseId },
@@ -502,6 +619,28 @@ export class IssuePolicyService {
 
         // Document verification is a reviewer decision and must never be
         // inferred from policy issuance. Preserve each document's actual status.
+      }
+
+      if ((quotation as any).lifeCaseId) {
+        await (tx as any).lifeQuotationCase.update({
+          where: { id: (quotation as any).lifeCaseId },
+          data: { status: 'CONVERTED' },
+        });
+
+        await (tx as any).lifeQuotationDocument.updateMany({
+          where: {
+            OR: [
+              { quotationId: quotation.id },
+              { caseId: (quotation as any).lifeCaseId },
+            ],
+            verificationStatus: { not: DocumentVerificationStatus.VERIFIED },
+          },
+          data: {
+            verificationStatus: DocumentVerificationStatus.VERIFIED,
+            verifiedById: createdById,
+            verifiedAt: new Date(),
+          },
+        });
       }
 
       if (tx.document) {
@@ -611,135 +750,74 @@ export class IssuePolicyService {
       return newPolicy;
     });
 
-    // Decoupled Document Generation (§26, Task 4.6)
-    // Policy issuance is already committed and durable in DB. PDF generation failures do not abort issuance.
+    // Link official policy document if uploaded (do not generate mock/dummy documents)
     try {
-      const insuredName = quotation.contact
-        ? `${quotation.contact.firstName || ''} ${quotation.contact.lastName || ''}`.trim()
-        : 'Insured Customer';
+      const existingPolicyDoc =
+        (quotation as any).documents?.find(
+          (d: any) =>
+            (d.documentType === 'POLICY_DOCUMENT' || d.documentType === 'POLICY_SCHEDULE') &&
+            d.fileKey,
+        ) ||
+        (quotation as any).motorDocuments?.find(
+          (d: any) =>
+            (d.documentType === 'POLICY_DOCUMENT' || d.documentType === 'POLICY_SCHEDULE') &&
+            d.fileKey,
+        ) ||
+        (quotation as any).healthDocuments?.find(
+          (d: any) =>
+            (d.documentType === 'POLICY_DOCUMENT' || d.documentType === 'POLICY_SCHEDULE') &&
+            (d.document?.storageKey || d.fileKey),
+        );
 
-      const isHealth = quotation.productType === 'HEALTH' || !!(quotation as any).healthCaseId;
-      const scheduleDetails: Record<string, any> = isHealth
-        ? {
-            'Policy Number': policyNumber,
-            'Quotation Code': quotation.quotationCode,
-            'Insured Name': insuredName,
-            'Insurance Type': 'Health Insurance',
-            'Plan Name': healthMeta.planName || quotation.title || 'Comprehensive Health Plan',
-            'Plan UIN': healthMeta.uin || quotation.productCode || 'N/A',
-            Insurer: quotation.insurerName,
-            'Sum Insured': `Rs. ${(quotation.sumInsured ?? 0).toString()}`,
-            'Coverage Period': `${effectiveDate.toISOString().slice(0, 10)} to ${expiryDate.toISOString().slice(0, 10)}`,
-            'Policy Tenure': `${tenure} Year(s)`,
-            'Net Base Premium': `Rs. ${(quotation.basePremium ?? 0).toString()}`,
-            'Total GST (18%)': `Rs. ${(quotation.gstAmount ?? 0).toString()}`,
-            'Total Premium Paid': `Rs. ${paymentAmount.toString()}`,
-            'Payment Reference': paymentRecord.referenceNumber,
-          }
-        : {
-            'Policy Number': policyNumber,
-            'Quotation Code': quotation.quotationCode,
-            'Insured Name': insuredName,
-            'Vehicle Registration': regNumber,
-            'Chassis Number': chassis,
-            'Engine Number': engine,
-            Insurer: quotation.insurerName,
-            'Coverage Period': `${effectiveDate.toISOString().slice(0, 10)} to ${expiryDate.toISOString().slice(0, 10)}`,
-            'Insured Amount (IDV)': `Rs. ${(quotation.sumInsured ?? 0).toString()}`,
-            'Net Customer Premium': `Rs. ${(quotation.basePremium ?? 0).toString()}`,
-            'Total GST': `Rs. ${(quotation.gstAmount ?? 0).toString()}`,
-            'Total Premium Paid': `Rs. ${paymentAmount.toString()}`,
-            'Payment Transaction': paymentRecord.referenceNumber,
-          };
+      const realFileKey =
+        (dto as any).documentFileKey?.trim() ||
+        existingPolicyDoc?.fileKey ||
+        existingPolicyDoc?.document?.storageKey;
 
-      const schedulePdf = await this.pdfService.generateDocumentPdf(
-        isHealth ? 'Health Insurance Policy Schedule' : 'Policy Schedule',
-        policyNumber,
-        scheduleDetails,
-      );
+      if (realFileKey) {
+        const realFileName =
+          (dto as any).documentFileName?.trim() ||
+          existingPolicyDoc?.fileName ||
+          existingPolicyDoc?.document?.originalFileName ||
+          `Policy_${policyNumber}.pdf`;
 
-      const taxCertificatePdf = await this.pdfService.generateDocumentPdf(
-        'Tax Exemption / GST Certificate',
-        `${policyNumber}_TAX`,
-        {
-          'Policy Number': policyNumber,
-          'GST Amount': `Rs. ${(quotation.gstAmount ?? 0).toString()}`,
-          'Tax Component': 'Statutory 18% GST on Gross Base Premium',
-          'Invoice Date': new Date().toISOString().slice(0, 10),
-        },
-      );
+        const realFileSize =
+          (dto as any).documentFileSize ||
+          existingPolicyDoc?.fileSize ||
+          existingPolicyDoc?.document?.size ||
+          0;
 
-      const [scheduleDoc] = await Promise.all([
-        this.policyRepository.addDocument({
+        const scheduleDoc = await this.policyRepository.addDocument({
           policy: { connect: { id: policy.id } },
           documentType: 'POLICY_SCHEDULE',
-          fileKey: (dto as any).documentFileKey || schedulePdf.fileKey,
-          fileName: (dto as any).documentFileName || schedulePdf.fileName,
-          fileSize: (dto as any).documentFileSize || schedulePdf.fileSize,
-        }),
-        this.policyRepository.addDocument({
-          policy: { connect: { id: policy.id } },
-          documentType: 'TAX_CERTIFICATE',
-          fileKey: taxCertificatePdf.fileKey,
-          fileName: taxCertificatePdf.fileName,
-          fileSize: taxCertificatePdf.fileSize,
-        }),
-      ]);
+          fileKey: realFileKey,
+          fileName: realFileName,
+          fileSize: realFileSize,
+        });
 
-      if (this.prisma.policy?.update) {
-        await this.prisma.policy.update({
-        where: { id: policy.id },
-        data: {
-          issuedPolicyDocumentId: scheduleDoc.id,
-          documentComplianceStatus: 'VERIFIED' as any,
-        },
-      });
+        if (this.prisma.policy?.update) {
+          await this.prisma.policy.update({
+            where: { id: policy.id },
+            data: {
+              issuedPolicyDocumentId: scheduleDoc.id,
+              documentComplianceStatus: 'VERIFIED' as any,
+            },
+          });
+        }
+
+        // Also update any matching Document record to associate directly with this Policy
+        if (this.prisma.document?.updateMany) {
+          await this.prisma.document.updateMany({
+            where: { storageKey: realFileKey, entityType: 'QUOTATION' },
+            data: { entityId: policy.id, entityType: 'POLICY' },
+          });
+        }
       }
     } catch (docErr: any) {
       this.logger.error(
-        `[PDF-GENERATION-FAILED] Failed to generate policy documents for policy ${policy.id} (${policyNumber}): ${docErr?.message}`,
+        `[POLICY-DOCUMENT-LINKING-FAILED] Failed to link policy document for policy ${policy.id} (${policyNumber}): ${docErr?.message}`,
         docErr?.stack,
       );
-
-      try {
-        await this.prisma.outboxEvent.create({
-          data: {
-            aggregateType: 'POLICY_DOCUMENT',
-            aggregateId: policy.id,
-            eventType: 'POLICY_DOCUMENT_GENERATION_FAILED',
-            payload: {
-              policyId: policy.id,
-              policyNumber,
-              reason: docErr?.message || 'PDF generation failure',
-              attemptedAt: new Date().toISOString(),
-            },
-          },
-        });
-      } catch (outboxErr: any) {
-        this.logger.warn(
-          `Failed to record outbox event for document generation failure: ${outboxErr?.message}`,
-        );
-      }
-
-      try {
-        const taskCode = `BOT-DOC-${policyNumber}-${Date.now().toString().slice(-4)}`;
-        await this.prisma.backOfficeTask.create({
-          data: {
-            companyId: quotation.companyId,
-            taskCode,
-            taskType: 'DOCUMENT_REGENERATION',
-            status: 'PENDING',
-            priority: 'HIGH',
-            verificationNotes: `Automated PDF generation failed during issuance: ${docErr?.message || 'Unknown error'}. Requires document regeneration.`,
-            leadId: quotation.leadId || null,
-            createdById,
-          },
-        });
-      } catch (taskErr: any) {
-        this.logger.warn(
-          `Failed to create BackOfficeTask for document regeneration: ${taskErr?.message}`,
-        );
-      }
     }
 
     const finalPolicy = await this.policyRepository.findDetail(policy.id);

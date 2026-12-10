@@ -136,7 +136,10 @@ export function QuotationManagementDialog({ quotationId, isOpen, onClose, onUpda
         <div className="flex items-center justify-between border-b px-5 py-4">
           <div>
             <h2 className="text-lg font-bold">Quotation details & completion</h2>
-            <p className="text-xs text-muted-foreground">{quotation?.quotationCode || quotationId} · Full record, completion checklist, premium, payment and history</p>
+            <p className="text-xs text-muted-foreground">
+              {quotation?.quotationCode || quotationId} · Full record, completion checklist, premium, payment and history
+              {quotation?.agent ? ` · Assigned Agent: ${quotation.agent?.user ? `${quotation.agent.user.firstName} ${quotation.agent.user.lastName}` : quotation.agent?.agentCode || 'Assigned'}` : ''}
+            </p>
           </div>
           <button type="button" onClick={onClose} className="rounded-lg p-2 hover:bg-muted" aria-label="Close"><X className="h-4 w-4" /></button>
         </div>

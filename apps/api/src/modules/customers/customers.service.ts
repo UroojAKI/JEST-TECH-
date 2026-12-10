@@ -53,15 +53,17 @@ export class CustomersService {
     }
 
     const companyId =
-      (dto as any)?.companyId ||
       user?.companyId ||
-      (user as any)?.organizationId ||
-      (user as any)?.user?.companyId;
+      user?.organizationId ||
+      user?.user?.companyId;
+    if (!companyId) {
+      throw new ForbiddenException('Company context is required for duplicate customer checks');
+    }
 
     const matches = await this.prisma.customer.findMany({
       where: {
         deletedAt: null,
-        ...(companyId ? { companyId } : {}),
+        companyId,
         OR: conditions,
       },
       include: {
@@ -214,6 +216,7 @@ export class CustomersService {
           state: dto.state,
           pincode: dto.pincode,
           isVip: dto.isVip || false,
+          isOldCustomer: dto.isOldCustomer || false,
           primaryAgentId: primaryAgentId || null,
           primaryAgentExternalCodeId,
           createdById: user.id,
@@ -652,58 +655,36 @@ export class CustomersService {
       }
     }
 
-    try {
-      const [customers, total] = await Promise.all([
-        this.prisma.customer.findMany({
-          where,
-          skip,
-          take: limit,
-          orderBy: { [sortBy]: sortOrder },
-          include: {
-            _count: {
-              select: {
-                leads: true,
-                policies: true,
-                vehicles: true,
-                quotations: true,
-                claims: true,
-              },
+    const [customers, total] = await Promise.all([
+      this.prisma.customer.findMany({
+        where,
+        skip,
+        take: limit,
+        orderBy: { [sortBy]: sortOrder },
+        include: {
+          _count: {
+            select: {
+              leads: true,
+              policies: true,
+              vehicles: true,
+              quotations: true,
+              claims: true,
             },
           },
-        }),
-        this.prisma.customer.count({ where }),
-      ]);
+        },
+      }),
+      this.prisma.customer.count({ where }),
+    ]);
 
-      return {
-        data: customers,
-        meta: {
-          page,
-          limit,
-          total,
-          totalPages: Math.ceil(total / limit),
-        },
-      };
-    } catch (err: any) {
-      this.logger.warn('Failed full customer query, falling back');
-      const [customers, total] = await Promise.all([
-        this.prisma.customer.findMany({
-          where,
-          skip,
-          take: limit,
-          orderBy: { [sortBy]: sortOrder },
-        }),
-        this.prisma.customer.count({ where }).catch(() => 0),
-      ]);
-      return {
-        data: customers,
-        meta: {
-          page,
-          limit,
-          total,
-          totalPages: Math.ceil(total / limit),
-        },
-      };
-    }
+    return {
+      data: customers,
+      meta: {
+        page,
+        limit,
+        total,
+        totalPages: Math.ceil(total / limit),
+      },
+    };
   }
 
   async findById(id: string, user: RequestUser) {
@@ -830,11 +811,33 @@ export class CustomersService {
     }
 
     let canonicalReceipts: any[] = [];
+    const customerIdsForReceipts: string[] = [customer.id];
+    if (customer.contactId) {
+      customerIdsForReceipts.push(customer.contactId);
+    }
+    const policyIds = canonicalPolicies.map((p: any) => p.id);
+    const quotationIds = canonicalQuotations.map((q: any) => q.id);
+
     if (this.prisma.receipt?.findMany) {
       try {
+        const receiptWhereOr: any[] = [
+          { customerId: { in: [...customerIdsForReceipts, ...quotationIds] } },
+        ];
+        if (policyIds.length > 0) {
+          receiptWhereOr.push({
+            allocations: {
+              some: {
+                invoice: {
+                  entityId: { in: policyIds },
+                },
+              },
+            },
+          });
+        }
+
         canonicalReceipts = await this.prisma.receipt.findMany({
           where: {
-            customerId: customer.id,
+            OR: receiptWhereOr,
           },
           include: {
             allocations: {
@@ -853,15 +856,127 @@ export class CustomersService {
       }
     }
 
-    const policyPayments = canonicalPolicies.flatMap((p: any) =>
+    // Quotation IDs covered by already issued canonical policies
+    const coveredQuotationIds = new Set(
+      canonicalPolicies.map((p: any) => p.quotationId).filter(Boolean),
+    );
+
+    // Direct policy payment records
+    const directPolicyPayments = canonicalPolicies.flatMap((p: any) =>
       (p.payments || []).map((pay: any) => ({
         ...pay,
         policyId: p.id,
-        policyNumber: p.policyNumber,
-        insurerName: p.insurerName,
-        planName: p.planName,
+        policyNumber: p.policyNumber || p.actualPolicyNumber || 'POLICY',
+        insurerName: p.insurerNameSnapshot || p.insurerName || 'Insurer',
+        planName: p.planName || p.policyType || 'Policy Premium',
       })),
     );
+
+    // Covered policy IDs that already have direct payments
+    const coveredPolicyIdsWithDirectPayment = new Set(
+      directPolicyPayments.map((pay: any) => pay.policyId).filter(Boolean),
+    );
+
+    // Covered policy IDs and references from official receipts
+    const coveredPolicyIdsWithReceipt = new Set<string>();
+    const coveredRefsWithReceipt = new Set<string>();
+    for (const r of canonicalReceipts) {
+      if (r.reference) {
+        coveredRefsWithReceipt.add(r.reference.trim().toUpperCase());
+      }
+      for (const alloc of r.allocations || []) {
+        if (alloc.invoice?.entityId) {
+          coveredPolicyIdsWithReceipt.add(alloc.invoice.entityId);
+        }
+        if (alloc.invoice?.policyId) {
+          coveredPolicyIdsWithReceipt.add(alloc.invoice.policyId);
+        }
+      }
+    }
+
+    // Synthesized payments for issued policies that do not have separate PolicyPayment rows OR receipts
+    const synthesizedPayments = canonicalPolicies
+      .filter((p: any) => {
+        const hasDirectPayment = coveredPolicyIdsWithDirectPayment.has(p.id);
+        const hasReceipt =
+          coveredPolicyIdsWithReceipt.has(p.id) ||
+          (p.actualPolicyNumber &&
+            coveredRefsWithReceipt.has(
+              p.actualPolicyNumber.trim().toUpperCase(),
+            )) ||
+          (p.motorMetadata?.transactionRef &&
+            coveredRefsWithReceipt.has(
+              p.motorMetadata.transactionRef.trim().toUpperCase(),
+            ));
+        const hasPremium = Number(p.actualPremium || p.premiumAmount || 0) > 0;
+        return !hasDirectPayment && !hasReceipt && hasPremium;
+      })
+      .map((p: any) => ({
+        id: `pol-pay-${p.id}`,
+        policyId: p.id,
+        policyNumber: p.policyNumber || p.actualPolicyNumber || 'POLICY',
+        insurerName: p.insurerNameSnapshot || p.insurerName || 'Insurer',
+        planName: p.planName || p.policyType || 'Policy Premium',
+        amount: Number(p.actualPremium || p.premiumAmount || 0),
+        paymentDate: p.issueDate || p.startDate || p.createdAt,
+        paymentMethod: p.motorMetadata?.paymentMethod || 'ONLINE / GATEWAY',
+        transactionRef:
+          p.motorMetadata?.transactionRef ||
+          p.actualPolicyNumber ||
+          p.policyNumber ||
+          `TXN-${p.id.slice(0, 8).toUpperCase()}`,
+        status: p.paymentStatus || 'SUCCESS',
+      }));
+
+    // Motor payment tracking records linked to customer quotations (excluding quotations already issued into policies)
+    let motorPayments: any[] = [];
+    if (this.prisma.motorPaymentRecord?.findMany && quotationIds.length > 0) {
+      try {
+        const records = await this.prisma.motorPaymentRecord.findMany({
+          where: {
+            quotationId: { in: quotationIds },
+            status: { in: ['PAID', 'UNDER_PROCESS'] },
+          },
+          include: {
+            quotation: true,
+          },
+        });
+        motorPayments = records
+          .filter((r: any) => {
+            // Must NOT belong to an already issued policy
+            if (coveredQuotationIds.has(r.quotationId)) return false;
+            // Must NOT already be covered by an official receipt
+            if (
+              r.referenceNumber &&
+              coveredRefsWithReceipt.has(r.referenceNumber.trim().toUpperCase())
+            ) {
+              return false;
+            }
+            return true;
+          })
+          .map((r: any) => ({
+            id: r.id,
+            policyId: null,
+            policyNumber: r.quotation?.quotationNumber || 'QUOTATION',
+            insurerName: r.quotation?.insurerName || 'Motor Insurer',
+            planName: 'Motor Premium Settlement',
+            amount: Number(r.amount || r.quotation?.totalPremium || 0),
+            paymentDate: r.paidAt || r.createdAt,
+            paymentMethod: r.paymentMethod || 'ONLINE',
+            transactionRef:
+              r.referenceNumber || `MPR-${r.id.slice(0, 8).toUpperCase()}`,
+            status: r.status === 'PAID' ? 'SUCCESS' : r.status,
+          }));
+      } catch (err) {
+        this.logger.warn(`Failed to fetch motor payments: ${err}`);
+      }
+    }
+
+    const policyPayments = [
+      ...directPolicyPayments,
+      ...synthesizedPayments,
+      ...motorPayments,
+    ];
 
     let canonicalClaims = customer.claims || [];
     if (this.prisma.claim?.findMany) {
@@ -904,12 +1019,170 @@ export class CustomersService {
       canonicalLeads = [...canonicalLeads, ...extraLeads];
     }
 
+    // Aggregate canonical vehicles across customerId, contactId, and linked quotation/policy vehicles
+    let canonicalVehicles = customer.vehicles || [];
+    if (this.prisma.vehicle?.findMany) {
+      const vehicleOrConditions: any[] = [{ customerId: customer.id }];
+      if (customer.contactId) {
+        vehicleOrConditions.push({ contactId: customer.contactId });
+      }
+      const linkedVehicleIds = [
+        ...canonicalPolicies.map((p: any) => p.vehicleId).filter(Boolean),
+        ...canonicalQuotations.map((q: any) => q.vehicleId).filter(Boolean),
+      ];
+      if (linkedVehicleIds.length > 0) {
+        vehicleOrConditions.push({ id: { in: linkedVehicleIds } });
+      }
+
+      try {
+        const extraVehicles = await this.prisma.vehicle.findMany({
+          where: {
+            companyId,
+            deletedAt: null,
+            OR: vehicleOrConditions,
+          },
+          orderBy: { createdAt: 'desc' },
+          take: 20,
+        });
+        canonicalVehicles = extraVehicles;
+      } catch (err) {
+        this.logger.warn(`Failed to query authoritative vehicles for customer ${customer.id}: ${err}`);
+      }
+    }
+
+    // Resolve authoritative RTO details from vehicle record, customer quotations, and policies
+    let resolvedVehicles = (canonicalVehicles || []).map((v: any) => {
+      const matchedQuote = canonicalQuotations.find((q: any) => {
+        const qMeta = (q.motorMetadata as any)?.vehicleDetails || {};
+        return (
+          (v.id && q.vehicleId === v.id) ||
+          (v.registrationNumber &&
+            v.registrationNumber !== 'NA' &&
+            (q.registrationNumber === v.registrationNumber ||
+              qMeta.registrationNumber === v.registrationNumber)) ||
+          (v.engineNumber && qMeta.engineNumber === v.engineNumber) ||
+          (v.chassisNumber && qMeta.chassisNumber === v.chassisNumber)
+        );
+      });
+
+      const matchedPolicy = canonicalPolicies.find((p: any) => {
+        const pMeta = (p.motorMetadata as any)?.vehicleDetails || {};
+        return (
+          (v.id && p.vehicleId === v.id) ||
+          (v.registrationNumber &&
+            v.registrationNumber !== 'NA' &&
+            (p.registrationNumber === v.registrationNumber ||
+              pMeta.registrationNumber === v.registrationNumber)) ||
+          (v.engineNumber && pMeta.engineNumber === v.engineNumber) ||
+          (v.chassisNumber && pMeta.chassisNumber === v.chassisNumber)
+        );
+      });
+
+      const quoteMeta = (matchedQuote?.motorMetadata as any) || {};
+      const quoteDetails = quoteMeta.vehicleDetails || {};
+      const quoteRto =
+        quoteDetails.rtoLocation ||
+        quoteDetails.rtoCode ||
+        quoteMeta.rtoLocation;
+
+      const policyMeta = (matchedPolicy?.motorMetadata as any) || {};
+      const policyDetails = policyMeta.vehicleDetails || {};
+      const policyRto =
+        policyDetails.rtoLocation ||
+        policyDetails.rtoCode ||
+        policyMeta.rtoLocation;
+
+      const categoryRto =
+        v.categorySpecificData?.rtoLocation ||
+        v.categorySpecificData?.rtoCode ||
+        v.categorySpecificData?.rto;
+
+      const rto = v.rtoLocation || quoteRto || policyRto || categoryRto || null;
+
+      return {
+        ...v,
+        rtoLocation: rto,
+        rto: rto,
+        make: v.make || (v.makeModel ? v.makeModel.split(' ')[0] : null),
+        model:
+          v.model ||
+          (v.makeModel ? v.makeModel.split(' ').slice(1).join(' ') : null),
+      };
+    });
+
+    // If no vehicle rows exist, synthesize prospect/policy vehicles from quotations and policies
+    if (resolvedVehicles.length === 0) {
+      const vehicleMap = new Map<string, any>();
+      for (const p of canonicalPolicies) {
+        const meta = (p.motorMetadata as any) || {};
+        const vDetails = meta.vehicleDetails || {};
+        const reg = meta.registrationNumber || vDetails.registrationNumber || p.policyNumber;
+        if (reg && !vehicleMap.has(reg)) {
+          const rto = vDetails.rtoLocation || vDetails.rtoCode || meta.rtoLocation || null;
+          vehicleMap.set(reg, {
+            id: p.vehicleId || `pol-veh-${p.id}`,
+            registrationNumber: reg,
+            makeModel: meta.makeModel || vDetails.makeModel || `${meta.make || ''} ${meta.model || ''}`.trim() || 'Motor Vehicle',
+            make: meta.make || vDetails.make || 'Vehicle',
+            model: meta.model || vDetails.model || p.policyType || 'Motor Policy',
+            fuelType: meta.fuelType || vDetails.fuelType || null,
+            manufactureYearMonth: meta.manufactureYearMonth || vDetails.manufactureYearMonth || null,
+            engineNumber: meta.engineNumber || vDetails.engineNumber || null,
+            chassisNumber: meta.chassisNumber || vDetails.chassisNumber || null,
+            rtoLocation: rto,
+            rto: rto,
+            policyNumber: p.policyNumber,
+            status: p.status,
+            expiryDate: p.expiryDate,
+          });
+        }
+      }
+      for (const q of canonicalQuotations) {
+        const meta = (q.motorMetadata as any) || {};
+        const vDetails = meta.vehicleDetails || {};
+        const reg = q.registrationNumber || vDetails.registrationNumber;
+        if (reg && !vehicleMap.has(reg)) {
+          const rto = vDetails.rtoLocation || vDetails.rtoCode || meta.rtoLocation || null;
+          vehicleMap.set(reg, {
+            id: q.vehicleId || `quote-veh-${q.id}`,
+            registrationNumber: reg,
+            makeModel: vDetails.makeModel || `${vDetails.make || ''} ${vDetails.model || ''}`.trim() || q.title || 'Motor Vehicle',
+            make: vDetails.make || 'Prospect Vehicle',
+            model: vDetails.model || q.title || 'Motor Quotation',
+            fuelType: vDetails.fuelType || null,
+            manufactureYearMonth: vDetails.manufactureYearMonth || null,
+            engineNumber: vDetails.engineNumber || null,
+            chassisNumber: vDetails.chassisNumber || null,
+            rtoLocation: rto,
+            rto: rto,
+            quotationCode: q.quotationCode,
+            status: 'PROSPECT',
+            expiryDate: q.expiryDate,
+          });
+        }
+      }
+      resolvedVehicles = Array.from(vehicleMap.values());
+    }
+
+    const resolvedQuotations = (
+      canonicalQuotations.length > 0
+        ? canonicalQuotations
+        : customer.quotations || []
+    ).map((q: any) => ({
+      ...q,
+      quotationNumber: q.quotationNumber || q.quotationCode || 'QUOTE',
+      finalPremium:
+        q.finalPremium !== undefined && q.finalPremium !== null
+          ? q.finalPremium
+          : q.totalPremium !== undefined && q.totalPremium !== null
+          ? q.totalPremium
+          : q.basePremium,
+    }));
+
     return {
       ...customer,
-      quotations:
-        canonicalQuotations.length > 0
-          ? canonicalQuotations
-          : customer.quotations,
+      vehicles: resolvedVehicles,
+      quotations: resolvedQuotations,
       policies: canonicalPolicies,
       claims: canonicalClaims,
       leads: canonicalLeads,
@@ -917,6 +1190,10 @@ export class CustomersService {
       payments: policyPayments,
       _count: {
         ...customer._count,
+        vehicles:
+          customer._count?.vehicles !== undefined
+            ? customer._count.vehicles
+            : resolvedVehicles.length,
         quotations:
           canonicalQuotations.length > 0
             ? canonicalQuotations.length
@@ -988,10 +1265,30 @@ export class CustomersService {
       }
     }
 
-    return this.prisma.customer.update({
+    const updatedCustomer = await this.prisma.customer.update({
       where: { id },
       data: dto,
     });
+
+    if (updatedCustomer.contactId) {
+      try {
+        await this.prisma.contact.update({
+          where: { id: updatedCustomer.contactId },
+          data: {
+            ...(dto.firstName ? { firstName: dto.firstName } : {}),
+            ...(dto.lastName !== undefined ? { lastName: dto.lastName || '' } : {}),
+            ...(dto.mobile ? { phone: dto.mobile } : {}),
+            ...(dto.email !== undefined ? { email: dto.email } : {}),
+            ...(dto.panNumber !== undefined ? { panNumber: dto.panNumber } : {}),
+            ...(dto.aadhaarNumber !== undefined ? { aadhaarNumber: dto.aadhaarNumber } : {}),
+          },
+        });
+      } catch {
+        // Contact sync non-blocking
+      }
+    }
+
+    return updatedCustomer;
   }
 
   async getAlerts(customerId: string, user: RequestUser) {
@@ -1024,10 +1321,14 @@ export class CustomersService {
   async markAlertRead(customerId: string, alertId: string, user: RequestUser) {
     await this.findById(customerId, user);
 
-    return this.prisma.customerAlert.update({
-      where: { id: alertId },
+    const result = await this.prisma.customerAlert.updateMany({
+      where: { id: alertId, customerId },
       data: { isRead: true },
     });
+    if (result.count !== 1) {
+      throw new NotFoundException('Customer alert not found');
+    }
+    return { success: true, id: alertId, isRead: true };
   }
 
   async getCustomerVehicles(customerId: string, user: RequestUser) {
@@ -1086,12 +1387,15 @@ export class CustomersService {
         category: v.category,
         registrationNumber: v.registrationNumber || 'Unregistered / New',
         makeModel: v.makeModel || '—',
+        make: v.make || (v.makeModel ? v.makeModel.split(' ')[0] : null),
+        model: v.model || (v.makeModel ? v.makeModel.split(' ').slice(1).join(' ') : null),
         fuelType: v.fuelType || '—',
         manufactureYearMonth: v.manufactureYearMonth || '—',
         dateOfRegistration: v.dateOfRegistration,
         engineNumber: v.engineNumber,
         chassisNumber: v.chassisNumber,
         rtoLocation: v.rtoLocation,
+        rto: v.rtoLocation,
         categorySpecificData: v.categorySpecificData,
         status: v.status,
         policyNumber: activePolicy?.actualPolicyNumber || activePolicy?.policyNumber || null,

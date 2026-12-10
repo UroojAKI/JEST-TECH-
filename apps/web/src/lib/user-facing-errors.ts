@@ -167,10 +167,34 @@ export function formatUserFacingError(
       };
     }
 
+    if (
+      lower.includes('inspection') ||
+      errorCode.includes('INSPECTION')
+    ) {
+      return {
+        title: 'Vehicle Inspection Incomplete',
+        message:
+          rawMsg ||
+          'Policy issuance blocked: Mandatory vehicle inspection must be COMPLETED or WAIVED before this policy can be issued.',
+        actionHint:
+          'Please complete the vehicle inspection photo upload or obtain an authorized inspection waiver before issuing the policy.',
+        dataPreserved: true,
+        correlationId,
+        statusCode: 409,
+      };
+    }
+
+    const isGenericDbConflict =
+      lower.includes('p2002') ||
+      lower.includes('unique constraint') ||
+      lower.includes('duplicate key') ||
+      !rawMsg;
+
     return {
       title: 'Action Conflict',
-      message:
-        'A conflicting update or submission is already registered for this record.',
+      message: isGenericDbConflict
+        ? 'A conflicting update or submission is already registered for this record.'
+        : rawMsg,
       actionHint:
         'Please refresh the page to verify the current status before attempting to submit again.',
       dataPreserved: true,
@@ -349,10 +373,20 @@ export function formatUserFacingError(
   }
 
   if (statusCode === 403) {
+    const isMakerChecker =
+      lower.includes('maker-checker') ||
+      lower.includes('assigned sales agent') ||
+      lower.includes('quotation creator');
+    const msg =
+      isMakerChecker || (rawMsg && !['forbidden', 'access forbidden'].includes(rawMsg.toLowerCase()))
+        ? rawMsg
+        : 'You do not have administrative or role-based permission to perform this action.';
     return {
-      title: 'Access Restricted',
-      message: 'You do not have administrative or role-based permission to perform this action.',
-      actionHint: 'If you need access to this feature, please contact your company administrator.',
+      title: isMakerChecker ? 'Maker-Checker Approval Required' : 'Access Restricted',
+      message: msg,
+      actionHint: isMakerChecker
+        ? 'Under regulatory underwriting rules, an assigned sales agent or quotation creator cannot issue their own policy without prior back-office approval. Please approve the quotation first.'
+        : 'If you need access to this feature, please contact your company administrator.',
       dataPreserved: true,
       correlationId,
       statusCode: 403,

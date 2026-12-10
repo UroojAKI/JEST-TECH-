@@ -8,6 +8,7 @@ import {
   ShieldCheck,
   CreditCard,
   UserCheck,
+  Calendar,
   AlertCircle,
   HeartPulse,
   Car,
@@ -19,12 +20,13 @@ import {
 } from 'lucide-react';
 import { toast } from 'sonner';
 import { apiClient, showApiErrorToast } from '@/lib/api-client';
+import { usePincodeLookup } from '@/hooks/usePincodeLookup';
 
 interface Props {
   isOpen: boolean;
   onClose: () => void;
   quotationId: string;
-  productType?: 'MOTOR' | 'HEALTH';
+  productType?: 'MOTOR' | 'HEALTH' | 'LIFE';
   onSaved: () => void;
 }
 
@@ -44,6 +46,7 @@ export function UpdatePolicyDetailsDialog({
   const [actualPremium, setActualPremium] = useState('');
   const [customerPan, setCustomerPan] = useState('');
   const [customerAadhaar, setCustomerAadhaar] = useState('');
+  const [customerDob, setCustomerDob] = useState('');
   const [paymentReference, setPaymentReference] = useState('');
   const [confirmPaymentReceived, setConfirmPaymentReceived] = useState(true);
   const [startDate, setStartDate] = useState('');
@@ -63,6 +66,18 @@ export function UpdatePolicyDetailsDialog({
   const [stateName, setStateName] = useState('');
   const [pincode, setPincode] = useState('');
 
+  const {
+    isLoading: isPincodeLoading,
+    infoMessage: pincodeInfoMessage,
+    isKarnataka: isPincodeKarnataka,
+    lookupPincode,
+  } = usePincodeLookup({
+    onAutoPopulate: ({ city: autoCity, state: autoState }) => {
+      setCity(autoCity);
+      setStateName(autoState);
+    },
+  });
+
   // Motor-specific fields (Only for Motor policies)
   const [odStartDate, setOdStartDate] = useState('');
   const [odExpiryDate, setOdExpiryDate] = useState('');
@@ -73,17 +88,25 @@ export function UpdatePolicyDetailsDialog({
   const [planName, setPlanName] = useState('Comprehensive Health Plan');
   const [sumInsured, setSumInsured] = useState('500000');
   const [nomineeName, setNomineeName] = useState('');
-  const [nomineeRelation, setNomineeRelation] = useState('Spouse');
+  const [nomineeRelation, setNomineeRelation] = useState('');
   const [tpaName, setTpaName] = useState('');
   const [medicalUnderwritingVerified, setMedicalUnderwritingVerified] = useState(true);
   const [membersList, setMembersList] = useState<any[]>([]);
 
-  // Determine whether this dialog is handling a Health quotation
+  // Determine whether this dialog is handling a Life or Health quotation
+  const isLife =
+    productType === 'LIFE' ||
+    quoteDetails?.productType === 'LIFE' ||
+    Boolean(quoteDetails?.lifeCaseId) ||
+    Boolean(quoteDetails?.lifeCase) ||
+    Boolean(quoteDetails?.lifeMetadata);
+
   const isHealth =
-    productType === 'HEALTH' ||
-    quoteDetails?.productType === 'HEALTH' ||
-    Boolean(quoteDetails?.healthCaseId) ||
-    Boolean(quoteDetails?.healthMetadata);
+    !isLife &&
+    (productType === 'HEALTH' ||
+      quoteDetails?.productType === 'HEALTH' ||
+      Boolean(quoteDetails?.healthCaseId) ||
+      Boolean(quoteDetails?.healthMetadata));
 
   useEffect(() => {
     if (!isOpen || !quotationId) return;
@@ -130,6 +153,51 @@ export function UpdatePolicyDetailsDialog({
           setCustomerAadhaar(fetchedAadhaar);
         }
 
+        const rawDob =
+          (q.contact as any)?.dateOfBirth ||
+          (q.proposerDetails as any)?.dateOfBirth ||
+          (q.healthCase as any)?.members?.find((m: any) => m.relation === 'SELF')?.dateOfBirth ||
+          '';
+        if (rawDob && !customerDob) {
+          try {
+            setCustomerDob(new Date(rawDob).toISOString().split('T')[0]);
+          } catch {}
+        }
+
+        // Auto-fetch unmasked KYC (PAN & Aadhaar) if masked or missing
+        const contactId = q.contactId || q.contact?.id || (q.healthCase as any)?.contactId;
+        if (contactId && (isMaskedValue(rawPan) || isMaskedValue(rawAadhaar) || !rawPan || !rawAadhaar)) {
+          apiClient
+            .post(`/contacts/${contactId}/unmask`, {
+              reason: 'Policy Issuance KYC Verification',
+            })
+            .then((cRes) => {
+              if (!isMounted) return;
+              const contactData = cRes.data?.data || cRes.data;
+              if (contactData?.panNumber && !isMaskedValue(contactData.panNumber)) {
+                setCustomerPan((prev) => prev || contactData.panNumber);
+              }
+              if (contactData?.aadhaarNumber && !isMaskedValue(contactData.aadhaarNumber)) {
+                setCustomerAadhaar((prev) => prev || contactData.aadhaarNumber);
+              }
+            })
+            .catch(() => {
+              apiClient
+                .get(`/contacts/${contactId}`)
+                .then((cRes) => {
+                  if (!isMounted) return;
+                  const contactData = cRes.data?.data || cRes.data;
+                  if (contactData?.panNumber && !isMaskedValue(contactData.panNumber)) {
+                    setCustomerPan((prev) => prev || contactData.panNumber);
+                  }
+                  if (contactData?.aadhaarNumber && !isMaskedValue(contactData.aadhaarNumber)) {
+                    setCustomerAadhaar((prev) => prev || contactData.aadhaarNumber);
+                  }
+                })
+                .catch(() => {});
+            });
+        }
+
         const paymentRef =
           q.motorPaymentRecord?.referenceNumber ||
           q.paymentRecord?.referenceNumber ||
@@ -159,12 +227,86 @@ export function UpdatePolicyDetailsDialog({
           setEndDate(nextYear.toISOString().split('T')[0]);
         }
 
+        const normalizeRelation = (rel?: string) => {
+          if (!rel) return 'Spouse';
+          const upper = rel.trim().toUpperCase();
+          if (upper === 'SPOUSE') return 'Spouse';
+          if (upper === 'FATHER') return 'Father';
+          if (upper === 'MOTHER') return 'Mother';
+          if (upper === 'SON') return 'Son';
+          if (upper === 'DAUGHTER') return 'Daughter';
+          if (upper === 'BROTHER') return 'Brother';
+          if (upper === 'SISTER') return 'Sister';
+          if (upper === 'PARENT') return 'Mother';
+          if (upper === 'CHILD') return 'Son';
+          if (upper === 'OTHER') return 'Other';
+          return rel.charAt(0).toUpperCase() + rel.slice(1).toLowerCase();
+        };
+
+        // Life-specific pre-population
+        const isLifeItem =
+          productType === 'LIFE' ||
+          q.productType === 'LIFE' ||
+          Boolean(q.lifeCaseId) ||
+          Boolean(q.lifeCase) ||
+          Boolean(q.lifeMetadata);
+
+        if (isLifeItem) {
+          const lifeMeta = (q.lifeMetadata as Record<string, any>) || {};
+          const lifeCase = q.lifeCase || {};
+
+          const applyLifeDetails = (lc: any) => {
+            if (lifeMeta.planCategory || lc.planCategory || q.title) {
+              setPlanName(lifeMeta.planCategory || lc.planCategory || q.title);
+            }
+            if (lifeMeta.sumAssured || lc.sumAssured) {
+              setSumInsured(String(lifeMeta.sumAssured || lc.sumAssured));
+            }
+            const nomName = lc.nomineeName || lifeMeta.nomineeName;
+            if (nomName) {
+              setNomineeName(nomName);
+            }
+            const nomRel = lc.nomineeRelation || lifeMeta.nomineeRelation;
+            if (nomRel) {
+              setNomineeRelation(normalizeRelation(nomRel));
+            }
+            const addr = lc.addressSnapshot || {};
+            if (addr.addressLine1 && !addressLine1) {
+              setAddressLine1(addr.addressLine1);
+              if (addr.addressLine2) setAddressLine2(addr.addressLine2);
+              if (addr.city) setCity(addr.city);
+              if (addr.state) setStateName(addr.state);
+              if (addr.pincode) setPincode(addr.pincode);
+            }
+          };
+
+          if (lifeCase.nomineeName) {
+            applyLifeDetails(lifeCase);
+          } else if (q.lifeCaseId) {
+            apiClient
+              .get(`/life/quotation-cases/${q.lifeCaseId}`)
+              .then((cRes) => {
+                if (!isMounted) return;
+                const fetchedLifeCase = cRes.data?.data || cRes.data;
+                if (fetchedLifeCase) {
+                  applyLifeDetails(fetchedLifeCase);
+                }
+              })
+              .catch(() => {
+                applyLifeDetails(lifeCase);
+              });
+          } else {
+            applyLifeDetails(lifeCase);
+          }
+        }
+
         // Health-specific pre-population
         const isHealthItem =
-          productType === 'HEALTH' ||
-          q.productType === 'HEALTH' ||
-          Boolean(q.healthCaseId) ||
-          Boolean(q.healthMetadata);
+          !isLifeItem &&
+          (productType === 'HEALTH' ||
+            q.productType === 'HEALTH' ||
+            Boolean(q.healthCaseId) ||
+            Boolean(q.healthMetadata));
 
         if (isHealthItem) {
           const healthMeta = (q.healthMetadata as Record<string, any>) || {};
@@ -176,13 +318,11 @@ export function UpdatePolicyDetailsDialog({
           if (healthMeta.sumInsured || q.sumInsured) {
             setSumInsured(String(healthMeta.sumInsured || q.sumInsured));
           }
-          if (healthCase.nomineeName || healthMeta.nomineeName) {
-            setNomineeName(healthCase.nomineeName || healthMeta.nomineeName);
-          } else if (q.contact) {
-            setNomineeName(`${q.contact.firstName} ${q.contact.lastName || ''}`.trim());
+          if (healthCase.nomineeName) {
+            setNomineeName(healthCase.nomineeName);
           }
-          if (healthCase.nomineeRelation || healthMeta.nomineeRelation) {
-            setNomineeRelation(healthCase.nomineeRelation || healthMeta.nomineeRelation);
+          if (healthCase.nomineeRelation) {
+            setNomineeRelation(normalizeRelation(healthCase.nomineeRelation));
           }
           if (healthMeta.tpaName) {
             setTpaName(healthMeta.tpaName);
@@ -288,25 +428,35 @@ export function UpdatePolicyDetailsDialog({
       return;
     }
 
+    if (!posPartnerId || !posPartnerId.trim()) {
+      toast.error('Agent POS attribution is mandatory. Please select an Agent POS.');
+      return;
+    }
+
+    if ((isHealth || isLife) && (!nomineeName.trim() || !nomineeRelation.trim())) {
+      toast.error(`Nominee Full Name and Relationship are compulsory for ${isLife ? 'Life' : 'Health'} policy issuance.`);
+      return;
+    }
+
     setLoading(true);
 
     try {
-      if (isHealth) {
+      if (isHealth || isLife) {
         // =========================================================================
-        // HEALTH POLICY MANUAL ISSUANCE
+        // HEALTH / LIFE POLICY MANUAL ISSUANCE
         // =========================================================================
         let documentFields: Record<string, unknown> = {};
         if (policyPdf) {
           const formData = new FormData();
           formData.append('file', policyPdf);
-          formData.append('name', `Issued Health Policy - ${actualPolicyNumber.trim()}`);
+          formData.append('name', `Issued ${isLife ? 'Life' : 'Health'} Policy - ${actualPolicyNumber.trim()}`);
           formData.append('entityType', 'QUOTATION');
           formData.append('entityId', quotationId);
-          formData.append('category', 'HEALTH_POLICY_SCHEDULE');
-          formData.append('tags', 'health,policy,issued');
+          formData.append('category', isLife ? 'LIFE_POLICY_SCHEDULE' : 'HEALTH_POLICY_SCHEDULE');
+          formData.append('tags', `${isLife ? 'life' : 'health'},policy,issued`);
 
           const upload = await apiClient.post('/documents/upload', formData, {
-            headers: { 'Content-Type': 'multipart/form-data' },
+            headers: { 'Content-Type': undefined },
           });
           const storageKey = upload.data?.storageKey;
           if (storageKey) {
@@ -318,10 +468,10 @@ export function UpdatePolicyDetailsDialog({
           }
         }
 
-        // Parse nominee name
-        const nomParts = (nomineeName.trim() || 'Nominee').split(' ');
+        // Parse nominee name (handles single names cleanly without requiring last name)
+        const nomParts = (nomineeName.trim() || 'Nominee').split(/\s+/);
         const nomFirstName = nomParts[0] || 'Nominee';
-        const nomLastName = nomParts.slice(1).join(' ') || '';
+        const nomLastName = nomParts.slice(1).join(' ') || undefined;
 
         const safePan = /^X{4,}|^\*{4,}/i.test(customerPan.trim())
           ? undefined
@@ -336,6 +486,7 @@ export function UpdatePolicyDetailsDialog({
           actualPremium: parseFloat(actualPremium),
           customerPan: safePan,
           customerAadhaar: safeAadhaar,
+          customerDob: customerDob || undefined,
           paymentReference: paymentReference.trim() || undefined,
           confirmPaymentReceived,
           effectiveDate: startDate,
@@ -353,14 +504,14 @@ export function UpdatePolicyDetailsDialog({
             {
               firstName: nomFirstName,
               lastName: nomLastName,
-              relation: nomineeRelation.toUpperCase() || 'SPOUSE',
+              relation: (nomineeRelation.trim() || 'OTHER').toUpperCase(),
               percentage: 100,
             },
           ],
           ...documentFields,
         });
 
-        toast.success(`Health Policy ${actualPolicyNumber.trim()} successfully issued!`);
+        toast.success(`${isLife ? 'Life' : 'Health'} Policy ${actualPolicyNumber.trim()} successfully issued!`);
       } else {
         // =========================================================================
         // MOTOR POLICY MANUAL ISSUANCE
@@ -376,7 +527,7 @@ export function UpdatePolicyDetailsDialog({
           formData.append('tags', 'motor,policy,issued');
 
           const upload = await apiClient.post('/documents/upload', formData, {
-            headers: { 'Content-Type': 'multipart/form-data' },
+            headers: { 'Content-Type': undefined },
           });
           const storageKey = upload.data?.storageKey;
           if (!storageKey) throw new Error('Policy document upload did not return a storage key');
@@ -391,14 +542,19 @@ export function UpdatePolicyDetailsDialog({
           ? undefined
           : customerPan.trim() || undefined;
 
-        await apiClient.post(`/motor/quotes/${quotationId}/issue`, {
+        await apiClient.post(`/back-office/issue/${quotationId}`, {
           actualPolicyNumber: actualPolicyNumber.trim(),
           actualPremium: parseFloat(actualPremium),
           customerPan: safeMotorPan,
+          customerDob: customerDob || undefined,
+          nomineeName: nomineeName.trim() || undefined,
+          nomineeRelation: nomineeRelation.trim() || undefined,
           paymentReference: paymentReference.trim() || undefined,
           confirmPaymentReceived,
           startDate,
           endDate,
+          effectiveDate: startDate,
+          expiryDate: endDate,
           odStartDate: odStartDate || undefined,
           odExpiryDate: odExpiryDate || undefined,
           tpStartDate: tpStartDate || undefined,
@@ -444,26 +600,30 @@ export function UpdatePolicyDetailsDialog({
           <div className="flex items-center gap-2.5">
             <div
               className={`p-2 rounded-xl border ${
-                isHealth
-                  ? 'bg-rose-500/10 text-rose-600 border-rose-500/20'
-                  : 'bg-blue-500/10 text-blue-600 border-blue-500/20'
+                isLife
+                  ? 'bg-amber-500/10 text-amber-600 border-amber-500/20'
+                  : isHealth
+                    ? 'bg-rose-500/10 text-rose-600 border-rose-500/20'
+                    : 'bg-blue-500/10 text-blue-600 border-blue-500/20'
               }`}
             >
-              {isHealth ? <HeartPulse className="h-5 w-5" /> : <Car className="h-5 w-5" />}
+              {isLife ? <ShieldCheck className="h-5 w-5" /> : isHealth ? <HeartPulse className="h-5 w-5" /> : <Car className="h-5 w-5" />}
             </div>
             <div>
               <div className="flex items-center gap-2">
                 <h3 className="font-bold text-base text-foreground">
-                  {isHealth ? 'Manual Health Policy Issuance' : 'Manual Motor Policy Issuance'}
+                  {isLife ? 'Manual Life Policy Issuance' : isHealth ? 'Manual Health Policy Issuance' : 'Manual Motor Policy Issuance'}
                 </h3>
                 <span
                   className={`px-2 py-0.5 rounded-full text-[10px] font-black uppercase ${
-                    isHealth
-                      ? 'bg-rose-100 text-rose-800 dark:bg-rose-950 dark:text-rose-300'
-                      : 'bg-blue-100 text-blue-800 dark:bg-blue-950 dark:text-blue-300'
+                    isLife
+                      ? 'bg-amber-100 text-amber-800 dark:bg-amber-950 dark:text-amber-300'
+                      : isHealth
+                        ? 'bg-rose-100 text-rose-800 dark:bg-rose-950 dark:text-rose-300'
+                        : 'bg-blue-100 text-blue-800 dark:bg-blue-950 dark:text-blue-300'
                   }`}
                 >
-                  {isHealth ? 'Health Insurance' : 'Motor Insurance'}
+                  {isLife ? 'Life Insurance' : isHealth ? 'Health Insurance' : 'Motor Insurance'}
                 </span>
               </div>
               <p className="text-xs text-muted-foreground mt-0.5">
@@ -561,7 +721,7 @@ export function UpdatePolicyDetailsDialog({
                 value={actualPolicyNumber}
                 onChange={(e) => setActualPolicyNumber(e.target.value)}
                 className="w-full px-3 py-2 border rounded-lg text-xs bg-background font-mono focus:ring-1 focus:ring-primary focus:outline-none"
-                placeholder={isHealth ? 'e.g. HDFC-HLT-2026-000123' : 'e.g. POL-MOT-2026-000123'}
+                placeholder={isLife ? 'e.g. LIC-TRM-2026-000123' : isHealth ? 'e.g. HDFC-HLT-2026-000123' : 'e.g. POL-MOT-2026-000123'}
               />
             </div>
 
@@ -581,19 +741,13 @@ export function UpdatePolicyDetailsDialog({
             </div>
           </div>
 
-          {/* Section: Customer PAN, Aadhaar & Payment Reference */}
-          <div className={`grid grid-cols-1 ${isHealth ? 'sm:grid-cols-3' : 'sm:grid-cols-2'} gap-4`}>
+          {/* Section: Customer PAN, Aadhaar, DOB & Payment Reference */}
+          <div className={`grid grid-cols-1 ${isHealth ? 'sm:grid-cols-4' : 'sm:grid-cols-3'} gap-4`}>
             <div>
               <label className="block text-xs font-bold mb-1 flex items-center gap-1">
                 <UserCheck className="h-3 w-3 text-muted-foreground" />
-                {isHealth ? (
-                  <>
-                    <span>Proposer PAN</span>
-                    <span className="text-rose-500">*</span>
-                  </>
-                ) : (
-                  <span>Customer PAN / KYC <span className="text-muted-foreground font-normal">(Optional)</span></span>
-                )}
+                <span>{isHealth ? 'Proposer PAN' : 'Customer PAN / KYC'}</span>
+                <span className="text-muted-foreground font-normal">(Optional)</span>
               </label>
               <input
                 type="text"
@@ -610,10 +764,9 @@ export function UpdatePolicyDetailsDialog({
                 <label className="block text-xs font-bold mb-1 flex items-center gap-1">
                   <UserCheck className="h-3 w-3 text-muted-foreground" />
                   <span>Proposer Aadhaar</span>
-                  <span className="text-rose-500">*</span>
+                  <span className="text-muted-foreground font-normal">(Optional)</span>
                 </label>
                 <input
-                  required
                   type="text"
                   value={customerAadhaar}
                   maxLength={12}
@@ -623,6 +776,20 @@ export function UpdatePolicyDetailsDialog({
                 />
               </div>
             )}
+
+            <div>
+              <label className="block text-xs font-bold mb-1 flex items-center gap-1">
+                <Calendar className="h-3 w-3 text-muted-foreground" />
+                <span>Customer DOB</span>
+                <span className="text-muted-foreground font-normal">(Optional)</span>
+              </label>
+              <input
+                type="date"
+                value={customerDob}
+                onChange={(e) => setCustomerDob(e.target.value)}
+                className="w-full px-3 py-2 border rounded-lg text-xs bg-background focus:ring-1 focus:ring-primary focus:outline-none"
+              />
+            </div>
 
             <div>
               <label className="block text-xs font-bold mb-1 flex items-center gap-1">
@@ -639,17 +806,17 @@ export function UpdatePolicyDetailsDialog({
             </div>
           </div>
 
-          {/* Optional Agent POS attribution */}
+          {/* Mandatory Agent POS attribution */}
           <div className="p-3.5 rounded-xl border bg-card space-y-2">
             <div className="flex items-center justify-between">
               <label className="text-xs font-bold flex items-center gap-1.5">
                 <Users className="h-3.5 w-3.5 text-emerald-600" />
                 <span>
-                  Agent POS Attribution <span className="text-muted-foreground font-medium">(Optional)</span>
+                  Agent POS Attribution <span className="text-rose-500 font-bold">* (Mandatory)</span>
                 </span>
               </label>
               <span className="text-[9px] font-bold bg-emerald-500/10 text-emerald-600 px-2 py-0.5 rounded">
-                Multiple insurer-specific Agent POS mappings
+                Insurer-specific Agent POS mapping
               </span>
             </div>
 
@@ -662,9 +829,10 @@ export function UpdatePolicyDetailsDialog({
               <select
                 value={posPartnerId}
                 onChange={(e) => setPosPartnerId(e.target.value)}
+                required
                 className="w-full px-3 py-2 border rounded-lg text-xs bg-background font-medium focus:ring-1 focus:ring-primary focus:outline-none"
               >
-                <option value="">No Agent POS attribution</option>
+                <option value="">— Select Mandatory Agent POS —</option>
                 {posPartners.map((p: any) => {
                   const mapping = p.insurerMappings?.find((m: any) => m.insurer?.name?.toLowerCase() === quoteDetails?.insurerName?.toLowerCase()) || p.insurerMappings?.[0];
                   return (
@@ -675,8 +843,8 @@ export function UpdatePolicyDetailsDialog({
                 })}
               </select>
             ) : (
-              <div className="p-2.5 rounded-lg border border-amber-500/30 bg-amber-500/5 text-amber-700 dark:text-amber-300 text-xs flex items-center justify-between">
-                <span>No Agent POS is currently mapped to {quoteDetails?.insurerName}. Policy issuance can continue without attribution.</span>
+              <div className="p-2.5 rounded-lg border border-rose-500/30 bg-rose-500/5 text-rose-700 dark:text-rose-300 text-xs flex items-center justify-between">
+                <span>Agent POS attribution is mandatory. No Agent POS is mapped to {quoteDetails?.insurerName}. Please register or map one in Admin.</span>
                 <a href="/admin/pos-partners" target="_blank" className="font-bold underline text-primary">
                   Manage POS Partners
                 </a>
@@ -748,15 +916,36 @@ export function UpdatePolicyDetailsDialog({
 
               <div>
                 <label className="block text-[10px] font-bold text-muted-foreground mb-0.5">PIN Code (6 digits) *</label>
-                <input
-                  required
-                  maxLength={6}
-                  type="text"
-                  placeholder="400001"
-                  value={pincode}
-                  onChange={(e) => setPincode(e.target.value.replace(/\D/g, ''))}
-                  className="w-full px-3 py-1.5 border rounded-lg text-xs font-mono font-bold bg-background focus:ring-1 focus:ring-primary focus:outline-none"
-                />
+                <div className="relative">
+                  <input
+                    required
+                    maxLength={6}
+                    type="text"
+                    placeholder="560001"
+                    value={pincode}
+                    onChange={(e) => {
+                      const val = e.target.value.replace(/\D/g, '').slice(0, 6);
+                      setPincode(val);
+                      lookupPincode(val);
+                    }}
+                    className="w-full px-3 py-1.5 border rounded-lg text-xs font-mono font-bold bg-background focus:ring-1 focus:ring-primary focus:outline-none"
+                  />
+                  {isPincodeLoading && (
+                    <div className="absolute right-2.5 top-2">
+                      <Loader2 className="w-3.5 h-3.5 animate-spin text-primary" />
+                    </div>
+                  )}
+                </div>
+                {pincodeInfoMessage && (
+                  <p className="text-[10px] text-amber-600 dark:text-amber-400 mt-1 leading-tight">
+                    {pincodeInfoMessage}
+                  </p>
+                )}
+                {isPincodeKarnataka && (
+                  <p className="text-[10px] text-emerald-600 dark:text-emerald-400 mt-1 leading-tight font-medium">
+                    ✓ Karnataka PIN code detected. City & State auto-populated.
+                  </p>
+                )}
               </div>
 
               <div>
@@ -786,7 +975,7 @@ export function UpdatePolicyDetailsDialog({
           </div>
 
           {/* Policy Start & End Dates */}
-          <div className="grid grid-cols-2 gap-4">
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
             <div>
               <label className="block text-xs font-bold mb-1">
                 Policy Start Date <span className="text-rose-500">*</span>
@@ -823,9 +1012,103 @@ export function UpdatePolicyDetailsDialog({
           </div>
 
           {/* ========================================================================= */}
-          {/* PRODUCT SPECIFIC SECTIONS: HEALTH vs MOTOR                                */}
+          {/* PRODUCT SPECIFIC SECTIONS: LIFE vs HEALTH vs MOTOR                        */}
           {/* ========================================================================= */}
-          {isHealth ? (
+          {isLife ? (
+            /* LIFE SPECIFIC UNDERWRITING & NOMINEE DETAILS */
+            <div className="space-y-3.5 pt-1">
+              <div className="rounded-xl border border-amber-500/20 bg-amber-500/[0.03] p-3.5 space-y-3">
+                <div className="flex items-center justify-between">
+                  <div className="text-xs font-bold text-foreground flex items-center gap-1.5">
+                    <ShieldCheck className="h-4 w-4 text-amber-500" />
+                    <span>Life Coverage & Nominee Specifications</span>
+                  </div>
+                  <span className="text-[10px] uppercase font-bold text-amber-700 dark:text-amber-300 bg-amber-500/10 px-2 py-0.5 rounded">
+                    Life Only
+                  </span>
+                </div>
+
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                  <div>
+                    <label className="block text-[11px] font-bold mb-1 text-muted-foreground">
+                      Plan Category / Title
+                    </label>
+                    <input
+                      type="text"
+                      value={planName}
+                      onChange={(e) => setPlanName(e.target.value)}
+                      placeholder="e.g. TERM LIFE / Pure Protection"
+                      className="w-full px-3 py-1.5 border rounded-lg text-xs bg-background focus:ring-1 focus:ring-primary focus:outline-none"
+                    />
+                  </div>
+
+                  <div>
+                    <label className="block text-[11px] font-bold mb-1 text-muted-foreground">
+                      Sum Assured (₹)
+                    </label>
+                    <input
+                      type="text"
+                      value={sumInsured}
+                      onChange={(e) => setSumInsured(e.target.value)}
+                      placeholder="e.g. 5000000, 10000000"
+                      className="w-full px-3 py-1.5 border rounded-lg text-xs bg-background font-mono focus:ring-1 focus:ring-primary focus:outline-none"
+                    />
+                  </div>
+                </div>
+
+                {/* Nominee Details */}
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-1">
+                  <div>
+                    <label className="block text-[11px] font-bold mb-1 text-muted-foreground">
+                      Nominee Full Name <span className="text-rose-500">*</span>
+                    </label>
+                    <input
+                      required
+                      type="text"
+                      value={nomineeName}
+                      onChange={(e) => setNomineeName(e.target.value)}
+                      placeholder="e.g. Priya Sharma"
+                      className="w-full px-3 py-1.5 border rounded-lg text-xs bg-background focus:ring-1 focus:ring-primary focus:outline-none"
+                    />
+                  </div>
+
+                  <div>
+                    <label className="block text-[11px] font-bold mb-1 text-muted-foreground">
+                      Nominee Relationship
+                    </label>
+                    <select
+                      value={nomineeRelation}
+                      onChange={(e) => setNomineeRelation(e.target.value)}
+                      className="w-full px-3 py-1.5 border rounded-lg text-xs bg-background focus:ring-1 focus:ring-primary focus:outline-none"
+                    >
+                      <option value="Spouse">Spouse</option>
+                      <option value="Father">Father</option>
+                      <option value="Mother">Mother</option>
+                      <option value="Son">Son</option>
+                      <option value="Daughter">Daughter</option>
+                      <option value="Brother">Brother</option>
+                      <option value="Sister">Sister</option>
+                      <option value="Other">Other</option>
+                    </select>
+                  </div>
+                </div>
+
+                {/* Medical & Underwriting Affirmation */}
+                <div className="flex items-center gap-2 pt-1 border-t text-xs">
+                  <input
+                    type="checkbox"
+                    id="lifeUwVerified"
+                    checked={medicalUnderwritingVerified}
+                    onChange={(e) => setMedicalUnderwritingVerified(e.target.checked)}
+                    className="rounded text-amber-600 focus:ring-amber-500 h-3.5 w-3.5"
+                  />
+                  <label htmlFor="lifeUwVerified" className="text-muted-foreground cursor-pointer font-medium">
+                    Life Assured underwriting, medical declination check & Section 45 affirmations verified
+                  </label>
+                </div>
+              </div>
+            </div>
+          ) : isHealth ? (
             /* HEALTH SPECIFIC UNDERWRITING & NOMINEE DETAILS (NO MOTOR OD/TP) */
             <div className="space-y-3.5 pt-1">
               <div className="rounded-xl border border-rose-500/20 bg-rose-500/[0.03] p-3.5 space-y-3">
@@ -878,20 +1161,22 @@ export function UpdatePolicyDetailsDialog({
                       type="text"
                       value={nomineeName}
                       onChange={(e) => setNomineeName(e.target.value)}
-                      placeholder="e.g. Priya Sharma"
+                      placeholder="Enter Nominee Name (e.g. Priya Sharma)"
                       className="w-full px-3 py-1.5 border rounded-lg text-xs bg-background focus:ring-1 focus:ring-primary focus:outline-none"
                     />
                   </div>
 
                   <div>
                     <label className="block text-[11px] font-bold mb-1 text-muted-foreground">
-                      Nominee Relationship
+                      Nominee Relationship <span className="text-rose-500">*</span>
                     </label>
                     <select
+                      required
                       value={nomineeRelation}
                       onChange={(e) => setNomineeRelation(e.target.value)}
                       className="w-full px-3 py-1.5 border rounded-lg text-xs bg-background focus:ring-1 focus:ring-primary focus:outline-none"
                     >
+                      <option value="">Select Nominee Relationship</option>
                       <option value="Spouse">Spouse</option>
                       <option value="Father">Father</option>
                       <option value="Mother">Mother</option>
@@ -1055,6 +1340,8 @@ export function UpdatePolicyDetailsDialog({
                   <div className="text-xs font-bold truncate text-foreground">
                     {policyPdf
                       ? policyPdf.name
+                      : isLife
+                      ? 'Upload official Life Policy Schedule (PDF) *'
                       : isHealth
                       ? 'Upload official Health Policy Schedule (PDF) *'
                       : 'Upload official Motor Policy Schedule (PDF) *'}
@@ -1129,6 +1416,8 @@ export function UpdatePolicyDetailsDialog({
               className={`px-5 py-2 text-white rounded-xl text-xs font-bold flex items-center gap-2 disabled:opacity-50 transition shadow-xs ${
                 !policyPdf
                   ? 'bg-amber-600 hover:bg-amber-700'
+                  : isLife
+                  ? 'bg-amber-600 hover:bg-amber-700'
                   : isHealth
                   ? 'bg-rose-600 hover:bg-rose-700'
                   : 'bg-emerald-600 hover:bg-emerald-700'
@@ -1147,7 +1436,7 @@ export function UpdatePolicyDetailsDialog({
               ) : (
                 <>
                   <CheckCircle className="h-4 w-4" />
-                  <span>{isHealth ? 'Issue Health Policy' : 'Issue Motor Policy'}</span>
+                  <span>{isLife ? 'Issue Life Policy' : isHealth ? 'Issue Health Policy' : 'Issue Motor Policy'}</span>
                 </>
               )}
             </button>

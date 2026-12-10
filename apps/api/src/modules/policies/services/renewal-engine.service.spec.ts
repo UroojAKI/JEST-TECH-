@@ -353,14 +353,18 @@ describe('RenewalEngineService (Iteration 10)', () => {
       expect(service.calculateStatutoryDepreciation(3)).toBe(30);
       expect(service.calculateStatutoryDepreciation(4)).toBe(40);
       expect(service.calculateStatutoryDepreciation(5)).toBe(50);
-      expect(service.calculateStatutoryDepreciation(6)).toBe(60);
-      expect(service.calculateStatutoryDepreciation(10)).toBe(80);
+      expect(() => service.calculateStatutoryDepreciation(6)).toThrow(BadRequestException);
+      expect(() => service.calculateStatutoryDepreciation(10)).toThrow(BadRequestException);
+    });
+
+    it('requires manual mutually agreed IDV for vehicles older than five years', () => {
+      expect(() => service.calculateRevisedIdv(500000, 6)).toThrow(BadRequestException);
     });
 
     it('should compute revised IDV applying statutory step down', () => {
       const res = service.calculateRevisedIdv(500000, 2);
       expect(res.depreciationPercentage).toBe(20);
-      expect(res.revisedIdv).toBe(450000); // 500000 * 0.90
+      expect(res.revisedIdv).toBe(470588); // 500000 * (1 - 20%) / (1 - 15%)
     });
   });
 
@@ -398,6 +402,21 @@ describe('RenewalEngineService (Iteration 10)', () => {
       // OD gets 0% discount
       expect(pricing.revisedOd).toBe(Math.round(8000 * 0.65));
       expect(pricing.revisedTp).toBe(Math.round(8000 * 0.35));
+    });
+
+    it('should handle vehicles older than five years gracefully by applying mutually agreed IDV', () => {
+      const pricing = service.calculateRenewalPricing({
+        prevSumInsured: 500000,
+        prevBasePremium: 10000,
+        prevNcb: 20,
+        hasClaims: false,
+        vehicleAgeYears: 7,
+      });
+
+      expect(pricing.nextNcb).toBe(25);
+      expect(pricing.revisedIdv).toBe(450000); // 10% mutually agreed reduction
+      expect(pricing.depreciationPercentage).toBe(10);
+      expect(pricing.totalPremium).toBe(11800);
     });
   });
 

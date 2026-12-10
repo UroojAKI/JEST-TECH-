@@ -32,6 +32,7 @@ import {
   NomineeRelation,
   ProposerOccupation,
 } from '@prisma/client';
+import { HealthIndemnityType, RoomRentCategory } from './health-plan-details.dto';
 
 /**
  * Riders & Add-on Covers - Policy Form (iii), field 1.
@@ -78,27 +79,30 @@ export class HealthInsuredMemberDto {
   @IsEnum(Gender)
   gender: Gender;
 
-  @ApiProperty({ example: 162, description: 'Height in cm' })
+  @ApiPropertyOptional({ example: 162, description: 'Height in cm (optional)' })
+  @IsOptional()
   @IsNumber()
   @Min(30)
   @Max(250)
-  heightCm: number;
+  heightCm?: number;
 
-  @ApiProperty({ example: 58, description: 'Weight in kg' })
+  @ApiPropertyOptional({ example: 58, description: 'Weight in kg (optional)' })
+  @IsOptional()
   @IsNumber()
   @Min(1)
   @Max(300)
-  weightKg: number;
+  weightKg?: number;
 
-  @ApiProperty({ example: 'None', description: 'Full disclosure mandatory as per IRDAI; use "None" if nothing to declare' })
+  @ApiPropertyOptional({ example: 'None', description: 'Full disclosure (optional); use "None" if nothing to declare' })
+  @IsOptional()
   @IsString()
-  @IsNotEmpty()
   @MaxLength(2000)
-  preExistingDiseases: string;
+  preExistingDiseases?: string;
 
-  @ApiProperty({ example: false, description: 'Smoker / Tobacco / Alcohol use' })
+  @ApiPropertyOptional({ example: false, description: 'Smoker / Tobacco / Alcohol use (optional)' })
+  @IsOptional()
   @IsBoolean()
-  isSmoker: boolean;
+  isSmoker?: boolean;
 }
 
 /** Common fields 9, 11, 12 - proposer KYC for Health (PAN / Aadhaar optional). */
@@ -213,6 +217,11 @@ export class CreateHealthQuotationCaseDto {
   @IsUUID()
   contactId: string;
 
+  @ApiPropertyOptional({ description: 'Originating customer ID when launched from Customer 360' })
+  @IsOptional()
+  @IsUUID()
+  customerId?: string;
+
   @ApiPropertyOptional({ description: 'Originating lead ID' })
   @IsOptional()
   @IsUUID()
@@ -238,15 +247,16 @@ export class CreateHealthQuotationCaseDto {
   @Type(() => HealthAddressDto)
   address: HealthAddressDto;
 
-  @ApiProperty({ example: 'Ravi B' })
+  @ApiPropertyOptional({ example: 'Ravi B' })
+  @IsOptional()
   @IsString()
-  @IsNotEmpty()
   @MaxLength(200)
-  nomineeName: string;
+  nomineeName?: string;
 
-  @ApiProperty({ enum: NomineeRelation, example: NomineeRelation.SPOUSE })
+  @ApiPropertyOptional({ enum: NomineeRelation, example: NomineeRelation.SPOUSE })
+  @IsOptional()
   @IsEnum(NomineeRelation)
-  nomineeRelation: NomineeRelation;
+  nomineeRelation?: NomineeRelation;
 
   @ApiProperty({
     description:
@@ -286,6 +296,11 @@ export class CreateHealthQuotationCaseDto {
  * Several quotes can be added to the same case.
  */
 export class AddHealthQuoteDto {
+  @ApiPropertyOptional({ example: '3d694045-253a-4967-977f-5593f22e0bc7', description: 'Insurer master ID if known' })
+  @IsOptional()
+  @IsString()
+  insurerId?: string;
+
   @ApiProperty({ example: 'HDFC ERGO' })
   @IsString()
   @IsNotEmpty()
@@ -296,15 +311,25 @@ export class AddHealthQuoteDto {
   @IsNotEmpty()
   planName: string;
 
-  @ApiProperty({ example: 'HDFHLIP23071V052223', description: 'UIN as filed with IRDAI' })
+  @ApiPropertyOptional({ example: 'HDFHLIP23071V052223', description: 'UIN as filed with IRDAI (optional for Personal Accident)' })
+  @IsOptional()
   @IsString()
-  @IsNotEmpty()
-  uin: string;
+  uin?: string;
 
   @ApiProperty({ example: 500000 })
   @IsNumber()
   @Min(1)
   sumInsured: number;
+
+  @ApiPropertyOptional({ enum: HealthIndemnityType, example: HealthIndemnityType.INDEMNITY })
+  @IsOptional()
+  @IsEnum(HealthIndemnityType)
+  indemnityType?: HealthIndemnityType;
+
+  @ApiPropertyOptional({ enum: RoomRentCategory, example: RoomRentCategory.SINGLE_PRIVATE_AC })
+  @IsOptional()
+  @IsEnum(RoomRentCategory)
+  roomRentCategory?: RoomRentCategory;
 
   @ApiProperty({ example: 1, description: 'Policy tenure in years (1, 2 or 3)' })
   @IsInt()
@@ -419,10 +444,10 @@ export class RecordHealthPaymentDto {
   @IsNotEmpty()
   paymentMethod: string;
 
-  @ApiProperty({ example: 'UPI123456789012', description: 'Transaction UTR, UPI reference number, or Cheque number' })
+  @ApiPropertyOptional({ example: 'UPI123456789012', description: 'Transaction UTR, UPI reference number, Cheque number, or optional for Cash' })
+  @IsOptional()
   @IsString()
-  @IsNotEmpty()
-  referenceNumber: string;
+  referenceNumber?: string;
 
   @ApiPropertyOptional({ enum: ['PAID', 'UNDER_PROCESS'], default: 'UNDER_PROCESS' })
   @IsOptional()
@@ -493,5 +518,10 @@ export class UpdateHealthCaseLeftoverDetailsDto {
   @IsOptional()
   @IsNumber()
   annualIncome?: number;
+
+  @ApiPropertyOptional({ description: 'Assigned agent profile ID' })
+  @IsOptional()
+  @IsUUID()
+  agentId?: string;
 }
 

@@ -28,6 +28,8 @@ import {
   Bell,
   RefreshCw,
   HeartPulse,
+  Shield,
+  Landmark,
 } from 'lucide-react';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { customerRepository, Customer } from '../../../../repositories/customer.repository';
@@ -36,7 +38,16 @@ import { motorQuotationRepository } from '../../../../repositories/motor-quotati
 import { toast } from 'sonner';
 import { apiClient } from '../../../../lib/api-client';
 import { NewLeadModal } from '../../../../components/leads/NewLeadModal';
+import { ClickToCallButton } from '../../../../components/telephony/ClickToCallButton';
 import { CustomerAcceptanceDialog } from '../../../../components/leads/motor-quote/CustomerAcceptanceDialog';
+import { usePincodeLookup } from '../../../../hooks/usePincodeLookup';
+
+const formatCurrency = (val: any, fallback = '—'): string => {
+  if (val === null || val === undefined || val === '') return fallback;
+  const num = typeof val === 'number' ? val : parseFloat(String(val).replace(/,/g, '').trim());
+  if (isNaN(num)) return fallback;
+  return `₹${num.toLocaleString('en-IN')}`;
+};
 
 export default function CustomerDetailPage() {
   const params = useParams();
@@ -45,13 +56,24 @@ export default function CustomerDetailPage() {
   const customerId = (params?.id as string) || '';
 
   const [activeTab, setActiveTab] = useState<'OVERVIEW' | 'VEHICLES' | 'QUOTATIONS' | 'POLICIES' | 'PAYMENTS' | 'LEADS' | 'TASKS' | 'CLAIMS'>('OVERVIEW');
-  const [quotationTab, setQuotationTab] = useState<'MOTOR' | 'HEALTH'>('MOTOR');
+  const [quotationTab, setQuotationTab] = useState<'MOTOR' | 'HEALTH' | 'LIFE' | 'LOANS'>('MOTOR');
   const [showEditModal, setShowEditModal] = useState(false);
   const [showNewLeadModal, setShowNewLeadModal] = useState(false);
   const [selectedQuoteForAcceptance, setSelectedQuoteForAcceptance] = useState<any>(null);
 
   // Edit form state
   const [editFormData, setEditFormData] = useState<Partial<Customer>>({});
+
+  const {
+    isLoading: isPincodeLoading,
+    infoMessage: pincodeInfoMessage,
+    isKarnataka: isPincodeKarnataka,
+    lookupPincode,
+  } = usePincodeLookup({
+    onAutoPopulate: ({ city, state }) => {
+      setEditFormData((prev) => ({ ...prev, city, state }));
+    },
+  });
 
   const { data: customer, isLoading, isError, refetch } = useQuery({
     queryKey: ['customer-detail', customerId],
@@ -78,9 +100,60 @@ export default function CustomerDetailPage() {
     enabled: !!customer,
   });
 
+  const { data: lifeCases = [] } = useQuery({
+    queryKey: ['customer-life-cases', customerId, customer?.contactId],
+    queryFn: async () => {
+      try {
+        const res = await apiClient.get('/life/quotation-cases');
+        const all = Array.isArray(res.data) ? res.data : (res.data?.data || []);
+        return all.filter((c: any) =>
+          c.contactId === customer?.contactId ||
+          c.contactId === customer?.id ||
+          (customer?.contactId && c.contact?.id === customer.contactId)
+        );
+      } catch {
+        return [];
+      }
+    },
+    enabled: !!customer,
+  });
+
+  const { data: loanCases = [] } = useQuery({
+    queryKey: ['customer-loan-cases', customerId, customer?.contactId],
+    queryFn: async () => {
+      try {
+        const res = await apiClient.get('/loans');
+        const all = Array.isArray(res.data) ? res.data : (res.data?.data || []);
+        return all.filter((c: any) =>
+          c.contactId === customer?.contactId ||
+          c.contactId === customer?.id ||
+          (customer?.contactId && c.contact?.id === customer.contactId)
+        );
+      } catch {
+        return [];
+      }
+    },
+    enabled: !!customer,
+  });
+
   // Edit customer mutation
   const updateMutation = useMutation({
-    mutationFn: (data: Partial<Customer>) => customerRepository.updateCustomer(customerId, data),
+    mutationFn: (data: Partial<Customer>) => {
+      const cleanData: Record<string, any> = { ...data };
+      if (typeof cleanData.email === 'string' && !cleanData.email.trim()) {
+        delete cleanData.email;
+      }
+      if (typeof cleanData.panNumber === 'string' && !cleanData.panNumber.trim()) {
+        delete cleanData.panNumber;
+      }
+      if (typeof cleanData.aadhaarNumber === 'string' && !cleanData.aadhaarNumber.trim()) {
+        delete cleanData.aadhaarNumber;
+      }
+      if (typeof cleanData.mobile === 'string') {
+        cleanData.mobile = cleanData.mobile.replace(/\D/g, '').slice(-10);
+      }
+      return customerRepository.updateCustomer(customerId, cleanData);
+    },
     onSuccess: () => {
       toast.success('Customer profile updated successfully!');
       setShowEditModal(false);
@@ -123,6 +196,104 @@ export default function CustomerDetailPage() {
       toast.error(err.response?.data?.message || 'Failed to accept quotation');
     },
   });
+
+  const reconciledLedger = React.useMemo(() => {
+    if (!customer) {
+      return { items: [], receiptCount: 0, paymentCount: 0, totalAmount: 0 };
+    }
+    const allReceipts = customer.receipts || [];
+    const rawPayments = customer.payments || [];
+    const basePolicyPayments =
+      rawPayments.length > 0
+        ? rawPayments
+        : (customer.policies || [])
+            .filter((p: any) => Number(p.actualPremium || p.premiumAmount || 0) > 0)
+            .map((p: any) => ({
+              id: `pol-pay-${p.id}`,
+              policyId: p.id,
+              policyNumber: p.policyNumber || p.actualPolicyNumber || 'POLICY',
+              insurerName: p.insurerNameSnapshot || p.insurerName || 'Insurer',
+              amount: Number(p.actualPremium || p.premiumAmount || 0),
+              paymentDate: p.issueDate || p.startDate || p.createdAt,
+              paymentMethod: p.motorMetadata?.paymentMethod || 'ONLINE / GATEWAY',
+              transactionRef:
+                p.motorMetadata?.transactionRef ||
+                p.actualPolicyNumber ||
+                p.policyNumber ||
+                `TXN-${p.id.slice(0, 8).toUpperCase()}`,
+              status: p.paymentStatus || 'SUCCESS',
+            }));
+
+    const receiptPolicyKeys = new Set<string>();
+    const receiptRefs = new Set<string>();
+
+    const receiptRows = allReceipts.map((r: any) => {
+      const policyNum = r.allocations?.[0]?.invoice?.policyNumber || r.policyNumber;
+      const policyId = r.allocations?.[0]?.invoice?.entityId || r.policyId;
+      if (policyNum) receiptPolicyKeys.add(String(policyNum).trim().toUpperCase());
+      if (policyId) receiptPolicyKeys.add(String(policyId));
+      if (r.reference) receiptRefs.add(String(r.reference).trim().toUpperCase());
+      return {
+        id: r.id,
+        date: r.date || r.createdAt,
+        refNumber: r.receiptNum,
+        subRef: r.reference ? `Ref: ${r.reference}` : undefined,
+        policyDisplay: policyNum || 'General Account Receipt',
+        insurerName: r.insurerName,
+        paymentMethod: r.paymentMode || 'ONLINE',
+        status: r.status || 'CLEARED',
+        amount: r.amount,
+        badgeLabel: 'Official Receipt',
+        badgeClass: 'bg-emerald-500/10 text-emerald-600',
+        policyId: policyId,
+      };
+    });
+
+    const seenPaymentKeys = new Set<string>();
+    const paymentRows: any[] = [];
+
+    for (const p of basePolicyPayments) {
+      const policyNum = p.policyNumber ? String(p.policyNumber).trim().toUpperCase() : '';
+      const policyId = p.policyId ? String(p.policyId) : '';
+      const ref = (p.transactionRef || p.reference) ? String(p.transactionRef || p.reference).trim().toUpperCase() : '';
+
+      if (policyNum && receiptPolicyKeys.has(policyNum)) continue;
+      if (policyId && receiptPolicyKeys.has(policyId)) continue;
+      if (ref && receiptRefs.has(ref)) continue;
+
+      const dedupKey = policyId || policyNum || ref || p.id;
+      if (seenPaymentKeys.has(dedupKey)) continue;
+      seenPaymentKeys.add(dedupKey);
+
+      paymentRows.push({
+        id: p.id,
+        date: p.paymentDate || p.createdAt,
+        refNumber: p.transactionRef || p.reference || 'PAY-REF',
+        subRef: 'Policy Payment',
+        policyDisplay: p.policyNumber || 'POLICY',
+        insurerName: p.insurerName,
+        paymentMethod: p.paymentMethod || 'BANK_TRANSFER',
+        status: p.status || 'SUCCESS',
+        amount: p.amount,
+        badgeLabel: 'Policy Payment',
+        badgeClass: 'bg-primary/10 text-primary',
+        policyId: p.policyId,
+      });
+    }
+
+    const allLedgerItems = [...receiptRows, ...paymentRows];
+    const totalAmount = allLedgerItems.reduce((acc: number, item: any) => {
+      const val = Number(item.amount);
+      return acc + (isNaN(val) ? 0 : val);
+    }, 0);
+
+    return {
+      items: allLedgerItems,
+      receiptCount: receiptRows.length,
+      paymentCount: paymentRows.length,
+      totalAmount,
+    };
+  }, [customer]);
 
   if (isLoading) {
     return (
@@ -184,6 +355,32 @@ export default function CustomerDetailPage() {
   }
   const motorQuoteUrl = `/sales/quotations?${motorQuoteParams.toString()}`;
 
+  const loanApplicationParams = new URLSearchParams();
+  loanApplicationParams.set('customerId', customer.id);
+  if (customer.contactId) {
+    loanApplicationParams.set('contactId', customer.contactId);
+  }
+  loanApplicationParams.set('openWizard', '1');
+  if (fullName) {
+    loanApplicationParams.set('customerName', fullName);
+  }
+  if (customerMobile) {
+    loanApplicationParams.set('customerPhone', customerMobile);
+  }
+  if (customerEmail) {
+    loanApplicationParams.set('customerEmail', customerEmail);
+  }
+  if (customerPan) {
+    loanApplicationParams.set('customerPan', customerPan);
+  }
+  if (customer.aadhaarNumber || (customer as any).aadhaar) {
+    loanApplicationParams.set(
+      'customerAadhaar',
+      customer.aadhaarNumber || (customer as any).aadhaar
+    );
+  }
+  const loanApplicationUrl = `/sales/loans?${loanApplicationParams.toString()}`;
+
   const getVehicleMotorQuoteUrl = (v: any) => {
     const params = new URLSearchParams();
     params.set('customerId', customer.id);
@@ -201,6 +398,68 @@ export default function CustomerDetailPage() {
     else if (cat.includes('gcv') || cat.includes('commercial')) params.set('type', 'gcv');
     else if (cat.includes('car') || cat.includes('private')) params.set('type', 'private_car');
     return `/sales/quotations?${params.toString()}`;
+  };
+
+  const getVehicleRto = (v: any): string => {
+    if (v?.rto && v.rto !== '—') return v.rto;
+    if (v?.rtoLocation && v.rtoLocation !== '—') return v.rtoLocation;
+    if (v?.categorySpecificData?.rtoLocation) return v.categorySpecificData.rtoLocation;
+    if (v?.categorySpecificData?.rtoCode) return v.categorySpecificData.rtoCode;
+    if (v?.categorySpecificData?.rto) return v.categorySpecificData.rto;
+
+    // Search in customer quotations for actual RTO details filled during quotation
+    const quotes = customer?.quotations || [];
+    const matchedQuote = quotes.find((q: any) => {
+      const qMeta = q.motorMetadata?.vehicleDetails || {};
+      return (
+        (v.id && q.vehicleId === v.id) ||
+        (v.registrationNumber && v.registrationNumber !== 'NA' && (q.registrationNumber === v.registrationNumber || qMeta.registrationNumber === v.registrationNumber)) ||
+        (v.engineNumber && qMeta.engineNumber === v.engineNumber) ||
+        (v.chassisNumber && qMeta.chassisNumber === v.chassisNumber)
+      );
+    });
+
+    if (matchedQuote?.motorMetadata?.vehicleDetails?.rtoLocation) {
+      return matchedQuote.motorMetadata.vehicleDetails.rtoLocation;
+    }
+    if (matchedQuote?.motorMetadata?.vehicleDetails?.rtoCode) {
+      return matchedQuote.motorMetadata.vehicleDetails.rtoCode;
+    }
+    if (matchedQuote?.motorMetadata?.rtoLocation) {
+      return matchedQuote.motorMetadata.rtoLocation;
+    }
+
+    // Search in customer policies
+    const policies = customer?.policies || [];
+    const matchedPolicy = policies.find((p: any) => {
+      const pMeta = p.motorMetadata?.vehicleDetails || p.motorMetadata || {};
+      return (
+        (v.id && p.vehicleId === v.id) ||
+        (v.registrationNumber && v.registrationNumber !== 'NA' && (p.registrationNumber === v.registrationNumber || pMeta.registrationNumber === v.registrationNumber)) ||
+        (v.engineNumber && pMeta.engineNumber === v.engineNumber) ||
+        (v.chassisNumber && pMeta.chassisNumber === v.chassisNumber)
+      );
+    });
+
+    if (matchedPolicy?.motorMetadata?.vehicleDetails?.rtoLocation) {
+      return matchedPolicy.motorMetadata.vehicleDetails.rtoLocation;
+    }
+    if (matchedPolicy?.motorMetadata?.vehicleDetails?.rtoCode) {
+      return matchedPolicy.motorMetadata.vehicleDetails.rtoCode;
+    }
+    if (matchedPolicy?.motorMetadata?.rtoLocation) {
+      return matchedPolicy.motorMetadata.rtoLocation;
+    }
+
+    // Fallback: Check if registration number starts with Indian state/RTO prefix (e.g. KA22)
+    if (v?.registrationNumber && v.registrationNumber !== 'NA' && v.registrationNumber.length >= 4) {
+      const prefix = v.registrationNumber.slice(0, 4).toUpperCase();
+      if (/^[A-Z]{2}[0-9]{2}/.test(prefix)) {
+        return prefix;
+      }
+    }
+
+    return '—';
   };
 
   return (
@@ -279,6 +538,9 @@ export default function CustomerDetailPage() {
 
             {/* Quick Actions */}
             <div className="flex items-center gap-2 flex-wrap">
+              {customer.mobile && (
+                <ClickToCallButton target="customer" id={customer.id} compact />
+              )}
               <button
                 onClick={() => {
                   setEditFormData({
@@ -321,6 +583,20 @@ export default function CustomerDetailPage() {
               >
                 <HeartPulse className="h-3.5 w-3.5" />
                 <span>Health Quote</span>
+              </Link>
+              <Link
+                href={`/sales/life-quotations/new?customerId=${customer.id}&contactId=${customer.contactId || customer.id}`}
+                className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-indigo-600 text-white text-xs font-bold hover:bg-indigo-700 shadow-xs transition"
+              >
+                <Shield className="h-3.5 w-3.5" />
+                <span>Life Proposal</span>
+              </Link>
+              <Link
+                href={loanApplicationUrl}
+                className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-amber-600 text-white text-xs font-bold hover:bg-amber-700 shadow-xs transition"
+              >
+                <Landmark className="h-3.5 w-3.5" />
+                <span>Loan Application</span>
               </Link>
             </div>
           </div>
@@ -410,9 +686,9 @@ export default function CustomerDetailPage() {
           {[
             { id: 'OVERVIEW', label: 'Overview', icon: <TrendingUp className="h-3.5 w-3.5" /> },
             { id: 'VEHICLES', label: 'Vehicles', icon: <Car className="h-3.5 w-3.5" />, count: customer.vehicles?.length },
-            { id: 'QUOTATIONS', label: 'Quotations', icon: <FileSpreadsheet className="h-3.5 w-3.5" />, count: customer.quotations?.length },
+            { id: 'QUOTATIONS', label: 'Proposals & Quotes', icon: <FileSpreadsheet className="h-3.5 w-3.5" />, count: (customer.quotations?.length || 0) + healthCases.length + lifeCases.length + loanCases.length },
             { id: 'POLICIES', label: 'Policies', icon: <ShieldCheck className="h-3.5 w-3.5" />, count: customer.policies?.length },
-            { id: 'PAYMENTS', label: 'Payments & Receipts', icon: <CreditCard className="h-3.5 w-3.5" />, count: (customer.payments?.length || 0) + (customer.receipts?.length || 0) },
+            { id: 'PAYMENTS', label: 'Payments & Receipts', icon: <CreditCard className="h-3.5 w-3.5" />, count: reconciledLedger.items.length },
             { id: 'LEADS', label: 'Leads', icon: <TrendingUp className="h-3.5 w-3.5" />, count: customer.leads?.length },
             { id: 'TASKS', label: 'Tasks', icon: <Clock className="h-3.5 w-3.5" />, count: customer.tasks?.length },
             { id: 'CLAIMS', label: 'Claims', icon: <FileText className="h-3.5 w-3.5" />, count: customer.claims?.length },
@@ -517,7 +793,7 @@ export default function CustomerDetailPage() {
                             </span>
                           </div>
                           <p className="text-xs text-muted-foreground">
-                            {[v.make, v.model, v.variant, v.manufactureYear].filter(Boolean).join(' ')}
+                            {[v.make, v.model, v.variant, v.manufactureYear || v.manufactureYearMonth].filter(Boolean).join(' ') || v.makeModel || 'Motor Vehicle'}
                           </p>
                         </div>
                         <button
@@ -554,7 +830,7 @@ export default function CustomerDetailPage() {
                   {customer.quotations.slice(0, 3).map((q: any) => (
                     <div key={q.id} className="p-4 rounded-xl border bg-muted/10 space-y-2.5">
                       <div className="flex items-center justify-between">
-                        <span className="font-mono text-xs font-bold">{q.quotationNumber}</span>
+                        <span className="font-mono text-xs font-bold">{q.quotationNumber || q.quotationCode || 'QUOTE'}</span>
                         <span className={`px-2 py-0.5 rounded text-[9px] font-black uppercase ${
                           q.status === 'ACCEPTED'
                             ? 'bg-emerald-500/10 text-emerald-600'
@@ -569,7 +845,9 @@ export default function CustomerDetailPage() {
                       </div>
                       <div className="flex items-center justify-between pt-2 border-t border-border">
                         <span className="text-xs text-muted-foreground">Final Premium</span>
-                        <span className="text-base font-black text-foreground">₹{Number(q.finalPremium).toLocaleString('en-IN')}</span>
+                        <span className="text-base font-black text-foreground">
+                          {formatCurrency(q.finalPremium ?? q.totalPremium ?? q.netPremium ?? q.basePremium ?? q.premiumAmount)}
+                        </span>
                       </div>
                       {q.status === 'SHARED' && (
                         <button
@@ -625,17 +903,17 @@ export default function CustomerDetailPage() {
 
                     <div className="space-y-1">
                       <h4 className="font-bold text-sm text-foreground">
-                        {[v.make, v.model].filter(Boolean).join(' ') || 'Motor Vehicle'}
+                        {[v.make, v.model].filter(Boolean).join(' ') || v.makeModel || 'Motor Vehicle'}
                       </h4>
                       <p className="text-xs text-muted-foreground">
-                        {[v.variant, v.fuelType, v.manufactureYear].filter(Boolean).join(' • ')}
+                        {[v.variant, v.fuelType, v.manufactureYear || v.manufactureYearMonth].filter(Boolean).join(' • ')}
                       </p>
                     </div>
 
                     <div className="grid grid-cols-2 gap-2 text-xs pt-2 border-t border-border text-muted-foreground">
                       <div>
                         <span className="block text-[10px] uppercase font-bold">RTO</span>
-                        <span className="font-semibold text-foreground">{v.rto || '—'}</span>
+                        <span className="font-semibold text-foreground">{getVehicleRto(v)}</span>
                       </div>
                       <div>
                         <span className="block text-[10px] uppercase font-bold">Engine / Chassis</span>
@@ -671,11 +949,11 @@ export default function CustomerDetailPage() {
           <div className="space-y-4">
             {/* Cross-Product Sub-tabs */}
             <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b pb-3">
-              <div className="flex items-center gap-2">
+              <div className="flex items-center gap-2 overflow-x-auto">
                 <button
                   type="button"
                   onClick={() => setQuotationTab('MOTOR')}
-                  className={`flex items-center gap-2 px-3.5 py-1.5 rounded-lg text-xs font-bold transition ${
+                  className={`flex items-center gap-2 px-3.5 py-1.5 rounded-lg text-xs font-bold transition whitespace-nowrap ${
                     quotationTab === 'MOTOR'
                       ? 'bg-primary text-primary-foreground shadow-xs'
                       : 'border bg-card text-muted-foreground hover:text-foreground'
@@ -687,7 +965,7 @@ export default function CustomerDetailPage() {
                 <button
                   type="button"
                   onClick={() => setQuotationTab('HEALTH')}
-                  className={`flex items-center gap-2 px-3.5 py-1.5 rounded-lg text-xs font-bold transition ${
+                  className={`flex items-center gap-2 px-3.5 py-1.5 rounded-lg text-xs font-bold transition whitespace-nowrap ${
                     quotationTab === 'HEALTH'
                       ? 'bg-emerald-600 text-white shadow-xs'
                       : 'border bg-card text-muted-foreground hover:text-foreground'
@@ -696,28 +974,71 @@ export default function CustomerDetailPage() {
                   <HeartPulse className="h-3.5 w-3.5" />
                   <span>Health Proposals ({healthCases.length})</span>
                 </button>
+                <button
+                  type="button"
+                  onClick={() => setQuotationTab('LIFE')}
+                  className={`flex items-center gap-2 px-3.5 py-1.5 rounded-lg text-xs font-bold transition whitespace-nowrap ${
+                    quotationTab === 'LIFE'
+                      ? 'bg-indigo-600 text-white shadow-xs'
+                      : 'border bg-card text-muted-foreground hover:text-foreground'
+                  }`}
+                >
+                  <Shield className="h-3.5 w-3.5" />
+                  <span>Life Proposals ({lifeCases.length})</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setQuotationTab('LOANS')}
+                  className={`flex items-center gap-2 px-3.5 py-1.5 rounded-lg text-xs font-bold transition whitespace-nowrap ${
+                    quotationTab === 'LOANS'
+                      ? 'bg-amber-600 text-white shadow-xs'
+                      : 'border bg-card text-muted-foreground hover:text-foreground'
+                  }`}
+                >
+                  <Landmark className="h-3.5 w-3.5" />
+                  <span>Loan Applications ({loanCases.length})</span>
+                </button>
               </div>
 
-              {quotationTab === 'MOTOR' ? (
+              {quotationTab === 'MOTOR' && (
                 <Link
                   href={motorQuoteUrl}
-                  className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-primary text-primary-foreground text-xs font-bold hover:bg-primary/90 shadow-xs transition"
+                  className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-primary text-primary-foreground text-xs font-bold hover:bg-primary/90 shadow-xs transition whitespace-nowrap"
                 >
                   <Plus className="h-3.5 w-3.5" />
                   <span>New Motor Quote</span>
                 </Link>
-              ) : (
+              )}
+              {quotationTab === 'HEALTH' && (
                 <Link
                   href={`/sales/health-quotations/new?customerId=${customer.id}&contactId=${customer.contactId || customer.id}`}
-                  className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-emerald-600 text-white text-xs font-bold hover:bg-emerald-700 shadow-xs transition"
+                  className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-emerald-600 text-white text-xs font-bold hover:bg-emerald-700 shadow-xs transition whitespace-nowrap"
                 >
                   <Plus className="h-3.5 w-3.5" />
                   <span>New Health Proposal</span>
                 </Link>
               )}
+              {quotationTab === 'LIFE' && (
+                <Link
+                  href={`/sales/life-quotations/new?customerId=${customer.id}&contactId=${customer.contactId || customer.id}`}
+                  className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-indigo-600 text-white text-xs font-bold hover:bg-indigo-700 shadow-xs transition whitespace-nowrap"
+                >
+                  <Plus className="h-3.5 w-3.5" />
+                  <span>New Life Proposal</span>
+                </Link>
+              )}
+              {quotationTab === 'LOANS' && (
+                <Link
+                  href={loanApplicationUrl}
+                  className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-amber-600 text-white text-xs font-bold hover:bg-amber-700 shadow-xs transition whitespace-nowrap"
+                >
+                  <Plus className="h-3.5 w-3.5" />
+                  <span>New Loan Application</span>
+                </Link>
+              )}
             </div>
 
-            {quotationTab === 'MOTOR' ? (
+            {quotationTab === 'MOTOR' && (
               (!customer.quotations || customer.quotations.length === 0) ? (
                 <div className="p-12 text-center rounded-xl border bg-card space-y-2">
                   <FileSpreadsheet className="h-8 w-8 text-muted-foreground mx-auto" />
@@ -741,7 +1062,7 @@ export default function CustomerDetailPage() {
                     <tbody className="divide-y divide-border">
                       {customer.quotations.map((q: any) => (
                         <tr key={q.id} className="hover:bg-muted/20">
-                          <td className="px-4 py-3 font-mono font-bold text-foreground">{q.quotationNumber}</td>
+                          <td className="px-4 py-3 font-mono font-bold text-foreground">{q.quotationNumber || q.quotationCode || 'QUOTE'}</td>
                           <td className="px-4 py-3">
                             <span className="font-bold text-foreground block">{q.insurerName}</span>
                             <span className="text-[11px] text-muted-foreground">{q.planName || 'Standard'}</span>
@@ -755,7 +1076,7 @@ export default function CustomerDetailPage() {
                             {q.agentCodeSnapshot || '—'}
                           </td>
                           <td className="px-4 py-3 font-bold text-foreground">
-                            ₹{Number(q.finalPremium).toLocaleString('en-IN')}
+                            {formatCurrency(q.finalPremium ?? q.totalPremium ?? q.netPremium ?? q.basePremium ?? q.premiumAmount)}
                           </td>
                           <td className="px-4 py-3">
                             <span className={`px-2 py-0.5 rounded text-[10px] font-bold uppercase ${
@@ -782,7 +1103,9 @@ export default function CustomerDetailPage() {
                   </table>
                 </div>
               )
-            ) : (
+            )}
+
+            {quotationTab === 'HEALTH' && (
               healthCases.length === 0 ? (
                 <div className="p-12 text-center rounded-xl border bg-card space-y-2">
                   <HeartPulse className="h-8 w-8 text-emerald-600 mx-auto" />
@@ -836,9 +1159,150 @@ export default function CustomerDetailPage() {
                           <td className="px-4 py-3 text-right">
                             <Link
                               href={`/sales/health-quotations/${hc.id}`}
-                              className="px-2.5 py-1 rounded bg-primary/10 text-primary hover:bg-primary/20 font-bold text-[11px] inline-block"
+                              className="px-2.5 py-1 rounded bg-emerald-600/10 text-emerald-600 hover:bg-emerald-600/20 font-bold text-[11px] inline-block"
                             >
                               Open Case
+                            </Link>
+                          </td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              )
+            )}
+
+            {quotationTab === 'LIFE' && (
+              lifeCases.length === 0 ? (
+                <div className="p-12 text-center rounded-xl border bg-card space-y-2">
+                  <Shield className="h-8 w-8 text-indigo-600 mx-auto" />
+                  <h4 className="font-bold text-sm">No Life Proposals Found</h4>
+                  <p className="text-xs text-muted-foreground">Create a new life insurance proposal for this customer.</p>
+                </div>
+              ) : (
+                <div className="rounded-xl border bg-card overflow-hidden shadow-xs">
+                  <table className="w-full text-xs text-left">
+                    <thead className="bg-muted/50 border-b border-border text-muted-foreground font-semibold">
+                      <tr>
+                        <th className="px-4 py-3">Case Code</th>
+                        <th className="px-4 py-3">Plan Category</th>
+                        <th className="px-4 py-3">Policy Form</th>
+                        <th className="px-4 py-3">Proposer</th>
+                        <th className="px-4 py-3">Premium / Sum Assured</th>
+                        <th className="px-4 py-3">Status</th>
+                        <th className="px-4 py-3 text-right">Actions</th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-border">
+                      {lifeCases.map((lc: any) => (
+                        <tr key={lc.id} className="hover:bg-muted/20">
+                          <td className="px-4 py-3 font-mono font-bold text-foreground">{lc.caseCode}</td>
+                          <td className="px-4 py-3">
+                            <span className="font-bold text-foreground block">{lc.planCategory?.replace(/_/g, ' ') || 'TERM LIFE'}</span>
+                            <span className="text-[11px] text-muted-foreground">{lc.selectedQuote?.insurerName || 'Life Insurance'}</span>
+                          </td>
+                          <td className="px-4 py-3">
+                            <span className="px-2 py-0.5 rounded text-[10px] font-bold bg-indigo-500/10 text-indigo-600">
+                              {lc.policyForm === 'NEW_POLICY' ? 'New Policy' : 'Renewal'}
+                            </span>
+                          </td>
+                          <td className="px-4 py-3 text-muted-foreground">
+                            {lc.contact ? `${lc.contact.firstName} ${lc.contact.lastName || ''}`.trim() : 'Customer'}
+                          </td>
+                          <td className="px-4 py-3 font-bold text-foreground">
+                            {formatCurrency(lc.selectedQuote?.totalPremium ?? lc.selectedQuote?.finalPremium ?? lc.selectedQuote?.basePremium, 'Quote Pending')}
+                          </td>
+                          <td className="px-4 py-3">
+                            <span className={`px-2 py-0.5 rounded text-[10px] font-bold uppercase ${
+                              lc.status === 'ISSUED' || lc.status === 'APPROVED'
+                                ? 'bg-emerald-500/10 text-emerald-600'
+                                : lc.status === 'QUOTED' || lc.status === 'PAYMENT_DONE'
+                                ? 'bg-blue-500/10 text-blue-600'
+                                : 'bg-primary/10 text-primary'
+                            }`}>
+                              {lc.status}
+                            </span>
+                          </td>
+                          <td className="px-4 py-3 text-right">
+                            <Link
+                              href={`/sales/life-quotations/${lc.id}`}
+                              className="px-2.5 py-1 rounded bg-indigo-600/10 text-indigo-600 hover:bg-indigo-600/20 font-bold text-[11px] inline-block"
+                            >
+                              Open Case
+                            </Link>
+                          </td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              )
+            )}
+
+            {quotationTab === 'LOANS' && (
+              loanCases.length === 0 ? (
+                <div className="p-12 text-center rounded-xl border bg-card space-y-3">
+                  <Landmark className="h-8 w-8 text-amber-600 mx-auto" />
+                  <h4 className="font-bold text-sm">No Loan Applications Found</h4>
+                  <p className="text-xs text-muted-foreground">Start a new loan application for this customer.</p>
+                  <div>
+                    <Link
+                      href={loanApplicationUrl}
+                      className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg bg-amber-600 text-white text-xs font-bold hover:bg-amber-700 shadow-xs transition"
+                    >
+                      <Plus className="h-3.5 w-3.5" />
+                      <span>Start Loan Application</span>
+                    </Link>
+                  </div>
+                </div>
+              ) : (
+                <div className="rounded-xl border bg-card overflow-hidden shadow-xs">
+                  <table className="w-full text-xs text-left">
+                    <thead className="bg-muted/50 border-b border-border text-muted-foreground font-semibold">
+                      <tr>
+                        <th className="px-4 py-3">Case Code</th>
+                        <th className="px-4 py-3">Loan Category</th>
+                        <th className="px-4 py-3">Employment / Business</th>
+                        <th className="px-4 py-3">Monthly Income</th>
+                        <th className="px-4 py-3">Facilities</th>
+                        <th className="px-4 py-3">Status</th>
+                        <th className="px-4 py-3 text-right">Actions</th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-border">
+                      {loanCases.map((loan: any) => (
+                        <tr key={loan.id} className="hover:bg-muted/20">
+                          <td className="px-4 py-3 font-mono font-bold text-foreground">{loan.caseCode}</td>
+                          <td className="px-4 py-3">
+                            <span className="font-bold text-foreground block">{loan.category?.replace(/_/g, ' ') || 'LOAN'}</span>
+                            <span className="text-[11px] text-muted-foreground">{loan.occupationType || 'Salaried'}</span>
+                          </td>
+                          <td className="px-4 py-3 text-muted-foreground">
+                            {loan.employerBusinessName || '—'}
+                          </td>
+                          <td className="px-4 py-3 font-bold text-foreground">
+                            {formatCurrency(loan.monthlyIncome)}
+                          </td>
+                          <td className="px-4 py-3 text-muted-foreground">
+                            {loan.facilities?.length || 0} facility(ies)
+                          </td>
+                          <td className="px-4 py-3">
+                            <span className={`px-2 py-0.5 rounded text-[10px] font-bold uppercase ${
+                              loan.status === 'SANCTIONED' || loan.status === 'DISBURSED'
+                                ? 'bg-emerald-500/10 text-emerald-600'
+                                : loan.status === 'SUBMITTED_TO_LENDER' || loan.status === 'OFFER_RECEIVED'
+                                ? 'bg-blue-500/10 text-blue-600'
+                                : 'bg-primary/10 text-primary'
+                            }`}>
+                              {loan.status}
+                            </span>
+                          </td>
+                          <td className="px-4 py-3 text-right">
+                            <Link
+                              href={`/sales/loans`}
+                              className="px-2.5 py-1 rounded bg-amber-600/10 text-amber-600 hover:bg-amber-600/20 font-bold text-[11px] inline-block"
+                            >
+                              Open Pipeline
                             </Link>
                           </td>
                         </tr>
@@ -899,7 +1363,7 @@ export default function CustomerDetailPage() {
                       <div>
                         <span className="block text-[10px] uppercase font-bold">Total Premium</span>
                         <span className="font-bold text-foreground">
-                          ₹{Number(p.finalPremium || p.premiumAmount || 0).toLocaleString('en-IN')}
+                          {formatCurrency(p.finalPremium ?? p.premiumAmount ?? p.totalPremium, '₹0')}
                         </span>
                       </div>
                     </div>
@@ -1063,7 +1527,7 @@ export default function CustomerDetailPage() {
                       <span className="px-2 py-0.5 rounded text-[10px] font-bold uppercase bg-primary/10 text-primary">
                         {c.status}
                       </span>
-                      <div className="text-sm font-bold mt-1">₹{Number(c.claimAmount || 0).toLocaleString('en-IN')}</div>
+                      <div className="text-sm font-bold mt-1">{formatCurrency(c.claimAmount, '₹0')}</div>
                     </div>
                   </div>
                 ))}
@@ -1081,42 +1545,32 @@ export default function CustomerDetailPage() {
             </div>
 
             {/* Financial Overview Metrics */}
-            {(() => {
-              const allReceipts = customer.receipts || [];
-              const allPayments = customer.payments || [];
-              const totalReceiptAmount = allReceipts.reduce((acc: number, r: any) => acc + Number(r.amount || 0), 0);
-              const totalPolicyPaymentAmount = allPayments.reduce((acc: number, p: any) => acc + Number(p.amount || 0), 0);
-              const totalAmountCollected = totalReceiptAmount > 0 ? totalReceiptAmount : totalPolicyPaymentAmount;
-
-              return (
-                <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 text-xs">
-                  <div className="p-3.5 rounded-xl border bg-card space-y-1">
-                    <span className="text-[10px] font-bold uppercase text-muted-foreground">Total Paid / Receipts</span>
-                    <div className="font-black text-emerald-600 text-sm">
-                      ₹{totalAmountCollected.toLocaleString('en-IN')}
-                    </div>
-                    <span className="text-[10px] text-muted-foreground font-semibold">Authoritative collected premium</span>
-                  </div>
-                  <div className="p-3.5 rounded-xl border bg-card space-y-1">
-                    <span className="text-[10px] font-bold uppercase text-muted-foreground">Receipts Issued</span>
-                    <div className="font-black text-foreground text-sm">
-                      {allReceipts.length}
-                    </div>
-                    <span className="text-[10px] text-muted-foreground font-semibold">Official double-entry receipts</span>
-                  </div>
-                  <div className="p-3.5 rounded-xl border bg-card space-y-1">
-                    <span className="text-[10px] font-bold uppercase text-muted-foreground">Policy Reconciliations</span>
-                    <div className="font-black text-primary text-sm">
-                      {allPayments.length}
-                    </div>
-                    <span className="text-[10px] text-muted-foreground font-semibold">Linked policy payment records</span>
-                  </div>
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 text-xs">
+              <div className="p-3.5 rounded-xl border bg-card space-y-1">
+                <span className="text-[10px] font-bold uppercase text-muted-foreground">Total Paid / Receipts</span>
+                <div className="font-black text-emerald-600 text-sm">
+                  {formatCurrency(reconciledLedger.totalAmount, '₹0')}
                 </div>
-              );
-            })()}
+                <span className="text-[10px] text-muted-foreground font-semibold">Authoritative collected premium</span>
+              </div>
+              <div className="p-3.5 rounded-xl border bg-card space-y-1">
+                <span className="text-[10px] font-bold uppercase text-muted-foreground">Receipts Issued</span>
+                <div className="font-black text-foreground text-sm">
+                  {reconciledLedger.receiptCount}
+                </div>
+                <span className="text-[10px] text-muted-foreground font-semibold">Official double-entry receipts</span>
+              </div>
+              <div className="p-3.5 rounded-xl border bg-card space-y-1">
+                <span className="text-[10px] font-bold uppercase text-muted-foreground">Policy Reconciliations</span>
+                <div className="font-black text-primary text-sm">
+                  {reconciledLedger.paymentCount}
+                </div>
+                <span className="text-[10px] text-muted-foreground font-semibold">Linked policy payment records</span>
+              </div>
+            </div>
 
             {/* Ledger Items */}
-            {(!customer.receipts?.length && !customer.payments?.length) ? (
+            {reconciledLedger.items.length === 0 ? (
               <div className="p-12 text-center rounded-xl border bg-card space-y-2">
                 <CreditCard className="h-8 w-8 text-muted-foreground mx-auto" />
                 <h4 className="font-bold text-sm">No Payment Records Found</h4>
@@ -1138,69 +1592,48 @@ export default function CustomerDetailPage() {
                       </tr>
                     </thead>
                     <tbody className="divide-y">
-                      {(customer.receipts || []).map((r: any) => (
-                        <tr key={r.id} className="hover:bg-accent/40">
+                      {reconciledLedger.items.map((item: any) => (
+                        <tr key={item.id} className="hover:bg-accent/40">
                           <td className="p-3 whitespace-nowrap text-muted-foreground">
-                            {r.date ? new Date(r.date).toLocaleDateString('en-IN') : '—'}
+                            {item.date ? new Date(item.date).toLocaleDateString('en-IN') : '—'}
                           </td>
                           <td className="p-3 font-mono font-bold text-foreground">
-                            <div>{r.receiptNum}</div>
-                            {r.reference && <div className="text-[10px] text-muted-foreground font-normal">Ref: {r.reference}</div>}
+                            <div>{item.refNumber}</div>
+                            {item.subRef && <div className="text-[10px] text-muted-foreground font-normal">{item.subRef}</div>}
                           </td>
                           <td className="p-3 text-muted-foreground">
-                            {r.allocations?.[0]?.invoice?.policyNumber || 'General Account Receipt'}
+                            <span className="font-mono text-xs font-semibold">{item.policyDisplay}</span>
+                            {item.insurerName && <div className="text-[10px] text-muted-foreground">{item.insurerName}</div>}
                           </td>
                           <td className="p-3 uppercase font-semibold text-muted-foreground">
-                            {r.paymentMode || 'ONLINE'}
+                            {item.paymentMethod || 'ONLINE'}
                           </td>
                           <td className="p-3">
-                            <span className="px-2 py-0.5 rounded text-[10px] font-bold uppercase bg-emerald-500/10 text-emerald-600">
-                              {r.status || 'CLEARED'}
+                            <span className={`px-2 py-0.5 rounded text-[10px] font-bold uppercase ${
+                              item.status === 'CLEARED' || item.status === 'SUCCESS' || item.status === 'PAID'
+                                ? 'bg-emerald-500/10 text-emerald-600'
+                                : 'bg-primary/10 text-primary'
+                            }`}>
+                              {item.status || 'CLEARED'}
                             </span>
                           </td>
                           <td className="p-3 text-right font-mono font-bold text-foreground">
-                            ₹{Number(r.amount || 0).toLocaleString('en-IN')}
+                            {formatCurrency(item.amount, '₹0')}
                           </td>
                           <td className="p-3 text-right">
-                            <span className="text-[10px] text-emerald-600 font-bold">Official Receipt</span>
-                          </td>
-                        </tr>
-                      ))}
-                      {(customer.payments || []).map((p: any) => (
-                        <tr key={p.id} className="hover:bg-accent/40">
-                          <td className="p-3 whitespace-nowrap text-muted-foreground">
-                            {p.paymentDate ? new Date(p.paymentDate).toLocaleDateString('en-IN') : '—'}
-                          </td>
-                          <td className="p-3 font-mono font-bold text-foreground">
-                            <div>{p.transactionRef || p.reference || 'PAY-REF'}</div>
-                            <div className="text-[10px] text-muted-foreground font-normal">Policy Payment</div>
-                          </td>
-                          <td className="p-3">
-                            <span className="font-mono text-xs font-semibold">{p.policyNumber || 'POLICY'}</span>
-                            {p.insurerName && <div className="text-[10px] text-muted-foreground">{p.insurerName}</div>}
-                          </td>
-                          <td className="p-3 uppercase font-semibold text-muted-foreground">
-                            {p.paymentMethod || 'BANK_TRANSFER'}
-                          </td>
-                          <td className="p-3">
-                            <span className="px-2 py-0.5 rounded text-[10px] font-bold uppercase bg-primary/10 text-primary">
-                              {p.status || 'SUCCESS'}
-                            </span>
-                          </td>
-                          <td className="p-3 text-right font-mono font-bold text-foreground">
-                            ₹{Number(p.amount || 0).toLocaleString('en-IN')}
-                          </td>
-                          <td className="p-3 text-right">
-                            {p.policyId ? (
-                              <Link
-                                href={`/policies/${p.policyId}`}
-                                className="inline-flex items-center gap-1 text-primary hover:underline font-bold text-[11px]"
-                              >
-                                View Policy <ExternalLink className="h-3 w-3" />
-                              </Link>
-                            ) : (
-                              <span className="text-muted-foreground">—</span>
-                            )}
+                            <div className="flex items-center justify-end gap-2">
+                              <span className={`text-[10px] font-bold ${item.badgeClass}`}>
+                                {item.badgeLabel}
+                              </span>
+                              {item.policyId ? (
+                                <Link
+                                  href={`/policies/${item.policyId}`}
+                                  className="inline-flex items-center gap-1 text-primary hover:underline font-bold text-[11px]"
+                                >
+                                  View Policy <ExternalLink className="h-3 w-3" />
+                                </Link>
+                              ) : null}
+                            </div>
                           </td>
                         </tr>
                       ))}
@@ -1298,6 +1731,29 @@ export default function CustomerDetailPage() {
                 </div>
 
                 <div>
+                  <label className="font-semibold block mb-1">PIN Code (6 digits)</label>
+                  <div className="relative">
+                    <input
+                      type="text"
+                      maxLength={6}
+                      value={editFormData.pincode || ''}
+                      onChange={(e) => {
+                        const val = e.target.value.replace(/\D/g, '').slice(0, 6);
+                        setEditFormData({ ...editFormData, pincode: val });
+                        lookupPincode(val);
+                      }}
+                      placeholder="560001"
+                      className="w-full px-3 py-2 rounded-lg border bg-background font-mono"
+                    />
+                    {isPincodeLoading && (
+                      <div className="absolute right-2.5 top-2.5">
+                        <Loader2 className="w-3.5 h-3.5 animate-spin text-primary" />
+                      </div>
+                    )}
+                  </div>
+                </div>
+
+                <div>
                   <label className="font-semibold block mb-1">City</label>
                   <input
                     type="text"
@@ -1306,15 +1762,31 @@ export default function CustomerDetailPage() {
                     className="w-full px-3 py-2 rounded-lg border bg-background"
                   />
                 </div>
-                <div>
-                  <label className="font-semibold block mb-1">Pincode</label>
+
+                <div className="col-span-2">
+                  <label className="font-semibold block mb-1">State</label>
                   <input
                     type="text"
-                    value={editFormData.pincode || ''}
-                    onChange={(e) => setEditFormData({ ...editFormData, pincode: e.target.value })}
-                    className="w-full px-3 py-2 rounded-lg border bg-background font-mono"
+                    value={editFormData.state || ''}
+                    onChange={(e) => setEditFormData({ ...editFormData, state: e.target.value })}
+                    className="w-full px-3 py-2 rounded-lg border bg-background"
                   />
                 </div>
+
+                {pincodeInfoMessage && (
+                  <div className="col-span-2">
+                    <p className="text-[10px] text-amber-600 dark:text-amber-400 leading-tight">
+                      {pincodeInfoMessage}
+                    </p>
+                  </div>
+                )}
+                {isPincodeKarnataka && (
+                  <div className="col-span-2">
+                    <p className="text-[10px] text-emerald-600 dark:text-emerald-400 leading-tight font-medium">
+                      ✓ Karnataka PIN code detected. City & State auto-populated.
+                    </p>
+                  </div>
+                )}
 
                 <div className="col-span-2 flex items-center gap-2 pt-2">
                   <input

@@ -17,6 +17,7 @@ import { VehicleCategory } from '@prisma/client';
 import { TenantResourceAuthorizationService } from '../../../auth/services/tenant-resource-authorization.service';
 import { AgentIdentityResolverService } from '../../../agents/agent-identity-resolver.service';
 import { CrmIdentityService } from '../../../crm-identity/services/crm-identity.service';
+import { arePersonNamesCompatible } from '../../../../common/utils/identity-name.util';
 import { Optional } from '@nestjs/common';
 
 @Injectable()
@@ -45,23 +46,47 @@ export class CreateMotorQuotationCommand {
     if (!selectedInsurer || selectedInsurer.toLowerCase() === 'partner insurer') {
       throw new BadRequestException('Select a valid insurer before generating a Motor quotation');
     }
-    const matchingInsurers = await this.prisma.insurer.findMany({
-      where: {
-        isActive: true,
-        ...(dto.insurerId ? { id: dto.insurerId } : {}),
-        name: { equals: selectedInsurer, mode: 'insensitive' },
-      },
-      select: { id: true, name: true },
-      take: 2,
-    });
-    if (matchingInsurers.length !== 1) {
-      throw new BadRequestException(
-        matchingInsurers.length === 0
-          ? 'The selected insurer is not active in Insurer Master. Refresh the insurer list and select an active insurer.'
-          : 'The selected insurer name is ambiguous in Insurer Master. Contact an administrator to resolve duplicate insurer names.',
-      );
+    let insurer: { id: string; name: string } | null = null;
+    if (dto.insurerId) {
+      insurer = await this.prisma.insurer.findFirst({
+        where: { id: dto.insurerId, isActive: true },
+        select: { id: true, name: true },
+      });
     }
-    const insurer = matchingInsurers[0];
+
+    if (!insurer) {
+      let matchingInsurers = await this.prisma.insurer.findMany({
+        where: {
+          isActive: true,
+          name: { equals: selectedInsurer, mode: 'insensitive' },
+        },
+        select: { id: true, name: true },
+        take: 2,
+      });
+
+      if (matchingInsurers.length === 0 && selectedInsurer) {
+        matchingInsurers = await this.prisma.insurer.findMany({
+          where: {
+            isActive: true,
+            OR: [
+              { name: { startsWith: selectedInsurer, mode: 'insensitive' } },
+              { code: { equals: selectedInsurer.replace(/\s+/g, '_').toUpperCase() } },
+            ],
+          },
+          select: { id: true, name: true },
+          take: 2,
+        });
+      }
+
+      if (matchingInsurers.length !== 1) {
+        throw new BadRequestException(
+          matchingInsurers.length === 0
+            ? 'The selected insurer is not active in Insurer Master. Refresh the insurer list and select an active insurer.'
+            : 'The selected insurer name is ambiguous in Insurer Master. Contact an administrator to resolve duplicate insurer names.',
+        );
+      }
+      insurer = matchingInsurers[0];
+    }
 
     // ── 0. Vehicle Duplicate Policy & Quotation Prevention ──
     // Existing cases may contain alternative insurer quotes for the same vehicle.
@@ -196,9 +221,29 @@ export class CreateMotorQuotationCommand {
     }
 
     // ── 2. Contact Resolution (Tenant-Scoped) ──
+    const proposer = dto.proposerDetails || {};
     let contactId = dto.contactId;
     if (contactId) {
       await this.tenantAuthService.assertTenantResource('Contact', contactId, user);
+      const rawIncomingName = String(proposer['customerName'] || '').trim();
+      if (
+        rawIncomingName &&
+        !dto.customerId &&
+        !dto.caseId &&
+        !dto.renewalOfPolicyId &&
+        !dto.leadId
+      ) {
+        const linkedContact = await this.prisma.contact.findFirst({
+          where: { id: contactId, companyId, deletedAt: null },
+          select: { id: true, firstName: true, lastName: true },
+        });
+        if (
+          linkedContact &&
+          !this.isNameCompatible(linkedContact.firstName, linkedContact.lastName, rawIncomingName)
+        ) {
+          contactId = undefined;
+        }
+      }
     } else if (dto.leadId) {
       const lead = await this.prisma.lead.findFirst({
         where: { id: dto.leadId, companyId, deletedAt: null },
@@ -206,8 +251,6 @@ export class CreateMotorQuotationCommand {
       });
       contactId = lead?.contactId || undefined;
     }
-
-    const proposer = dto.proposerDetails || {};
 
     // MOTOR-0042: Server-side validation for mobile, email, PAN, and lead source
     if (proposer['mobileNumber']) {
@@ -263,9 +306,19 @@ export class CreateMotorQuotationCommand {
           companyId,
           deletedAt: null,
         },
-        select: { id: true },
+        select: { id: true, firstName: true, lastName: true },
       });
-      contactId = existingByPhone?.id;
+      if (existingByPhone) {
+        const rawProposerName = String(proposer['customerName'] || '').trim();
+        const existingName = `${existingByPhone.firstName || ''} ${existingByPhone.lastName || ''}`.trim();
+        if (
+          !rawProposerName ||
+          !existingName ||
+          this.isNameCompatible(existingByPhone.firstName, existingByPhone.lastName, rawProposerName)
+        ) {
+          contactId = existingByPhone.id;
+        }
+      }
     }
 
     if (!contactId && proposer['emailId']) {
@@ -275,9 +328,19 @@ export class CreateMotorQuotationCommand {
           companyId,
           deletedAt: null,
         },
-        select: { id: true },
+        select: { id: true, firstName: true, lastName: true },
       });
-      contactId = existingByEmail?.id;
+      if (existingByEmail) {
+        const rawProposerName = String(proposer['customerName'] || '').trim();
+        const existingName = `${existingByEmail.firstName || ''} ${existingByEmail.lastName || ''}`.trim();
+        if (
+          !rawProposerName ||
+          !existingName ||
+          this.isNameCompatible(existingByEmail.firstName, existingByEmail.lastName, rawProposerName)
+        ) {
+          contactId = existingByEmail.id;
+        }
+      }
     }
 
     // ── 3. Agent Assignment (MOTOR-REG-01, MOTOR-REG-02, Phase 26) ──
@@ -447,83 +510,8 @@ export class CreateMotorQuotationCommand {
     const emailId = String(proposer['emailId'] || proposer['email'] || '').trim();
     const panNumber = String(proposer['panNumber'] || '').trim().toUpperCase();
 
-    if (this.crmIdentityService) {
-      const identityResult = await this.crmIdentityService.ensureLinkedContactAndCustomer(
-        this.prisma,
-        {
-          companyId,
-          contactId: contactId || undefined,
-          customerId: customerId || undefined,
-          phone: mobileNumber || undefined,
-          email: emailId || undefined,
-          firstName: firstName || 'Provisional',
-          lastName: lastName,
-          panNumber: panNumber || undefined,
-          addressLine1: String(proposer['address'] || proposer['communicationAddress'] || '').trim() || undefined,
-          pincode: String(proposer['pincode'] || proposer['pinCode'] || '').trim() || undefined,
-          createdById: user.id,
-          primaryAgentId: assignedAgentId || undefined,
-          primaryAgentExternalCodeId: assignedExternalCodeId || undefined,
-          createCustomerIfMissing: true,
-        },
-      );
-      contactId = identityResult.contact.id;
-      customerId = identityResult.customer?.id;
-    } else if (!contactId) {
-      const newContact = await this.contactsService.create(
-        {
-          firstName: firstName || 'Provisional',
-          lastName: lastName,
-          email: emailId || undefined,
-          phone: mobileNumber || undefined,
-          panNumber: panNumber || undefined,
-          type: 'INDIVIDUAL',
-        },
-        user.id,
-      );
-      contactId = newContact.id;
-    }
-
-    if (!contactId) {
-      throw new BadRequestException('Contact could not be resolved or created for this quotation');
-    }
-
-    if (assignedAgentId && contactId) {
-      const contactAssignment = await this.prisma.contact.findFirst({
-        where: { id: contactId, companyId, deletedAt: null },
-        select: { assignedAgentId: true, assignedExternalCodeId: true },
-      });
-      if (!assignedExternalCodeId && contactAssignment?.assignedAgentId === assignedAgentId) {
-        assignedExternalCodeId = contactAssignment.assignedExternalCodeId;
-      }
-    }
-
-    // ── 4. Vehicle Details & Canonical Link ──
     const vehicleDetails = (dto.vehicleDetails || {}) as any;
     let vehicleId: string | null = dto.vehicleId || null;
-
-    if (!vehicleId && contactId) {
-      const vehicleCategoryEnum = dto.vehicleCategory as VehicleCategory;
-      const upserted = await this.vehicleDataService.upsertVehicle(
-        {
-          contactId,
-          customerId,
-          category: vehicleCategoryEnum,
-          registrationNumber: dto.registrationNumber,
-          makeModel: vehicleDetails.makeModel,
-          fuelType: vehicleDetails.fuelType,
-          manufactureYearMonth: vehicleDetails.manufactureYearMonth,
-          dateOfRegistration: vehicleDetails.dateOfRegistration,
-          engineNumber: vehicleDetails.engineNumber,
-          chassisNumber: vehicleDetails.chassisNumber,
-          rtoLocation: vehicleDetails.rtoLocation,
-          categorySpecificData: vehicleDetails.categorySpecificData,
-        },
-        user.id,
-        companyId,
-      );
-      vehicleId = upserted.id;
-    }
 
     // ── 5. Authoritative Pricing via MotorCalculationService ──
     const policyDetails = (dto.policyDetails || {}) as any;
@@ -595,6 +583,10 @@ export class CreateMotorQuotationCommand {
       );
     }
 
+    const isOldCustomer = Boolean(
+      dto.isOldCustomer ?? (dto.proposerDetails as any)?.isOldCustomer,
+    );
+
     const ruleResult = this.motorRuleEngineService.evaluateQuotation({
       vehicleStatus: isVehicleNew ? 'NEW' : 'EXISTING',
       newPolicyType: dto.policyType as any,
@@ -606,6 +598,7 @@ export class CreateMotorQuotationCommand {
       eligibleNcbPercentage: declaredNcb,
       tpExpiryDate: saodVerification.tpExpiryDate ? new Date(saodVerification.tpExpiryDate) : null,
       odExpiryDate: saodVerification.odExpiryDate ? new Date(saodVerification.odExpiryDate) : null,
+      isOldCustomer,
     });
 
     const authoritativeNcb = ruleResult.ncb;
@@ -836,8 +829,6 @@ export class CreateMotorQuotationCommand {
 
     const calcResult = await this.motorCalculationService.calculate(calculationInput);
 
-    const quotationCode = await this.numberingEngine.generateNext('QUOTATION');
-
     const odCommissionPercent = Number(
       policyDetails.odCommissionPercent ?? 0,
     );
@@ -849,6 +840,7 @@ export class CreateMotorQuotationCommand {
       vehicleCategory: dto.vehicleCategory,
       policyType: dto.policyType,
       registrationNumber: dto.registrationNumber,
+      isOldCustomer,
       proposerDetails: dto.proposerDetails,
       vehicleDetails: dto.vehicleDetails,
       policyDetails: dto.policyDetails,
@@ -880,13 +872,88 @@ export class CreateMotorQuotationCommand {
       capturedAt: new Date().toISOString(),
     };
 
-    // ── 7. Atomic Quotation & Journey Binding ──
+    // ── 7. Atomic Contact, Vehicle, Case, Quotation & Journey Binding ──
     let quotation;
     try {
       quotation = await this.prisma.$transaction(async (tx) => {
+        if (this.crmIdentityService) {
+          const identityResult = await this.crmIdentityService.ensureLinkedContactAndCustomer(
+            tx,
+            {
+              companyId,
+              contactId: contactId || undefined,
+              customerId: customerId || undefined,
+              phone: mobileNumber || undefined,
+              email: emailId || undefined,
+              firstName: firstName || 'Provisional',
+              lastName: lastName,
+              panNumber: panNumber || undefined,
+              addressLine1: String(proposer['address'] || proposer['communicationAddress'] || '').trim() || undefined,
+              pincode: String(proposer['pincode'] || proposer['pinCode'] || '').trim() || undefined,
+              createdById: user.id,
+              primaryAgentId: assignedAgentId || undefined,
+              primaryAgentExternalCodeId: assignedExternalCodeId || undefined,
+              createCustomerIfMissing: true,
+            },
+          );
+          contactId = identityResult.contact.id;
+          customerId = identityResult.customer?.id;
+        } else if (!contactId) {
+          const newContact = await this.contactsService.create(
+            {
+              firstName: firstName || 'Provisional',
+              lastName: lastName,
+              email: emailId || undefined,
+              phone: mobileNumber || undefined,
+              panNumber: panNumber || undefined,
+              type: 'INDIVIDUAL',
+            },
+            user.id,
+          );
+          contactId = newContact.id;
+        }
+
+        if (!contactId) {
+          throw new BadRequestException('Contact could not be resolved or created for this quotation');
+        }
+
+        if (assignedAgentId && contactId) {
+          const contactAssignment = await tx.contact.findFirst({
+            where: { id: contactId, companyId, deletedAt: null },
+            select: { assignedAgentId: true, assignedExternalCodeId: true },
+          });
+          if (!assignedExternalCodeId && contactAssignment?.assignedAgentId === assignedAgentId) {
+            assignedExternalCodeId = contactAssignment.assignedExternalCodeId;
+          }
+        }
+
+        if (!vehicleId && contactId) {
+          const vehicleCategoryEnum = dto.vehicleCategory as VehicleCategory;
+          const upserted = await this.vehicleDataService.upsertVehicle(
+            {
+              contactId,
+              customerId,
+              category: vehicleCategoryEnum,
+              registrationNumber: dto.registrationNumber,
+              makeModel: vehicleDetails.makeModel,
+              fuelType: vehicleDetails.fuelType,
+              manufactureYearMonth: vehicleDetails.manufactureYearMonth,
+              dateOfRegistration: vehicleDetails.dateOfRegistration,
+              engineNumber: vehicleDetails.engineNumber,
+              chassisNumber: vehicleDetails.chassisNumber,
+              rtoLocation: vehicleDetails.rtoLocation,
+              categorySpecificData: vehicleDetails.categorySpecificData,
+            },
+            user.id,
+            companyId,
+            tx,
+          );
+          vehicleId = upserted.id;
+        }
+
         // Ensure canonical parent MotorQuotationCase exists (MOTOR-0013: Prevent orphan quotations)
         if (!activeCaseId) {
-          const generatedCaseCode = await this.numberingEngine.generateNext('MOTOR_CASE');
+          const generatedCaseCode = await this.numberingEngine.generateNext('MOTOR_CASE', tx);
           const autoCase = await tx.motorQuotationCase.create({
             data: {
               companyId,
@@ -954,6 +1021,7 @@ export class CreateMotorQuotationCommand {
           }
         }
 
+        const quotationCode = await this.numberingEngine.generateNext('QUOTATION', tx);
         const createdQuotation = await tx.quotation.create({
           data: {
             companyId,
@@ -1081,5 +1149,20 @@ export class CreateMotorQuotationCommand {
       authoritativeDates: calcResult.authoritativeDates,
       createdAt: quotation.createdAt,
     };
+  }
+
+  private isNameCompatible(
+    existingFirst?: string | null,
+    existingLast?: string | null,
+    incomingFullName?: string | null,
+  ): boolean {
+    if (!incomingFullName) return true;
+    const parts = incomingFullName.trim().split(/\s+/);
+    return arePersonNamesCompatible(
+      existingFirst,
+      existingLast,
+      parts[0],
+      parts.slice(1).join(' '),
+    );
   }
 }

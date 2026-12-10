@@ -14,6 +14,12 @@ export const AGENT_NAVIGATION: NavigationItem[] = [
     icon: 'Users',
   },
   {
+    id: 'my-calls',
+    title: 'Call Logs',
+    href: '/calls',
+    icon: 'Phone',
+  },
+  {
     id: 'my-quotations',
     title: 'Motor Quotations',
     href: '/sales/quotations',
@@ -24,6 +30,18 @@ export const AGENT_NAVIGATION: NavigationItem[] = [
     title: 'Health Quotations',
     href: '/sales/health-quotations',
     icon: 'FileSpreadsheet',
+  },
+  {
+    id: 'my-life-quotations',
+    title: 'Life Proposals',
+    href: '/sales/life-quotations',
+    icon: 'Shield',
+  },
+  {
+    id: 'my-loans',
+    title: 'Loans Pipeline',
+    href: '/sales/loans',
+    icon: 'Landmark',
   },
   {
     id: 'my-customers',
@@ -90,6 +108,12 @@ export const BACK_OFFICE_NAVIGATION: NavigationItem[] = [
     ],
   },
   {
+    id: 'bo-calls',
+    title: 'Call Logs',
+    href: '/calls',
+    icon: 'Phone',
+  },
+  {
     id: 'bo-quotations',
     title: 'Motor Quotations',
     href: '/sales/quotations',
@@ -100,6 +124,18 @@ export const BACK_OFFICE_NAVIGATION: NavigationItem[] = [
     title: 'Health Quotations',
     href: '/sales/health-quotations',
     icon: 'FileSpreadsheet',
+  },
+  {
+    id: 'bo-life-quotations',
+    title: 'Life Proposals',
+    href: '/sales/life-quotations',
+    icon: 'Shield',
+  },
+  {
+    id: 'bo-loans',
+    title: 'Loans Underwriting',
+    href: '/sales/loans',
+    icon: 'Landmark',
   },
   {
     id: 'bo-policies',
@@ -181,6 +217,12 @@ export const ADMIN_NAVIGATION: NavigationItem[] = [
     ],
   },
   {
+    id: 'adm-calls',
+    title: 'Call Logs',
+    href: '/calls',
+    icon: 'Phone',
+  },
+  {
     id: 'adm-team',
     title: 'Team & Users',
     href: '/admin/users',
@@ -196,6 +238,12 @@ export const ADMIN_NAVIGATION: NavigationItem[] = [
     title: 'Policies & Issuance',
     href: '/policies',
     icon: 'ShieldCheck',
+  },
+  {
+    id: 'adm-loans',
+    title: 'Loans Pipeline',
+    href: '/sales/loans',
+    icon: 'Landmark',
   },
   {
     id: 'adm-claims',

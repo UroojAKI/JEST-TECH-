@@ -6,7 +6,7 @@ import Link from 'next/link';
 import { useQuery } from '@tanstack/react-query';
 import { apiClient, showApiErrorToast } from '../../lib/api-client';
 import { toast } from 'sonner';
-import { Car, Plus, Search, RefreshCw, FileSpreadsheet, Award, AlertTriangle, History, ArrowLeft, CheckCircle2, HeartPulse, Loader2, Send } from 'lucide-react';
+import { Car, Plus, Search, RefreshCw, FileSpreadsheet, Award, AlertTriangle, History, ArrowLeft, CheckCircle2, HeartPulse, Shield, Landmark, Loader2, Send } from 'lucide-react';
 
 import { MotorQuoteWizard } from '../leads/motor-quote/MotorQuoteWizard';
 import { InspectionDialog } from '../leads/motor-quote/InspectionDialog';
@@ -16,10 +16,14 @@ import { QuotationCompletionView } from '../leads/motor-quote/QuotationCompletio
 import { QuotationManagementDialog } from './QuotationManagementDialog';
 import type { VehicleCategory, SavedMotorQuote } from '../leads/motor-quote/motorFormTypes';
 import { MotorProductCards } from '../workspaces/sales/MotorProductCards';
+import { AgentCodeBadge, matchesAgentSearch } from '../agents/AgentCodeBadge';
 import { useAuthStore } from '../../store/auth-store';
 import { policiesRepository } from '../../repositories/policies.repository';
 import {
   canUserSubmitToBackOffice,
+  canQuotationRecordPayment,
+  isQuotationPaymentPaid,
+  isQuotationBackOfficeApproved,
   quotationsRepository,
 } from '../../repositories/quotations.repository';
 
@@ -67,6 +71,7 @@ export function MotorQuotationsWorkspace() {
     previousPolicyDetails?: any;
     category?: VehicleCategory;
     policyType?: any;
+    policyDetails?: any;
     caseId?: string;
     renewalOfPolicyId?: string;
   } | null>(null);
@@ -74,6 +79,12 @@ export function MotorQuotationsWorkspace() {
   const [proposalQuote, setProposalQuote] = useState<SavedMotorQuote | null>(null);
   const [completionQuote, setCompletionQuote] = useState<SavedMotorQuote | null>(null);
   const [completionEditQuote, setCompletionEditQuote] = useState<{ id: string; quotationCode?: string } | null>(null);
+  const [managementQuoteId, setManagementQuoteId] = useState<string | null>(null);
+  const [acceptanceQuoteId, setAcceptanceQuoteId] = useState<string | null>(null);
+  const [acceptanceMethod, setAcceptanceMethod] = useState<'EMAIL' | 'SMS' | 'WHATSAPP' | 'PHYSICAL_SIGNATURE' | 'VERBAL_CALL_RECORDING' | 'PORTAL_CLICK'>('EMAIL');
+  const [acceptanceReference, setAcceptanceReference] = useState('');
+  const [acceptanceComments, setAcceptanceComments] = useState('');
+  const [acceptanceSubmitting, setAcceptanceSubmitting] = useState(false);
   const [submittingQuoteId, setSubmittingQuoteId] = useState<string | null>(null);
   const [managementQuoteId, setManagementQuoteId] = useState<string | null>(null);
   const [acceptanceQuoteId, setAcceptanceQuoteId] = useState<string | null>(null);
@@ -101,36 +112,50 @@ export function MotorQuotationsWorkspace() {
     (async () => {
       try {
         const res = await policiesRepository.getRenewalQuotePrefill(renewPolicyId);
-        if (res.success && res.prefill) {
-          const { prefill } = res;
-          const cat = (prefill.vehicle?.vehicleCategory || 'PRIVATE_CAR') as VehicleCategory;
+        const prefill = res?.prefill || res?.data?.prefill || res?.data || res;
+        if (prefill && (prefill.vehicle || prefill.vehicleCategory || prefill.policyId)) {
+          const cat = (prefill.vehicle?.vehicleCategory || prefill.vehicleCategory || 'PRIVATE_CAR') as VehicleCategory;
+          const historicalNcb = Number(prefill.pricing?.previousNcb ?? 0);
+          const pType = (prefill.policyType === 'THIRD_PARTY_ONLY' ? 'TP_ONLY' : prefill.policyType === 'STANDALONE_OD' ? 'SAOD' : 'PACKAGE') as any;
           setInitialCategory(cat);
           setCloneQuoteData({
             category: cat,
-            policyType: (prefill.policyType === 'THIRD_PARTY_ONLY' ? 'TP_ONLY' : prefill.policyType === 'STANDALONE_OD' ? 'SAOD' : 'PACKAGE') as any,
+            policyType: pType,
+            policyDetails: {
+              policyType: pType,
+              ncbPercentage: String(historicalNcb),
+            },
             proposerDetails: {
-              customerName: `${prefill.customer.firstName || ''} ${prefill.customer.lastName || ''}`.trim(),
-              mobileNumber: prefill.customer.phone || '',
-              emailId: prefill.customer.email || '',
-              address: prefill.customer.address || '',
-              pincode: prefill.customer.pincode || '',
-              state: prefill.customer.state || '',
-              city: prefill.customer.city || '',
-              contactId: prefill.customer.contactId,
+              customerName: `${prefill.customer?.firstName || ''} ${prefill.customer?.lastName || ''}`.trim(),
+              mobileNumber: prefill.customer?.phone || '',
+              emailId: prefill.customer?.email || '',
+              address: prefill.customer?.address || '',
+              pincode: prefill.customer?.pincode || '',
+              state: prefill.customer?.state || '',
+              city: prefill.customer?.city || '',
+              contactId: prefill.customer?.contactId,
             },
             vehicleDetails: {
-              ...prefill.vehicle,
+              ...(prefill.vehicle || {}),
               vehicleStatus: 'EXISTING',
-              idv: prefill.pricing.suggestedIdv,
+              idv: prefill.pricing?.suggestedIdv ?? prefill.pricing?.expiringIdv ?? undefined,
             },
             renewalOfPolicyId: prefill.policyId,
             previousPolicyDetails: {
               previousPolicyType: prefill.policyType === 'THIRD_PARTY_ONLY' ? 'THIRD_PARTY' : prefill.policyType === 'STANDALONE_OD' ? 'SAOD' : 'COMPREHENSIVE',
-              policyExpiryDate: prefill.expiryDate ? new Date(prefill.expiryDate).toISOString().slice(0, 10) : '',
-              expiredMoreThan90Days: Boolean(prefill.expiryDate && (Date.now() - new Date(prefill.expiryDate).getTime()) > 90 * 24 * 60 * 60 * 1000),
+              policyExpiryDate: (() => {
+                if (!prefill.expiryDate) return '';
+                const d = new Date(prefill.expiryDate);
+                return !isNaN(d.getTime()) ? d.toISOString().slice(0, 10) : '';
+              })(),
+              expiredMoreThan90Days: Boolean(
+                prefill.expiryDate &&
+                  !isNaN(new Date(prefill.expiryDate).getTime()) &&
+                  Date.now() - new Date(prefill.expiryDate).getTime() > 90 * 24 * 60 * 60 * 1000,
+              ),
               ownershipTransfer: false,
-              claimInPreviousYear: Boolean(prefill.pricing.hasClaims),
-              eligibleNcbPercentage: Number(prefill.pricing.previousNcb ?? 0),
+              claimInPreviousYear: Boolean(prefill.pricing?.hasClaims),
+              eligibleNcbPercentage: historicalNcb,
               previousInsurerName: prefill.insurer?.insurerName || '',
               previousPolicyNumber: prefill.policyNumber || '',
             },
@@ -272,30 +297,52 @@ export function MotorQuotationsWorkspace() {
         });
         const list = res.data?.data || res.data?.items || res.data || [];
         const total = res.data?.meta?.total || res.data?.total || list.length;
-        const quotes = (Array.isArray(list) ? list : []).map((item: any) => ({
-          id: item.id,
-          quotationCode: item.quotationCode,
-          version: item.version || item.latestVersion?.versionNumber || null,
-          vehicleCategory: item.motorMetadata?.vehicleCategory || item.vehicleCategory || 'PRIVATE_CAR',
-          policyType: item.motorMetadata?.policyType || item.policyType || 'PACKAGE',
-          registrationNumber: item.motorMetadata?.registrationNumber || item.registrationNumber || '',
-          insurerName: item.insurerName?.trim() && item.insurerName.trim().toLowerCase() !== 'partner insurer' ? item.insurerName.trim() : 'Insurer missing',
-          insurerId: item.insurerId || null,
-          totalPremium: Number(item.totalPremium || 0),
-          idv: Number(item.sumInsured || 0),
-          ncbPercentage: Number(item.ncbPercentage || 0),
-          status:
-            item.motorMetadata?.customerAcceptance ? 'ACCEPTED' :
-            item.status === 'APPROVED' ? 'APPROVED' :
-            item.status === 'ACCEPTED' ? 'ACCEPTED' :
-            item.status === 'CONVERTED_TO_POLICY' ? 'ISSUED' :
-            item.workflowState === 'PROPOSAL_APPROVED' ? 'APPROVED' :
-            item.workflowState === 'PAYMENT_DONE' ? 'PENDING_ISSUANCE' :
-            item.workflowState === 'PAYMENT_UNDER_PROCESS' ? 'PAYMENT_UNDER_PROCESS' :
-            item.workflowState === 'INSPECTION_REQUIRED' ? 'PENDING_INSPECTION' :
-            item.issuanceStatus === 'ISSUED' ? 'ISSUED' :
-            item.status || item.motorMetadata?.workflowStatus || 'DRAFT',
-          workflowState: item.workflowState,
+        const quotes = (Array.isArray(list) ? list : []).map((item: any) => {
+          const rawWfState = String(
+            item.motorWorkflowState ||
+              (typeof item.workflowState === 'string' ? item.workflowState : '') ||
+              item.motorMetadata?.workflowStatus ||
+              '',
+          ).toUpperCase();
+          const paymentStatus = String(item.motorPaymentRecord?.status || '').toUpperCase();
+          const proposalStatus = String(item.proposalStatus || item.proposal?.status || '').toUpperCase();
+          const normalizedStatus =
+            item.status === 'CONVERTED_TO_POLICY' || item.issuanceStatus === 'ISSUED'
+              ? 'ISSUED'
+              : paymentStatus === 'PAID' || rawWfState === 'PAYMENT_DONE' || item.issuanceStatus === 'ISSUANCE_PENDING'
+                ? 'PENDING_ISSUANCE'
+                : paymentStatus === 'UNDER_PROCESS' || rawWfState === 'PAYMENT_UNDER_PROCESS'
+                  ? 'PAYMENT_UNDER_PROCESS'
+                  : rawWfState === 'PROPOSAL_APPROVED' || proposalStatus === 'APPROVED'
+                    ? 'APPROVED'
+                    : rawWfState === 'INSPECTION_REQUIRED'
+                      ? 'PENDING_INSPECTION'
+                      : item.status === 'APPROVED'
+                        ? 'APPROVED'
+                        : item.status === 'ACCEPTED'
+                          ? 'ACCEPTED'
+                          : item.status || item.motorMetadata?.workflowStatus || 'DRAFT';
+
+          return {
+            id: item.id,
+            quotationCode: item.quotationCode,
+            version: item.version || item.latestVersion?.versionNumber || null,
+            insurerId: item.insurerId || null,
+            customerAcceptance: item.motorMetadata?.customerAcceptance || null,
+            vehicleCategory: item.motorMetadata?.vehicleCategory || item.vehicleCategory || 'PRIVATE_CAR',
+            policyType: item.motorMetadata?.policyType || item.policyType || 'PACKAGE',
+            registrationNumber: item.motorMetadata?.registrationNumber || item.registrationNumber || '',
+            insurerName: item.insurerName?.trim() && item.insurerName.trim().toLowerCase() !== 'partner insurer' ? item.insurerName.trim() : 'Insurer missing',
+            totalPremium: Number(item.totalPremium || 0),
+            idv: Number(item.sumInsured || 0),
+            ncbPercentage: Number(item.ncbPercentage || 0),
+            status: normalizedStatus,
+            workflowState: rawWfState || undefined,
+            motorWorkflowState: rawWfState || null,
+            issuanceStatus: item.issuanceStatus || null,
+            proposalStatus: proposalStatus || undefined,
+            paymentRecord: item.motorPaymentRecord || undefined,
+            motorPaymentRecord: item.motorPaymentRecord || null,
           createdAt: item.createdAt || new Date().toISOString(),
           updatedAt: item.updatedAt || item.createdAt || new Date().toISOString(),
           policyStartDate: item.motorMetadata?.policyDetails?.policyStartDate,
@@ -306,10 +353,14 @@ export function MotorQuotationsWorkspace() {
           leadId: item.leadId,
           caseId: item.caseId,
           renewalOfPolicyId: item.renewalOfPolicyId,
+          agentId: item.agentId || null,
+          agent: item.agent || null,
+          agentExternalCode: item.agentExternalCode || null,
+          motorMetadata: item.motorMetadata || null,
           backOfficeSubmittedAt: item.backOfficeSubmittedAt,
           previousPolicyDetails: item.motorMetadata?.previousPolicyDetails,
-          customerAcceptance: item.motorMetadata?.customerAcceptance,
-        } as SavedMotorQuote));
+          } as SavedMotorQuote;
+        });
         return { quotes, total };
       } catch (error: any) {
         console.error('Failed to load quotations:', error);
@@ -342,7 +393,8 @@ export function MotorQuotationsWorkspace() {
       return String(q.registrationNumber || '').toLowerCase().includes(term) ||
         String(q.quotationCode || '').toLowerCase().includes(term) ||
         String(q.proposerDetails?.customerName || '').toLowerCase().includes(term) ||
-        String(q.proposerDetails?.mobileNumber || '').includes(term);
+        String(q.proposerDetails?.mobileNumber || '').includes(term) ||
+        matchesAgentSearch(q, term);
     });
 
     const active: SavedMotorQuote[] = [];
@@ -424,12 +476,12 @@ export function MotorQuotationsWorkspace() {
   const handleOpenWizard = (category?: VehicleCategory | string, cloneData?: any) => {
     let finalCat = category as VehicleCategory | undefined;
     const map: Record<string, VehicleCategory> = {
-      private_car: 'PRIVATE_CAR', bike: 'BIKE', gcv: 'GCV', tractor: 'TRACTOR',
+      private_car: 'PRIVATE_CAR', bike: 'BIKE', two_wheeler: 'BIKE', gcv: 'GCV', tractor: 'TRACTOR',
       auto: 'AUTO', taxi: 'TAXI', bus: 'BUS_COACH', misc: 'MISC_CLASS_D',
     };
-    if (typeof category === 'string' && map[category]) finalCat = map[category];
+    if (typeof category === 'string' && map[category.toLowerCase()]) finalCat = map[category.toLowerCase()];
     setInitialCategory(finalCat || null);
-    setCloneQuoteData(cloneData || null);
+    setCloneQuoteData(cloneData ? { ...cloneData, category: finalCat || cloneData.category } : null);
     setIsWizardOpen(true);
   };
 
@@ -452,6 +504,20 @@ export function MotorQuotationsWorkspace() {
         >
           <HeartPulse className="h-4 w-4 text-emerald-600" />
           <span>Health Insurance Proposals</span>
+        </Link>
+        <Link
+          href="/sales/life-quotations"
+          className="flex items-center gap-2 px-4 py-2 rounded-xl text-xs font-bold transition bg-muted/60 hover:bg-muted text-muted-foreground hover:text-foreground"
+        >
+          <Shield className="h-4 w-4 text-amber-500" />
+          <span>Life Insurance Proposals</span>
+        </Link>
+        <Link
+          href="/sales/loans"
+          className="flex items-center gap-2 px-4 py-2 rounded-xl text-xs font-bold transition bg-muted/60 hover:bg-muted text-muted-foreground hover:text-foreground"
+        >
+          <Landmark className="h-4 w-4 text-sky-500" />
+          <span>Loans & Financing</span>
         </Link>
       </div>
 
@@ -567,7 +633,7 @@ export function MotorQuotationsWorkspace() {
         </div>
         <div className="relative w-full sm:max-w-xs">
           <Search className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-muted-foreground" />
-          <input value={searchQuery} onChange={(e) => { setSearchQuery(e.target.value); setPage(1); }} placeholder="Search leads, vehicles, quotes..." className="w-full pl-9 pr-4 py-2 rounded-md border bg-background text-sm" />
+          <input value={searchQuery} onChange={(e) => { setSearchQuery(e.target.value); setPage(1); }} placeholder="Search leads, vehicles, quotes, agent code..." className="w-full pl-9 pr-4 py-2 rounded-md border bg-background text-sm" />
         </div>
       </div>
 
@@ -610,8 +676,13 @@ export function MotorQuotationsWorkspace() {
               <div key={groupId} className="rounded-xl border bg-card p-5 space-y-4">
                 <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between pb-3 border-b gap-3">
                   <div>
-                    <div className="text-sm font-bold">{customerName} <span className="text-muted-foreground">|</span> {vehicle}</div>
-                    <div className="text-xs text-muted-foreground">{mobile} · {quotes.length} version{quotes.length === 1 ? '' : 's'}</div>
+                    <div className="flex flex-wrap items-center gap-2 text-sm font-bold">
+                      <span>{customerName}</span>
+                      <span className="text-muted-foreground">|</span>
+                      <span>{vehicle}</span>
+                      <AgentCodeBadge record={first} size="xs" />
+                    </div>
+                    <div className="text-xs text-muted-foreground mt-0.5">{mobile} · {quotes.length} version{quotes.length === 1 ? '' : 's'}</div>
                     {duplicateInsurers.length > 0 && <div className="mt-1 text-[11px] font-medium text-amber-700">Duplicate insurer records detected: {duplicateInsurers.join(', ')}. Review history and snapshots before selecting a winner.</div>}
                   </div>
                   <div className="flex flex-wrap items-center gap-2">
@@ -642,10 +713,12 @@ export function MotorQuotationsWorkspace() {
                     <button
                       type="button"
                       onClick={() => handleOpenWizard(first?.vehicleCategory, {
+                        category: first?.vehicleCategory,
                         vehicleDetails: first?.vehicleDetails,
                         proposerDetails: first?.proposerDetails,
                         previousPolicyDetails: (first as any)?.previousPolicyDetails,
                         caseId: (first as any)?.caseId,
+                        renewalOfPolicyId: (first as any)?.renewalOfPolicyId || (first as any)?.policyId,
                       })}
                       className="cursor-pointer px-3 py-1.5 rounded-md border bg-background hover:bg-muted active:scale-[0.98] transition-all text-xs font-semibold"
                     >
@@ -672,18 +745,20 @@ export function MotorQuotationsWorkspace() {
                         const submitted = Boolean((quote as any).backOfficeSubmittedAt);
                         const isTerminalQuoteStatus = isTerminalQuoteStatusValue(quote);
                         const customerAccepted = quote.status === 'ACCEPTED' || Boolean((quote as any).customerAcceptance);
-                        const validInsurer = Boolean((quote as any).insurerId && quote.insurerName && quote.insurerName.toLowerCase() !== 'insurer missing' && quote.insurerName.toLowerCase() !== 'partner insurer');
-                        const proposalReady =
-                          !isTerminalQuoteStatus && (quote as any).issuanceStatus !== 'ISSUED';
-                        const issuanceReady = ['PAYMENT_DONE', 'PENDING_ISSUANCE'].includes(String(quote.status)) ||
-                          ['PAYMENT_DONE', 'PROPOSAL_APPROVED'].includes(String((quote as any).workflowState)) ||
-                          (quote as any).issuanceStatus === 'ISSUANCE_PENDING';
+                        const validInsurer = Boolean((quote as any).insurerId && quote.insurerName && !['insurer missing', 'partner insurer'].includes(quote.insurerName.toLowerCase()));
+                        const backOfficeApproved = isQuotationBackOfficeApproved(quote);
+                        const paymentAlreadyPaid = isQuotationPaymentPaid(quote);
+                        const proposalReady = !isTerminalQuoteStatus && canQuotationRecordPayment(quote);
+                        const issuanceReady = paymentAlreadyPaid && (quote as any).issuanceStatus !== 'ISSUED';
                         return (
                           <tr key={quote.id} className="hover:bg-muted/30">
                             <td className="px-3 py-3">
                               <div className="font-semibold text-foreground">{quote.insurerName || 'Insurer not recorded'}</div>
                               <div className="font-mono text-[10px] text-muted-foreground">{quote.quotationCode}</div>
                               <div className="text-[10px] text-muted-foreground">Version {(quote as any).version ? `V${(quote as any).version}` : '—'}</div>
+                              <div className="mt-1">
+                                <AgentCodeBadge record={quote} size="xs" />
+                              </div>
                             </td>
                             <td className="px-3 py-3">
                               <div className="font-medium">{(quote as any).policyType || '—'}</div>
@@ -732,11 +807,16 @@ export function MotorQuotationsWorkspace() {
                                 >
                                   Add insurer quote
                                 </button>
-                                {canSubmitToBackOffice && !submitted && !isTerminalQuoteStatus && (quote as any).caseId && customerAccepted && validInsurer && (
+                                {canSubmitToBackOffice && !submitted && !isTerminalQuoteStatus && validInsurer && (
                                   <button
                                     type="button"
                                     disabled={submittingQuoteId === quote.id}
                                     onClick={async () => {
+                                      if (!customerAccepted) {
+                                        toast.info('Record customer acceptance evidence before sending to Back Office.');
+                                        setAcceptanceQuoteId(quote.id);
+                                        return;
+                                      }
                                       const selected = allQuotes.find((item) => item.id === quote.id);
                                       setSubmittingQuoteId(quote.id);
                                       try {
@@ -776,9 +856,6 @@ export function MotorQuotationsWorkspace() {
                                     )}
                                   </button>
                                 )}
-                                {canSubmitToBackOffice && !submitted && !isTerminalQuoteStatus && (quote as any).caseId && !customerAccepted && (
-                                  <span className="rounded bg-amber-500/10 px-2 py-1 text-[11px] text-amber-700">Accept before handoff</span>
-                                )}
                                 {canSubmitToBackOffice && !submitted && !isTerminalQuoteStatus && !validInsurer && (
                                   <span className="rounded bg-rose-500/10 px-2 py-1 text-[11px] text-rose-700" title="Correct this quotation against Insurer Master before Back Office submission">Insurer data issue</span>
                                 )}
@@ -790,6 +867,12 @@ export function MotorQuotationsWorkspace() {
                                 )}
                                 {proposalReady && (
                                   <button type="button" onClick={() => setProposalQuote(quote)} className="cursor-pointer rounded border px-2 py-1 text-xs hover:bg-muted">Proposal / Payment</button>
+                                )}
+                                {paymentAlreadyPaid && !isTerminalQuoteStatus && (
+                                  <span className="rounded border border-emerald-200 bg-emerald-50 px-2 py-1 text-[11px] font-medium text-emerald-700">Payment Recorded</span>
+                                )}
+                                {submitted && !backOfficeApproved && !paymentAlreadyPaid && !isTerminalQuoteStatus && (
+                                  <span className="rounded border border-amber-200 bg-amber-50 px-2 py-1 text-[11px] font-medium text-amber-700">Awaiting Approval</span>
                                 )}
                                 {issuanceReady && isBackOfficeOrAdmin && (
                                   <button type="button" onClick={() => setCompletionQuote(quote)} className="cursor-pointer rounded bg-emerald-600 px-2 py-1 text-xs text-white hover:bg-emerald-700">Issue</button>
@@ -861,10 +944,18 @@ export function MotorQuotationsWorkspace() {
         leadContact={leadContact}
         initialCategory={initialCategory || undefined}
         cloneQuoteData={cloneQuoteData}
-        onClose={() => setIsWizardOpen(false)}
+        onClose={() => {
+          setIsWizardOpen(false);
+          setCloneQuoteData(null);
+          setInitialCategory(null);
+          hasHandledRenewRef.current = null;
+        }}
         onSaved={(saved) => {
           void refetch();
           setIsWizardOpen(false);
+          setCloneQuoteData(null);
+          setInitialCategory(null);
+          hasHandledRenewRef.current = null;
           if (saved?.workflowState === 'INSPECTION_REQUIRED' || saved?.status === 'PENDING_INSPECTION' || saved?.status === 'INSPECTION_REQUIRED') {
             setInspectionQuoteId(saved.id);
             toast.info(`Quotation ${saved?.quotationCode || ''} requires vehicle inspection. Opening inspection capture...`);
@@ -901,6 +992,48 @@ export function MotorQuotationsWorkspace() {
             void refetch();
           }}
         />
+      )}
+
+      <QuotationManagementDialog
+        quotationId={managementQuoteId || ''}
+        isOpen={Boolean(managementQuoteId)}
+        onClose={() => setManagementQuoteId(null)}
+        onUpdated={() => { void refetch(); }}
+      />
+
+      {acceptanceQuoteId && (
+        <div className="fixed inset-0 z-[120] flex items-center justify-center bg-black/60 p-4">
+          <div className="w-full max-w-md rounded-xl border bg-background p-5 shadow-2xl space-y-4">
+            <div className="flex items-center justify-between"><h3 className="font-bold">Record customer acceptance</h3><button type="button" onClick={() => setAcceptanceQuoteId(null)} className="rounded p-1 hover:bg-muted" aria-label="Close">×</button></div>
+            <p className="text-xs text-muted-foreground">Record the evidence source for the selected quotation. Internal approval alone is not customer acceptance.</p>
+            <label className="block space-y-1 text-xs font-semibold">Evidence method
+              <select value={acceptanceMethod} onChange={(event) => setAcceptanceMethod(event.target.value as any)} className="w-full rounded border bg-background px-3 py-2">
+                <option value="EMAIL">Email</option><option value="SMS">SMS</option><option value="WHATSAPP">WhatsApp</option><option value="PHYSICAL_SIGNATURE">Physical signature</option><option value="VERBAL_CALL_RECORDING">Verbal call recording</option><option value="PORTAL_CLICK">Customer portal click</option>
+              </select>
+            </label>
+            <label className="block space-y-1 text-xs font-semibold">Evidence reference
+              <input value={acceptanceReference} onChange={(event) => setAcceptanceReference(event.target.value)} className="w-full rounded border bg-background px-3 py-2" placeholder="Email ID, message ID, document reference…" />
+            </label>
+            <label className="block space-y-1 text-xs font-semibold">Comments
+              <textarea value={acceptanceComments} onChange={(event) => setAcceptanceComments(event.target.value)} className="w-full rounded border bg-background px-3 py-2" rows={2} placeholder="Optional acceptance notes" />
+            </label>
+            <div className="flex justify-end gap-2"><button type="button" onClick={() => setAcceptanceQuoteId(null)} className="rounded border px-3 py-2 text-xs">Cancel</button><button type="button" disabled={acceptanceSubmitting} onClick={async () => {
+              setAcceptanceSubmitting(true);
+              try {
+                await quotationsRepository.acceptQuotation(acceptanceQuoteId, { evidenceMethod: acceptanceMethod, evidenceReference: acceptanceReference.trim() || undefined, comments: acceptanceComments.trim() || undefined });
+                toast.success('Customer acceptance recorded');
+                setAcceptanceQuoteId(null);
+                setAcceptanceReference('');
+                setAcceptanceComments('');
+                await refetch();
+              } catch (error) {
+                showApiErrorToast(error, 'Could not record customer acceptance');
+              } finally {
+                setAcceptanceSubmitting(false);
+              }
+            }} className="rounded bg-primary px-3 py-2 text-xs font-bold text-primary-foreground disabled:opacity-50">{acceptanceSubmitting ? 'Saving…' : 'Record acceptance'}</button></div>
+          </div>
+        </div>
       )}
 
       {completionEditQuote && (

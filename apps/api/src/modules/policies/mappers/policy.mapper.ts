@@ -5,7 +5,8 @@ export class PolicyMapper {
   static toResponse(p: PolicyWithRelations, directDocs?: any[]): PolicyResponseDto {
     const dto = new PolicyResponseDto();
     dto.id = p.id;
-    dto.policyNumber = p.policyNumber;
+    dto.actualPolicyNumber = (p as any).actualPolicyNumber || null;
+    dto.policyNumber = (p as any).actualPolicyNumber || p.policyNumber;
     dto.status = p.status;
     dto.quotationId = p.quotationId;
     dto.contactId = p.contactId;
@@ -18,11 +19,17 @@ export class PolicyMapper {
     dto.createdAt = p.createdAt;
     dto.updatedAt = p.updatedAt;
 
+    const healthSnap = (p.quotation as any)?.healthCase?.customerSnapshot;
+    const healthSnapName = healthSnap
+      ? healthSnap.customerName ||
+        `${healthSnap.firstName || ''} ${healthSnap.lastName || ''}`.trim()
+      : null;
     const rawProposer =
       (p as any).motorMetadata?.proposerDetails?.customerName ||
       (p.quotation as any)?.motorMetadata?.proposerDetails?.customerName ||
       (p as any).proposerDetails?.customerName ||
-      (p.quotation as any)?.proposerDetails?.customerName;
+      (p.quotation as any)?.proposerDetails?.customerName ||
+      healthSnapName;
     const proposerName = rawProposer
       ? String(rawProposer).replace(/\u00a0/g, ' ').trim()
       : null;
@@ -307,18 +314,38 @@ export class PolicyMapper {
 
     const unifiedDocs: any[] = [];
     const seenIds = new Set<string>();
+    const seenKeys = new Set<string>();
+
+    const normalizeKey = (k?: string) => (k ? k.trim().toLowerCase().replace(/^\/+/, '') : '');
 
     if (Array.isArray(p.documents)) {
       for (const doc of p.documents) {
         if (!seenIds.has(doc.id)) {
           seenIds.add(doc.id);
+          const normKey = normalizeKey(doc.fileKey);
+          if (normKey) seenKeys.add(normKey);
+
+          const matchingDirectDoc = directDocs?.find(
+            (d) =>
+              (d.storageKey && normalizeKey(d.storageKey) === normKey) ||
+              (d.fileUrl && normalizeKey(d.fileUrl) === normKey) ||
+              d.storageKey === doc.fileKey ||
+              d.fileUrl === doc.fileKey,
+          );
+          if (matchingDirectDoc) {
+            seenIds.add(matchingDirectDoc.id);
+            if (matchingDirectDoc.storageKey) {
+              seenKeys.add(normalizeKey(matchingDirectDoc.storageKey));
+            }
+          }
           unifiedDocs.push({
             id: doc.id,
-            documentId: null,
+            documentId: matchingDirectDoc?.id || doc.id,
             documentType: doc.documentType || 'POLICY_DOCUMENT',
             fileKey: doc.fileKey,
-            fileName: doc.fileName || doc.documentType || 'Policy Document',
-            fileSize: doc.fileSize || 0,
+            fileName: doc.fileName || matchingDirectDoc?.originalFileName || doc.documentType || 'Policy Document',
+            fileSize: doc.fileSize || matchingDirectDoc?.size || 0,
+            mimeType: matchingDirectDoc?.mimeType || 'application/pdf',
             createdAt: doc.createdAt,
             source: 'POLICY',
             verificationStatus: 'VERIFIED',
@@ -331,14 +358,19 @@ export class PolicyMapper {
     if (quote?.motorDocuments && Array.isArray(quote.motorDocuments)) {
       for (const mDoc of quote.motorDocuments) {
         const idKey = mDoc.documentId || mDoc.id;
-        if (!seenIds.has(idKey)) {
+        const coreDoc = mDoc.document;
+        const mKey = normalizeKey(coreDoc?.storageKey || coreDoc?.fileKey || coreDoc?.fileUrl);
+        if (!seenIds.has(idKey) && (!mKey || !seenKeys.has(mKey))) {
           seenIds.add(idKey);
-          const coreDoc = mDoc.document;
+          if (mDoc.id) seenIds.add(mDoc.id);
+          if (mDoc.documentId) seenIds.add(mDoc.documentId);
+          if (mKey) seenKeys.add(mKey);
+
           unifiedDocs.push({
             id: mDoc.id,
-            documentId: mDoc.documentId || null,
+            documentId: mDoc.documentId || mDoc.id,
             documentType: mDoc.documentType || 'MOTOR_DOCUMENT',
-            fileKey: coreDoc?.fileKey || coreDoc?.fileUrl || '',
+            fileKey: coreDoc?.storageKey || coreDoc?.fileKey || coreDoc?.fileUrl || '',
             fileName: coreDoc?.originalFileName || coreDoc?.fileName || coreDoc?.name || mDoc.documentType || 'Quotation Document',
             fileSize: coreDoc?.fileSize || coreDoc?.size || 0,
             mimeType: coreDoc?.mimeType || 'application/pdf',
@@ -358,7 +390,7 @@ export class PolicyMapper {
           const coreDoc = hDoc.document;
           unifiedDocs.push({
             id: hDoc.id,
-            documentId: hDoc.documentId || null,
+            documentId: hDoc.documentId || hDoc.id,
             documentType: hDoc.documentType || 'HEALTH_DOCUMENT',
             fileKey: coreDoc?.fileKey || coreDoc?.fileUrl || '',
             fileName: coreDoc?.originalFileName || coreDoc?.fileName || coreDoc?.name || hDoc.documentType || 'Health Document',
@@ -372,9 +404,32 @@ export class PolicyMapper {
       }
     }
 
+    if (quote?.lifeDocuments && Array.isArray(quote.lifeDocuments)) {
+      for (const lDoc of quote.lifeDocuments) {
+        const idKey = lDoc.documentId || lDoc.id;
+        if (!seenIds.has(idKey)) {
+          seenIds.add(idKey);
+          const coreDoc = lDoc.document;
+          unifiedDocs.push({
+            id: lDoc.id,
+            documentId: lDoc.documentId || lDoc.id,
+            documentType: lDoc.documentType || 'LIFE_DOCUMENT',
+            fileKey: coreDoc?.fileKey || coreDoc?.fileUrl || '',
+            fileName: coreDoc?.originalFileName || coreDoc?.fileName || coreDoc?.name || lDoc.documentType || 'Life Document',
+            fileSize: coreDoc?.fileSize || coreDoc?.size || 0,
+            mimeType: coreDoc?.mimeType || 'application/pdf',
+            createdAt: lDoc.createdAt || coreDoc?.createdAt || p.createdAt,
+            source: 'QUOTATION',
+            verificationStatus: lDoc.verificationStatus || 'PENDING',
+          });
+        }
+      }
+    }
+
     const caseDocs = [
       ...(Array.isArray(quote?.case?.documents) ? quote.case.documents : []),
       ...(Array.isArray(quote?.healthCase?.documents) ? quote.healthCase.documents : []),
+      ...(Array.isArray(quote?.lifeCase?.documents) ? quote.lifeCase.documents : []),
     ];
     for (const cDoc of caseDocs) {
       const idKey = cDoc.documentId || cDoc.id;
@@ -383,7 +438,7 @@ export class PolicyMapper {
         const coreDoc = cDoc.document;
         unifiedDocs.push({
           id: cDoc.id,
-          documentId: cDoc.documentId || null,
+          documentId: cDoc.documentId || cDoc.id,
           documentType: cDoc.documentType || 'CASE_DOCUMENT',
           fileKey: coreDoc?.fileKey || coreDoc?.fileUrl || '',
           fileName: coreDoc?.originalFileName || coreDoc?.fileName || coreDoc?.name || cDoc.documentType || 'Case Document',
@@ -402,11 +457,12 @@ export class PolicyMapper {
           seenIds.add(qDoc.id);
           unifiedDocs.push({
             id: qDoc.id,
-            documentId: null,
+            documentId: qDoc.id,
             documentType: qDoc.documentType || 'QUOTATION_DOCUMENT',
             fileKey: qDoc.fileKey || '',
-            fileName: qDoc.fileKey ? qDoc.fileKey.split('/').pop() || qDoc.documentType : 'Quotation Document',
-            fileSize: 0,
+            fileName: qDoc.fileName || (qDoc.fileKey ? qDoc.fileKey.split('/').pop() || qDoc.documentType : 'Quotation Document'),
+            fileSize: qDoc.fileSize || 0,
+            mimeType: 'application/pdf',
             createdAt: qDoc.createdAt || p.createdAt,
             source: 'QUOTATION',
             verificationStatus: 'VERIFIED',
@@ -418,8 +474,10 @@ export class PolicyMapper {
     // 6. Direct Documents from core Document table (matching policy, quote, or inspection)
     if (directDocs && Array.isArray(directDocs)) {
       for (const d of directDocs) {
-        if (!seenIds.has(d.id)) {
+        const dKey = normalizeKey(d.storageKey || d.fileUrl);
+        if (!seenIds.has(d.id) && (!dKey || !seenKeys.has(dKey))) {
           seenIds.add(d.id);
+          if (dKey) seenKeys.add(dKey);
           const isPolicyDoc = d.entityType === 'POLICY' || d.entityType === 'ENDORSEMENT';
           unifiedDocs.push({
             id: d.id,

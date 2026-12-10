@@ -112,6 +112,22 @@ export function PolicyDocumentsSection({
     return true;
   });
 
+  const resolvePolicyMimeType = (fileName?: string | null, explicitMime?: string | null, blobType?: string | null): string => {
+    if (explicitMime && explicitMime !== 'application/octet-stream') return explicitMime;
+    if (blobType && blobType !== 'application/octet-stream' && blobType.trim().length > 0) return blobType;
+    const ext = (fileName || '').split('.').pop()?.toLowerCase();
+    switch (ext) {
+      case 'pdf': return 'application/pdf';
+      case 'jpg':
+      case 'jpeg': return 'image/jpeg';
+      case 'png': return 'image/png';
+      case 'webp': return 'image/webp';
+      case 'gif': return 'image/gif';
+      case 'svg': return 'image/svg+xml';
+      default: return 'application/pdf';
+    }
+  };
+
   const handlePreview = async (doc: PolicyDocumentItem) => {
     const targetId = doc.documentId || doc.id;
     if (!targetId && doc.fileKey?.startsWith('http')) {
@@ -123,14 +139,99 @@ export function PolicyDocumentsSection({
       return;
     }
 
+    // Open placeholder tab immediately to bypass popup blockers
+    let previewTab: Window | null = null;
+    try {
+      previewTab = window.open('', '_blank');
+      if (previewTab) {
+        previewTab.document.write(
+          '<html><head><title>Loading Document...</title><style>body{font-family:sans-serif;display:flex;align-items:center;justify-content:center;height:100vh;margin:0;background:#0f172a;color:#f8fafc;}</style></head><body><div style="text-align:center;"><h2>Loading Preview...</h2><p style="color:#94a3b8;">Please wait while your document is being prepared.</p></div></body></html>'
+        );
+      }
+    } catch {
+      previewTab = null;
+    }
+
     try {
       setIsPreviewing(doc.id);
       const blob = await documentsRepository.downloadDocument(targetId);
-      const objectUrl = URL.createObjectURL(blob);
-      window.open(objectUrl, '_blank');
-      setTimeout(() => URL.revokeObjectURL(objectUrl), 60000);
+      const finalMime = resolvePolicyMimeType(doc.fileName, doc.mimeType, blob.type);
+      const typedBlob = new Blob([blob], {
+        type: finalMime,
+      });
+      const objectUrl = URL.createObjectURL(typedBlob);
+      const isImg = finalMime.startsWith('image/') || /\.(jpg|jpeg|png|webp|gif|svg)$/i.test(doc.fileName || '');
+
+      if (previewTab && !previewTab.closed) {
+        if (isImg) {
+          const safeName = (doc.fileName || 'Document Image').replace(/[<>&"]/g, '');
+          previewTab.document.open();
+          previewTab.document.write(`<!DOCTYPE html>
+<html>
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>${safeName} - Preview</title>
+  <style>
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    body { background: #090d16; color: #f8fafc; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; min-height: 100vh; display: flex; flex-direction: column; }
+    .toolbar { padding: 12px 20px; background: #0f172a; border-bottom: 1px solid #1e293b; display: flex; align-items: center; justify-content: space-between; gap: 16px; position: sticky; top: 0; z-index: 10; }
+    .title { font-size: 13px; font-weight: 600; color: #e2e8f0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    .actions { display: flex; gap: 8px; }
+    .btn { padding: 6px 14px; border-radius: 6px; font-size: 12px; font-weight: 600; text-decoration: none; cursor: pointer; display: inline-flex; align-items: center; }
+    .btn-primary { background: #2563eb; color: #fff; border: 1px solid #3b82f6; }
+    .btn-secondary { background: #1e293b; color: #cbd5e1; border: 1px solid #334155; }
+    .stage { flex: 1; display: flex; align-items: center; justify-content: center; padding: 24px; overflow: auto; background: #020617; }
+    .stage img { max-width: 95%; max-height: calc(100vh - 100px); object-fit: contain; border-radius: 8px; box-shadow: 0 10px 40px rgba(0,0,0,0.7); border: 1px solid #1e293b; }
+  </style>
+</head>
+<body>
+  <div class="toolbar">
+    <div class="title">${safeName}</div>
+    <div class="actions">
+      <a href="${objectUrl}" download="${safeName}" class="btn btn-primary">Download</a>
+      <button onclick="window.close()" class="btn btn-secondary">Close</button>
+    </div>
+  </div>
+  <div class="stage">
+    <img src="${objectUrl}" alt="${safeName}" />
+  </div>
+</body>
+</html>`);
+          previewTab.document.close();
+        } else {
+          previewTab.location.href = objectUrl;
+        }
+      } else {
+        const opened = window.open(objectUrl, '_blank');
+        if (!opened) {
+          const a = document.createElement('a');
+          a.href = objectUrl;
+          a.download = doc.fileName || `document-${doc.documentType || 'preview'}.pdf`;
+          document.body.appendChild(a);
+          a.click();
+          document.body.removeChild(a);
+          toast.info('Popup was blocked by your browser. The document was downloaded instead.');
+        }
+      }
+      setTimeout(() => URL.revokeObjectURL(objectUrl), 120000);
     } catch (err: any) {
-      toast.error(err?.response?.data?.message || 'Failed to preview document. You may try downloading directly.');
+      if (previewTab && !previewTab.closed) {
+        previewTab.close();
+      }
+      let errorMsg = 'Failed to preview document. You may try downloading directly.';
+      if (err?.response?.data instanceof Blob) {
+        try {
+          const text = await err.response.data.text();
+          const json = JSON.parse(text);
+          errorMsg = json.message || errorMsg;
+        } catch {}
+      } else if (err?.response?.data?.message) {
+        errorMsg = err.response.data.message;
+      } else if (err?.message) {
+        errorMsg = err.message;
+      }
+      toast.error(errorMsg);
     } finally {
       setIsPreviewing(null);
     }
@@ -150,17 +251,39 @@ export function PolicyDocumentsSection({
     try {
       setIsDownloading(doc.id);
       const blob = await documentsRepository.downloadDocument(targetId);
-      const url = URL.createObjectURL(blob);
+      const finalMime = resolvePolicyMimeType(doc.fileName, doc.mimeType, blob.type);
+      const typedBlob = new Blob([blob], {
+        type: finalMime,
+      });
+      const url = URL.createObjectURL(typedBlob);
       const a = document.createElement('a');
       a.href = url;
-      a.download = doc.fileName || `document-${doc.documentType || 'file'}`;
+      let filename = doc.fileName || `document-${doc.documentType || 'file'}`;
+      if (!filename.includes('.')) {
+        if (finalMime === 'application/pdf') filename += '.pdf';
+        else if (finalMime === 'image/jpeg') filename += '.jpg';
+        else if (finalMime === 'image/png') filename += '.png';
+      }
+      a.download = filename;
       document.body.appendChild(a);
       a.click();
       document.body.removeChild(a);
-      URL.revokeObjectURL(url);
+      setTimeout(() => URL.revokeObjectURL(url), 60000);
       toast.success('Document downloaded successfully');
     } catch (err: any) {
-      toast.error(err?.response?.data?.message || 'Failed to download document');
+      let errorMsg = 'Failed to download document';
+      if (err?.response?.data instanceof Blob) {
+        try {
+          const text = await err.response.data.text();
+          const json = JSON.parse(text);
+          errorMsg = json.message || errorMsg;
+        } catch {}
+      } else if (err?.response?.data?.message) {
+        errorMsg = err.response.data.message;
+      } else if (err?.message) {
+        errorMsg = err.message;
+      }
+      toast.error(errorMsg);
     } finally {
       setIsDownloading(null);
     }

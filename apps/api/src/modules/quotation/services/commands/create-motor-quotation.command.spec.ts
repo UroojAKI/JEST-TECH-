@@ -1329,5 +1329,133 @@ describe('CreateMotorQuotationCommand (Authoritative Command)', () => {
       expect(err.response?.errorCode).toBe('CONTACT_COLLECTION_REQUIRED');
     });
   });
+
+  describe('Old Customer quotation evaluation & isolation', () => {
+    beforeEach(() => {
+      prisma.quotation.create.mockResolvedValue({
+        id: 'q-old-cust-1',
+        quotationCode: 'QTN-OLD-000001',
+        totalPremium: 11800,
+        workflowState: 'READY_FOR_PROPOSAL',
+        status: 'DRAFT',
+        createdAt: new Date(),
+      });
+    });
+
+    it('passes isOldCustomer to rule engine and stores it in motorMetadata without mutating contacts/customers', async () => {
+      prisma.contact.findFirst.mockResolvedValue(null);
+
+      await command.execute(
+        {
+          vehicleCategory: 'PRIVATE_CAR',
+          policyType: 'PACKAGE',
+          insurerName: 'HDFC ERGO',
+          isOldCustomer: true,
+          proposerDetails: {
+            customerName: 'Old Client',
+            mobileNumber: '9876543210',
+            isOldCustomer: true,
+          },
+          previousPolicyDetails: {
+            policyType: 'COMPREHENSIVE',
+            policyExpiryDate: '2025-01-01',
+          },
+        } as any,
+        mockUser,
+      );
+
+      expect(ruleEngine.evaluateQuotation).toHaveBeenCalledWith(
+        expect.objectContaining({
+          isOldCustomer: true,
+        }),
+      );
+      expect(prisma.quotation.create).toHaveBeenCalledWith(
+        expect.objectContaining({
+          data: expect.objectContaining({
+            motorMetadata: expect.objectContaining({
+              isOldCustomer: true,
+            }),
+          }),
+        }),
+      );
+      const contactCreateArg = contactsService.create.mock.calls[0]?.[0] || {};
+      expect(contactCreateArg.isOldCustomer).toBeUndefined();
+    });
+
+    it('passes transaction client tx into upsertVehicle and numberingEngine.generateNext inside $transaction', async () => {
+      prisma.quotation.create.mockResolvedValue({
+        id: 'q-atomic-1',
+        quotationCode: 'QTN-2026-000001',
+        totalPremium: 11800,
+        workflowState: 'READY_FOR_PROPOSAL',
+        status: 'DRAFT',
+        createdAt: new Date(),
+      });
+
+      await command.execute(
+        {
+          vehicleCategory: 'PRIVATE_CAR',
+          policyType: 'PACKAGE',
+          insurerName: 'HDFC ERGO',
+          registrationNumber: 'KA35C6287',
+          proposerDetails: {
+            customerName: 'Ramesh Kumar',
+            mobileNumber: '9876543210',
+          },
+        } as any,
+        mockUser,
+      );
+
+      expect(vehicleService.upsertVehicle).toHaveBeenCalledWith(
+        expect.objectContaining({ registrationNumber: 'KA35C6287' }),
+        mockUser.id,
+        mockUser.companyId,
+        prisma,
+      );
+      expect(numberingEngine.generateNext).toHaveBeenCalledWith('MOTOR_CASE', prisma);
+      expect(numberingEngine.generateNext).toHaveBeenCalledWith('QUOTATION', prisma);
+    });
+
+    it('drops stale mismatched contactId on fresh quote when proposer customerName does not match the contact', async () => {
+      prisma.contact.findFirst.mockResolvedValueOnce({
+        id: 'cont-urooj',
+        firstName: 'Urooj',
+        lastName: 'Inamdar',
+      });
+      contactsService.create.mockResolvedValueOnce({ id: 'cont-shireen' });
+      prisma.quotation.create.mockResolvedValue({
+        id: 'q-isolated-1',
+        quotationCode: 'QTN-2026-000099',
+        totalPremium: 11800,
+        workflowState: 'READY_FOR_PROPOSAL',
+        status: 'DRAFT',
+        createdAt: new Date(),
+      });
+
+      await command.execute(
+        {
+          vehicleCategory: 'BIKE',
+          policyType: 'PACKAGE',
+          insurerName: 'HDFC ERGO',
+          contactId: 'cont-urooj',
+          proposerDetails: {
+            customerName: 'SHIREENBANU SHAIKH',
+            mobileNumber: '9632342375',
+          },
+        } as any,
+        mockUser,
+      );
+
+      expect(contactsService.create).toHaveBeenCalledWith(
+        expect.objectContaining({ firstName: 'SHIREENBANU', lastName: 'SHAIKH' }),
+        mockUser.id,
+      );
+      expect(prisma.quotation.create).toHaveBeenCalledWith(
+        expect.objectContaining({
+          data: expect.objectContaining({ contactId: 'cont-shireen' }),
+        }),
+      );
+    });
+  });
 });
 

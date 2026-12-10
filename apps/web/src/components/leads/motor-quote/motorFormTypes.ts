@@ -48,6 +48,7 @@ export interface ProposerDetails {
   pincode: string;               // Y
   panNumber: string;             // Y — KYC mandatory
   relationshipManager: string;   // Y — Auto-mapped to logged-in user
+  isOldCustomer?: boolean;
 }
 
 // ------------------------------------------------------------------
@@ -387,6 +388,9 @@ export interface SavedMotorQuote {
   policyEndDate?: string;
   status: string;
   workflowState?: string;
+  motorWorkflowState?: string | null;
+  issuanceStatus?: string | null;
+  insurerId?: string | null;
   createdAt: string;
   updatedAt?: string;
   customerName?: string;
@@ -396,9 +400,29 @@ export interface SavedMotorQuote {
   leadId?: string;
   caseId?: string;
   renewalOfPolicyId?: string;
+  agentId?: string | null;
+  agent?: {
+    id?: string;
+    agentCode?: string | null;
+    user?: {
+      id?: string;
+      employeeCode?: string | null;
+      firstName?: string | null;
+      lastName?: string | null;
+      email?: string | null;
+      phone?: string | null;
+    } | null;
+  } | null;
+  agentExternalCode?: {
+    id?: string;
+    externalCode?: string | null;
+    codeSystem?: string | null;
+  } | null;
+  motorMetadata?: Record<string, any> | null;
   backOfficeSubmittedAt?: string | null;
   proposalStatus?: string;
   paymentRecord?: PaymentRecord;
+  motorPaymentRecord?: PaymentRecord | null;
   motorDocuments?: Array<{
     id: string;
     documentId: string;

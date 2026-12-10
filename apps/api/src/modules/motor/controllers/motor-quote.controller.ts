@@ -170,7 +170,7 @@ export class MotorQuoteController {
   }
 
   @Post(':id/issue')
-  @Roles(RoleType.ADMIN, RoleType.BACK_OFFICE)
+  @Roles(RoleType.ADMIN, RoleType.BACK_OFFICE, RoleType.AGENT)
   async issuePolicy(
     @Param('id') quoteId: string,
     @Body() dto: IssueMotorPolicyDto,

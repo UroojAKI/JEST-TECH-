@@ -3,10 +3,11 @@
 import React, { useRef, useState } from 'react';
 import Link from 'next/link';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { canUserSubmitToBackOffice } from '../../repositories/quotations.repository';
+import { canUserSubmitToBackOffice, canQuotationRecordPayment } from '../../repositories/quotations.repository';
 import { toast } from 'sonner';
 import {
   AlertCircle,
+  ArrowLeft,
   CheckCircle2,
   Clock,
   Edit3,
@@ -20,17 +21,23 @@ import {
   UserCheck,
   Wallet,
   X,
+  Building2,
 } from 'lucide-react';
 import { useAuthStore } from '../../store/auth-store';
 import { Address } from '../../types';
 import { apiClient } from '../../lib/api-client';
+import { useInsurers } from '../../hooks/useInsurers';
+import { usePincodeLookup } from '../../hooks/usePincodeLookup';
 import { healthApiError, healthQuotationRepository } from '../../repositories/health-quotation.repository';
+import { AgentSelector } from '../agents/AgentSelector';
 import {
+  INDEMNITY_TYPE_OPTIONS,
   NOMINEE_RELATIONS,
   PLAN_CATEGORIES,
   POLICY_FORMS,
   RELATIONS,
   RIDERS,
+  ROOM_RENT_OPTIONS,
   TENURES,
   WAITING_PERIODS,
   inr,
@@ -180,7 +187,21 @@ export function HealthCaseWorkspace({ caseId }: { caseId: string }) {
   });
 
   if (caseQuery.isLoading) return <div className="p-8 text-center text-xs text-muted-foreground animate-pulse">Loading Health proposal...</div>;
-  if (caseQuery.isError || !caseQuery.data) return <div className="p-8 text-center text-xs text-rose-500">Health proposal not found.</div>;
+  if (caseQuery.isError || !caseQuery.data) {
+    return (
+      <div className="max-w-5xl mx-auto space-y-5">
+        <div>
+          <Link
+            href="/sales/health-quotations"
+            className="inline-flex items-center gap-1.5 text-xs font-bold text-muted-foreground hover:text-foreground transition-colors"
+          >
+            <ArrowLeft className="h-3.5 w-3.5" /> Back to Health Proposals
+          </Link>
+        </div>
+        <div className="p-8 text-center text-xs text-rose-500">Health proposal not found.</div>
+      </div>
+    );
+  }
 
   const hc = caseQuery.data;
   const checklist = checklistQuery.data;
@@ -191,16 +212,6 @@ export function HealthCaseWorkspace({ caseId }: { caseId: string }) {
   const paymentStatus = paymentRecord?.status || 'NOT_DONE';
 
   const handleIssuePolicy = (quotationId: string, quoteCode?: string) => {
-    const hasPan = Boolean(hc.contact?.panNumber);
-    const hasAadhaar = Boolean(hc.contact?.aadhaarNumber);
-
-    if (!hasPan || !hasAadhaar) {
-      const missing = !hasPan && !hasAadhaar ? 'PAN and Aadhaar numbers' : !hasPan ? 'PAN number' : 'Aadhaar number';
-      toast.error(`Customer ${missing} required before issuing Health policy. Please update leftover KYC entries.`);
-      setEditDetailsModalOpen(true);
-      return;
-    }
-
     if (confirm(`Confirm issuance of official Health Policy for quotation ${quoteCode || quotationId}?`)) {
       issuePolicyMutation.mutate(quotationId);
     }
@@ -223,6 +234,14 @@ export function HealthCaseWorkspace({ caseId }: { caseId: string }) {
 
   return (
     <div className="max-w-5xl mx-auto space-y-5">
+      <div>
+        <Link
+          href="/sales/health-quotations"
+          className="inline-flex items-center gap-1.5 text-xs font-bold text-muted-foreground hover:text-foreground transition-colors"
+        >
+          <ArrowLeft className="h-3.5 w-3.5" /> Back to Health Proposals
+        </Link>
+      </div>
       <div className="p-5 rounded-2xl border bg-card flex flex-wrap items-start justify-between gap-4">
         <div className="flex items-center gap-3">
           <div className="p-3 rounded-xl bg-primary/10 text-primary">
@@ -231,8 +250,9 @@ export function HealthCaseWorkspace({ caseId }: { caseId: string }) {
           <div>
             <h1 className="text-lg font-black">{hc.caseCode}</h1>
             <p className="text-xs text-muted-foreground">
-              {labelOf(PLAN_CATEGORIES, hc.planCategory)} • {labelOf(POLICY_FORMS, hc.policyForm)} • {hc.contact?.firstName} {hc.contact?.lastName}
+              {labelOf(PLAN_CATEGORIES, hc.planCategory)} • {labelOf(POLICY_FORMS, hc.policyForm)} • {`${(hc.customerSnapshot as any)?.firstName || hc.contact?.firstName || ''} ${(hc.customerSnapshot as any)?.lastName ?? hc.contact?.lastName ?? ''}`.trim()}
               {hc.lead ? ` • ${hc.lead.leadCode}` : ''}
+              {hc.agent ? ` • Agent: ${hc.agent?.user ? `${hc.agent.user.firstName} ${hc.agent.user.lastName}` : hc.agent?.agentCode || 'Assigned'}` : ''}
             </p>
           </div>
         </div>
@@ -260,11 +280,19 @@ export function HealthCaseWorkspace({ caseId }: { caseId: string }) {
                     </button>
                   )}
                 </div>
+              ) : paymentStatus === 'UNDER_PROCESS' && canQuotationRecordPayment(selectedQuote) ? (
+                <button
+                  type="button"
+                  onClick={() => openPaymentModal(selectedQuote)}
+                  className="px-3 py-1.5 rounded-xl text-[11px] font-bold bg-amber-500/15 text-amber-700 border border-amber-500/30 hover:bg-amber-500/20 flex items-center gap-1 transition"
+                >
+                  <Clock className="h-3.5 w-3.5" /> Payment Under Verification
+                </button>
               ) : paymentStatus === 'UNDER_PROCESS' ? (
                 <span className="px-3 py-1 rounded-full text-[11px] font-black bg-amber-500/10 text-amber-600 border border-amber-500/20 flex items-center gap-1">
                   <Clock className="h-3.5 w-3.5" /> Payment Under Verification
                 </span>
-              ) : (
+              ) : canQuotationRecordPayment(selectedQuote) ? (
                 <button
                   type="button"
                   onClick={() => openPaymentModal(selectedQuote)}
@@ -272,6 +300,10 @@ export function HealthCaseWorkspace({ caseId }: { caseId: string }) {
                 >
                   <Wallet className="h-3.5 w-3.5" /> Record Payment
                 </button>
+              ) : (
+                <span className="px-3 py-1 rounded-full text-[11px] font-bold bg-muted text-muted-foreground border">
+                  {selectedQuote.backOfficeSubmittedAt ? 'Awaiting Back Office Approval' : 'Submit to Back Office First'}
+                </span>
               )}
             </>
           )}
@@ -366,11 +398,16 @@ export function HealthCaseWorkspace({ caseId }: { caseId: string }) {
 
           <div className="space-y-0.5">
             <div className="font-bold text-foreground text-sm">
-              {hc.contact?.firstName} {hc.contact?.lastName}
+              {`${(hc.customerSnapshot as any)?.firstName || hc.contact?.firstName || ''} ${(hc.customerSnapshot as any)?.lastName ?? hc.contact?.lastName ?? ''}`.trim()}
             </div>
             <div className="text-muted-foreground text-[11px] flex items-center gap-2 flex-wrap">
               {hc.contact?.phone && <span>📞 {hc.contact.phone}</span>}
               {hc.contact?.email && <span>✉️ {hc.contact.email}</span>}
+              {hc.agent && (
+                <span className="font-semibold text-primary">
+                  👤 Agent: {hc.agent?.user ? `${hc.agent.user.firstName} ${hc.agent.user.lastName}` : hc.agent?.agentCode || 'Assigned'}
+                </span>
+              )}
             </div>
           </div>
 
@@ -465,7 +502,8 @@ export function HealthCaseWorkspace({ caseId }: { caseId: string }) {
           </p>
           {hc.planDetails?.planName && (
             <p>
-              <span className="text-muted-foreground">Plan:</span> <b>{hc.planDetails.planName}</b> ({hc.planDetails.uin})
+              <span className="text-muted-foreground">Plan:</span> <b>{hc.planDetails.planName}</b>
+              {hc.planDetails.uin ? ` (${hc.planDetails.uin})` : ''}
             </p>
           )}
           {hc.planDetails?.sumInsured && (
@@ -536,130 +574,109 @@ export function HealthCaseWorkspace({ caseId }: { caseId: string }) {
           </div>
         )}
 
-        <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
-          {hc.quotations.map((q: any) => {
-            const p = q.healthMetadata?.premium ?? {};
-            const files = (checklist?.quoteDocuments ?? []).filter((d: any) => d.quotationId === q.id);
-            const selected = hc.selectedQuoteId === q.id;
-            return (
-              <div key={q.id} className={`p-4 rounded-xl border space-y-2 text-xs ${selected ? 'border-emerald-500 bg-emerald-500/5' : ''}`}>
-                <div className="flex justify-between">
-                  <div>
-                    <div className="font-black text-sm">{q.insurerName}</div>
-                    <div className="text-muted-foreground">
-                      {q.healthMetadata?.planName} • {q.quotationCode}
-                    </div>
-                  </div>
-                  {selected && (
-                    <span className="flex items-center gap-1 text-emerald-600 font-black">
-                      <CheckCircle2 className="h-4 w-4" /> Selected
-                    </span>
-                  )}
-                </div>
-                <dl className="grid grid-cols-2 gap-x-3 gap-y-1">
-                  <dt className="text-muted-foreground">Sum insured</dt>
-                  <dd className="font-bold text-right">{inr(q.sumInsured)}</dd>
-                  <dt className="text-muted-foreground">Base premium</dt>
-                  <dd className="font-bold text-right">{inr(p.basePremium)}</dd>
-                  <dt className="text-muted-foreground">Rider premium</dt>
-                  <dd className="font-bold text-right">{inr(p.riderPremium)}</dd>
-                  <dt className="text-muted-foreground">GST ({p.gstRate !== undefined ? Math.round(p.gstRate * 100) : 18}%)</dt>
-                  <dd className="font-bold text-right">{inr(p.gstAmount)}</dd>
-                  <dt className="text-muted-foreground">Total premium</dt>
-                  <dd className="font-black text-right">{inr(p.totalPremium)}</dd>
-                  <dt className="text-muted-foreground">Commission ({p.commissionPercent ?? 0}%)</dt>
-                  <dd className="font-bold text-right">{inr(p.commissionAmount)}</dd>
-                  <dt className="text-muted-foreground">Net payable</dt>
-                  <dd className="font-bold text-right">{inr(p.netPayable)}</dd>
-                </dl>
-                {(q.healthMetadata?.riders ?? []).length > 0 && (
-                  <p className="text-muted-foreground">
-                    Riders: {q.healthMetadata.riders.map((r: any) => `${labelOf(RIDERS, r.rider)} (${inr(r.premium)})`).join(', ')}
-                  </p>
-                )}
-                <div className="space-y-1">
-                  {files.map((f: any) => (
-                    <div key={f.id} className="flex items-center gap-1 text-[11px]">
-                      <FileText className="h-3.5 w-3.5 text-primary" /> {f.document?.originalFileName}
-                      <span className={`ml-auto px-2 rounded-full ${statusStyle[f.verificationStatus === 'VERIFIED' ? 'VERIFIED' : 'UPLOADED']}`}>
-                        {f.verificationStatus}
+        <div className="overflow-x-auto rounded-xl border bg-card shadow-xs">
+          <table className="w-full min-w-[980px] text-xs">
+            <thead className="bg-muted/60 text-muted-foreground">
+              <tr className="text-left">
+                <th className="px-3 py-3 font-semibold">Insurer / Quote</th>
+                <th className="px-3 py-3 font-semibold">Cover / Plan</th>
+                <th className="px-3 py-3 text-right font-semibold">Sum Insured</th>
+                <th className="px-3 py-3 text-right font-semibold">Base Premium</th>
+                <th className="px-3 py-3 text-right font-semibold">Riders</th>
+                <th className="px-3 py-3 text-right font-semibold">GST</th>
+                <th className="px-3 py-3 text-right font-semibold">Total Premium</th>
+                <th className="px-3 py-3 font-semibold">Status</th>
+                <th className="px-3 py-3 font-semibold">Actions</th>
+              </tr>
+            </thead>
+            <tbody className="divide-y">
+              {hc.quotations.map((q: any) => {
+                const p = q.healthMetadata?.premium ?? {};
+                const files = (checklist?.quoteDocuments ?? []).filter((d: any) => d.quotationId === q.id);
+                const selected = hc.selectedQuoteId === q.id;
+                const submitted = Boolean(q.backOfficeSubmittedAt);
+                return (
+                  <tr key={q.id} className={`hover:bg-muted/30 ${selected ? 'bg-emerald-500/[0.04]' : ''}`}>
+                    <td className="px-3 py-3">
+                      <div className="font-semibold text-foreground flex items-center gap-1.5">
+                        <Building2 className="h-3.5 w-3.5 text-primary shrink-0" />
+                        <span>{q.insurerName || 'Insurer not recorded'}</span>
+                      </div>
+                      <div className="font-mono text-[10px] text-muted-foreground">{q.quotationCode}</div>
+                      {files.length > 0 && (
+                        <div className="flex items-center gap-1 text-[10px] text-muted-foreground mt-1">
+                          <FileText className="h-3 w-3 text-primary" />
+                          <span>{files.length} document{files.length === 1 ? '' : 's'}</span>
+                        </div>
+                      )}
+                    </td>
+                    <td className="px-3 py-3">
+                      <div className="font-medium text-foreground">{q.healthMetadata?.planName || q.productType || 'Health Plan'}</div>
+                      <div className="flex flex-wrap items-center gap-1 mt-1">
+                        {q.healthMetadata?.indemnityType && (
+                          <span className="px-1.5 py-0.5 rounded text-[9px] font-semibold bg-sky-500/10 text-sky-700 dark:text-sky-300 border border-sky-500/20">
+                            {labelOf(INDEMNITY_TYPE_OPTIONS, q.healthMetadata.indemnityType)}
+                          </span>
+                        )}
+                        {q.healthMetadata?.roomRentCategory && (
+                          <span className="px-1.5 py-0.5 rounded text-[9px] font-semibold bg-purple-500/10 text-purple-700 dark:text-purple-300 border border-purple-500/20">
+                            {labelOf(ROOM_RENT_OPTIONS, q.healthMetadata.roomRentCategory)}
+                          </span>
+                        )}
+                      </div>
+                    </td>
+                    <td className="px-3 py-3 text-right tabular-nums font-medium">
+                      {inr(q.sumInsured)}
+                    </td>
+                    <td className="px-3 py-3 text-right tabular-nums text-muted-foreground">
+                      {inr(p.basePremium)}
+                    </td>
+                    <td className="px-3 py-3 text-right tabular-nums text-muted-foreground">
+                      {inr(p.riderPremium)}
+                    </td>
+                    <td className="px-3 py-3 text-right tabular-nums text-muted-foreground">
+                      {inr(p.gstAmount)}
+                    </td>
+                    <td className="px-3 py-3 text-right font-bold tabular-nums text-foreground">
+                      {inr(p.totalPremium || q.totalPremium)}
+                    </td>
+                    <td className="px-3 py-3">
+                      <span className={`inline-flex rounded-full border px-2 py-0.5 text-[10px] font-semibold ${
+                        selected ? 'bg-emerald-500/10 text-emerald-600 border-emerald-500/30 font-bold' : 'bg-muted text-foreground'
+                      }`}>
+                        {selected ? 'SELECTED' : String(q.status || 'DRAFT').replaceAll('_', ' ')}
                       </span>
-                    </div>
-                  ))}
-                </div>
-                {selected && (
-                  <div className="pt-2 border-t space-y-2">
-                    {q.motorPaymentRecord?.status === 'PAID' ? (
-                      <div className="p-2.5 rounded-xl bg-emerald-500/10 border border-emerald-500/20 text-emerald-700 space-y-1">
-                        <div className="flex items-center justify-between font-bold">
-                          <span className="flex items-center gap-1">
-                            <CheckCircle2 className="h-3.5 w-3.5 text-emerald-600" /> Premium Paid & Reconciled
+                      {submitted && <div className="mt-0.5 text-[10px] text-emerald-700 font-medium">Sent to Back Office</div>}
+                    </td>
+                    <td className="px-3 py-3">
+                      <div className="flex flex-wrap items-center gap-1.5">
+                        <UploadButton
+                          label="Upload Quote"
+                          busy={uploadingKey === q.id}
+                          onFile={(file) => upload(q.id, file, 'QUOTE_DOCUMENT', q.id)}
+                        />
+                        {hc.status === 'QUOTED' && !selected && (
+                          <button
+                            type="button"
+                            disabled={selectMutation.isPending}
+                            onClick={() => selectMutation.mutate(q.id)}
+                            className="cursor-pointer rounded border border-primary text-primary hover:bg-primary hover:text-primary-foreground px-2.5 py-1 text-[11px] font-bold transition-all disabled:opacity-50"
+                          >
+                            Select
+                          </button>
+                        )}
+                        {selected && (
+                          <span className="flex items-center gap-1 text-[11px] font-bold text-emerald-600">
+                            <CheckCircle2 className="h-3.5 w-3.5" /> Winning
                           </span>
-                          <span className="font-mono">{inr(Number(q.motorPaymentRecord.amount))}</span>
-                        </div>
-                        <div className="text-[10px] text-muted-foreground flex flex-wrap gap-x-2">
-                          <span>Mode: <b>{q.motorPaymentRecord.paymentMethod}</b></span>
-                          <span>Ref: <b className="font-mono">{q.motorPaymentRecord.referenceNumber}</b></span>
-                          {q.motorPaymentRecord.paidAt && (
-                            <span>Date: <b>{new Date(q.motorPaymentRecord.paidAt).toLocaleDateString('en-IN')}</b></span>
-                          )}
-                        </div>
+                        )}
                       </div>
-                    ) : q.motorPaymentRecord?.status === 'UNDER_PROCESS' ? (
-                      <div className="p-2.5 rounded-xl bg-amber-500/10 border border-amber-500/20 text-amber-700 space-y-1">
-                        <div className="flex items-center justify-between font-bold">
-                          <span className="flex items-center gap-1">
-                            <Clock className="h-3.5 w-3.5 text-amber-600" /> Payment Under Verification
-                          </span>
-                          <span className="font-mono">{inr(Number(q.motorPaymentRecord.amount))}</span>
-                        </div>
-                        <div className="text-[10px] text-muted-foreground flex flex-wrap gap-x-2">
-                          <span>Mode: <b>{q.motorPaymentRecord.paymentMethod}</b></span>
-                          <span>Ref: <b className="font-mono">{q.motorPaymentRecord.referenceNumber}</b></span>
-                        </div>
-                      </div>
-                    ) : (
-                      <div className="p-2.5 rounded-xl bg-rose-500/10 border border-rose-500/20 text-rose-700 flex items-center justify-between">
-                        <span className="flex items-center gap-1 font-bold">
-                          <AlertCircle className="h-3.5 w-3.5 text-rose-600" /> Payment Pending
-                        </span>
-                        <span className="text-[10px] text-muted-foreground">Due: {inr(p.totalPremium || q.totalPremium)}</span>
-                      </div>
-                    )}
-                    <button
-                      type="button"
-                      onClick={() => openPaymentModal(q)}
-                      className="w-full flex items-center justify-center gap-1.5 px-3 py-1.5 rounded-lg bg-primary text-primary-foreground text-xs font-bold hover:bg-primary/90 transition shadow-sm"
-                    >
-                      <Wallet className="h-3.5 w-3.5" />
-                      {q.motorPaymentRecord?.status === 'PAID'
-                        ? (isBackOfficeOrAdmin ? 'Update Reconciled Payment' : 'View Payment Details')
-                        : q.motorPaymentRecord?.status === 'UNDER_PROCESS'
-                          ? (isBackOfficeOrAdmin ? 'Verify & Mark Paid' : 'Update Payment Details')
-                          : 'Record Payment'}
-                    </button>
-                  </div>
-                )}
-                <div className="flex gap-2 pt-1">
-                  <UploadButton
-                    label="Upload Quote"
-                    busy={uploadingKey === q.id}
-                    onFile={(file) => upload(q.id, file, 'QUOTE_DOCUMENT', q.id)}
-                  />
-                  {hc.status === 'QUOTED' && (
-                    <button
-                      type="button"
-                      disabled={selectMutation.isPending}
-                      onClick={() => selectMutation.mutate(q.id)}
-                      className="px-3 py-1.5 rounded-lg bg-primary text-primary-foreground text-[11px] font-bold disabled:opacity-50"
-                    >
-                      Select this quote
-                    </button>
-                  )}
-                </div>
-              </div>
-            );
-          })}
+                    </td>
+                  </tr>
+                );
+              })}
+            </tbody>
+          </table>
         </div>
       </div>
 
@@ -704,18 +721,26 @@ export function HealthCaseWorkspace({ caseId }: { caseId: string }) {
                   Issue Health Policy
                 </button>
               )}
-              <button
-                type="button"
-                onClick={() => openPaymentModal(selectedQuote)}
-                className="flex items-center gap-1.5 px-4 py-2 rounded-xl bg-primary text-primary-foreground text-xs font-bold hover:bg-primary/90 transition shadow-sm"
-              >
-                <Wallet className="h-4 w-4" />
-                {paymentStatus === 'PAID'
-                  ? (isBackOfficeOrAdmin ? 'Update Reconciled Payment' : 'View Payment Record')
-                  : paymentStatus === 'UNDER_PROCESS'
+              {canQuotationRecordPayment(selectedQuote) ? (
+                <button
+                  type="button"
+                  onClick={() => openPaymentModal(selectedQuote)}
+                  className="flex items-center gap-1.5 px-4 py-2 rounded-xl bg-primary text-primary-foreground text-xs font-bold hover:bg-primary/90 transition shadow-sm"
+                >
+                  <Wallet className="h-4 w-4" />
+                  {paymentStatus === 'UNDER_PROCESS'
                     ? (isBackOfficeOrAdmin ? 'Verify & Confirm Paid' : 'Update Payment Details')
                     : 'Record Payment'}
-              </button>
+                </button>
+              ) : paymentStatus === 'PAID' ? (
+                <span className="px-3 py-2 rounded-xl bg-emerald-500/10 text-emerald-700 border border-emerald-500/20 text-xs font-bold flex items-center gap-1.5">
+                  <CheckCircle2 className="h-4 w-4" /> Payment Recorded
+                </span>
+              ) : (
+                <span className="px-3 py-2 rounded-xl bg-muted text-muted-foreground border text-xs font-medium">
+                  {selectedQuote.backOfficeSubmittedAt ? 'Awaiting Back Office Approval' : 'Send to Back Office First'}
+                </span>
+              )}
             </div>
           </div>
 
@@ -881,7 +906,8 @@ function RecordPaymentModal({
         <form
           onSubmit={(e) => {
             e.preventDefault();
-            if (!form.referenceNumber?.trim()) {
+            const isCash = form.paymentMethod === 'CASH';
+            if (!isCash && !form.referenceNumber?.trim()) {
               toast.error('Please enter the transaction reference / UTR number');
               return;
             }
@@ -889,10 +915,11 @@ function RecordPaymentModal({
               toast.error('Please enter a valid payment amount');
               return;
             }
+            const cleanRef = form.referenceNumber?.trim();
             onSubmit({
               amount: Number(form.amount),
               paymentMethod: form.paymentMethod,
-              referenceNumber: form.referenceNumber.trim(),
+              referenceNumber: cleanRef || (isCash ? undefined : ''),
               status: form.status,
               notes: form.notes?.trim() || undefined,
             });
@@ -958,18 +985,29 @@ function RecordPaymentModal({
 
           <div>
             <label className="block font-black text-[11px] mb-1">
-              Transaction Reference / UTR / Cheque No. <span className="text-rose-500">*</span>
+              Transaction Reference / UTR / Cheque No.{' '}
+              {form.paymentMethod === 'CASH' ? (
+                <span className="text-muted-foreground font-normal">(Optional for Cash Deposit)</span>
+              ) : (
+                <span className="text-rose-500">*</span>
+              )}
             </label>
             <input
               type="text"
               value={form.referenceNumber}
               onChange={(e) => setForm({ ...form, referenceNumber: e.target.value })}
               className={inputCls}
-              placeholder="e.g. UTR / Bank Reference No / UPI Ref ID"
-              required
+              placeholder={
+                form.paymentMethod === 'CASH'
+                  ? 'e.g. Receipt No / Slip No (Optional)'
+                  : 'e.g. UTR / Bank Reference No / UPI Ref ID'
+              }
+              required={form.paymentMethod !== 'CASH'}
             />
             <p className="text-[10px] text-muted-foreground mt-1">
-              Used for audit trail and finance bank reconciliation.
+              {form.paymentMethod === 'CASH'
+                ? 'Optional for Cash deposits. A cash receipt reference will be auto-generated if left blank.'
+                : 'Used for audit trail and finance bank reconciliation.'}
             </p>
           </div>
 
@@ -1066,11 +1104,24 @@ function EditLeftoverDetailsModal({
     state: addr.state || '',
     pincode: addr.pincode || '',
   });
+  const [assignedAgentId, setAssignedAgentId] = useState<string>(healthCase.agentId || healthCase.agent?.id || '');
+
+  const {
+    isLoading: isPincodeLoading,
+    infoMessage: pincodeInfoMessage,
+    isKarnataka: isPincodeKarnataka,
+    lookupPincode,
+  } = usePincodeLookup({
+    onAutoPopulate: ({ city, state }) => {
+      setForm((prev) => ({ ...prev, city, state }));
+    },
+  });
 
   React.useEffect(() => {
     if (isOpen) {
       const contactObj = healthCase.contact || {};
       const addrObj = (healthCase.addressSnapshot as any) || {};
+      setAssignedAgentId(healthCase.agentId || healthCase.agent?.id || '');
       setForm({
         panNumber: isMaskedPii(contactObj.panNumber) ? '' : contactObj.panNumber || '',
         aadhaarNumber: isMaskedPii(contactObj.aadhaarNumber) ? '' : contactObj.aadhaarNumber || '',
@@ -1155,6 +1206,7 @@ function EditLeftoverDetailsModal({
       occupation: form.occupation.trim() || undefined,
       annualIncome: form.annualIncome ? Number(form.annualIncome) : undefined,
       ...(addressPayload ? { address: addressPayload } : {}),
+      agentId: assignedAgentId || undefined,
     };
 
     onSubmit(payload);
@@ -1338,14 +1390,35 @@ function EditLeftoverDetailsModal({
               </div>
               <div>
                 <label className="block font-bold text-[11px] mb-1">Pincode</label>
-                <input
-                  type="text"
-                  maxLength={6}
-                  value={form.pincode}
-                  onChange={(e) => setForm({ ...form, pincode: e.target.value.replace(/\D/g, '').slice(0, 6) })}
-                  className={inputCls}
-                  placeholder="6-digit PIN"
-                />
+                <div className="relative">
+                  <input
+                    type="text"
+                    maxLength={6}
+                    value={form.pincode}
+                    onChange={(e) => {
+                      const val = e.target.value.replace(/\D/g, '').slice(0, 6);
+                      setForm({ ...form, pincode: val });
+                      lookupPincode(val);
+                    }}
+                    className={inputCls}
+                    placeholder="6-digit PIN"
+                  />
+                  {isPincodeLoading && (
+                    <div className="absolute right-2.5 top-2.5">
+                      <Loader2 className="w-3.5 h-3.5 animate-spin text-primary" />
+                    </div>
+                  )}
+                </div>
+                {pincodeInfoMessage && (
+                  <p className="text-[10px] text-amber-600 dark:text-amber-400 mt-1 leading-tight">
+                    {pincodeInfoMessage}
+                  </p>
+                )}
+                {isPincodeKarnataka && (
+                  <p className="text-[10px] text-emerald-600 dark:text-emerald-400 mt-1 leading-tight font-medium">
+                    ✓ Karnataka PIN code detected. City & State auto-populated.
+                  </p>
+                )}
               </div>
             </div>
           </div>
@@ -1381,6 +1454,18 @@ function EditLeftoverDetailsModal({
             </div>
           </div>
 
+          {/* Section 6: Agent Assignment */}
+          <div className="space-y-2 pt-2 border-t">
+            <span className="font-black text-[11px] text-muted-foreground uppercase tracking-wider">
+              Agent Assignment
+            </span>
+            <AgentSelector
+              value={assignedAgentId}
+              onChange={(id) => setAssignedAgentId(id)}
+              label="Assigned Agent"
+            />
+          </div>
+
           <div className="pt-3 flex items-center justify-end gap-2 border-t">
             <button
               type="button"
@@ -1406,12 +1491,18 @@ function EditLeftoverDetailsModal({
 }
 
 function AddQuoteForm({ healthCase, onCancel, onSaved }: { healthCase: any; onCancel: () => void; onSaved: () => void }) {
+  const { activeInsurers, isLoading: insurersLoading } = useInsurers();
   const isRenewal = healthCase.policyForm === 'RENEWAL_PORTABILITY';
+  const isIndemnityPlan = ['INDIVIDUAL', 'FAMILY_FLOATER', 'SENIOR_CITIZEN', 'TOP_UP'].includes(healthCase.planCategory);
+  const isPersonalAccident = healthCase.planCategory === 'PERSONAL_ACCIDENT';
   const [form, setForm] = useState({
+    insurerId: '',
     insurerName: '',
     planName: healthCase.planDetails?.planName ?? '',
     uin: healthCase.planDetails?.uin ?? '',
     sumInsured: String(healthCase.planDetails?.sumInsured ?? ''),
+    indemnityType: healthCase.planDetails?.indemnityType ?? (isIndemnityPlan ? 'INDEMNITY' : ''),
+    roomRentCategory: healthCase.planDetails?.roomRentCategory ?? (isIndemnityPlan ? 'NO_CAPPING' : ''),
     policyTenureYears: '1',
     basePremium: '',
     gstPercent: '18',
@@ -1436,12 +1527,14 @@ function AddQuoteForm({ healthCase, onCancel, onSaved }: { healthCase: any; onCa
 
   const save = async () => {
     const missing = [
-      !form.insurerName && 'Insurer',
+      !form.insurerName && !form.insurerId && 'Insurer',
       !form.planName && 'Plan name',
-      !form.uin && 'UIN',
+      !isPersonalAccident && !form.uin && 'UIN',
       !form.sumInsured && 'Sum insured',
+      isIndemnityPlan && !form.indemnityType && 'Plan type',
+      isIndemnityPlan && !form.roomRentCategory && 'Room rent category',
       form.basePremium === '' && 'Base premium',
-      !isRenewal && !form.waitingPeriod && 'Waiting period',
+      !isRenewal && !isPersonalAccident && !form.waitingPeriod && 'Waiting period',
       form.commissionPercent === '' && 'Commission / Discount %',
       riders.some((r) => !r.rider || !r.sumInsured || r.premium === '') && 'Rider details',
     ].filter(Boolean);
@@ -1453,10 +1546,13 @@ function AddQuoteForm({ healthCase, onCancel, onSaved }: { healthCase: any; onCa
     setSaving(true);
     try {
       await healthQuotationRepository.addQuote(healthCase.id, {
+        ...(form.insurerId ? { insurerId: form.insurerId } : {}),
         insurerName: form.insurerName,
         planName: form.planName,
-        uin: form.uin,
+        ...(form.uin ? { uin: form.uin } : {}),
         sumInsured: Number(form.sumInsured),
+        ...(form.indemnityType ? { indemnityType: form.indemnityType } : {}),
+        ...(form.roomRentCategory ? { roomRentCategory: form.roomRentCategory } : {}),
         policyTenureYears: Number(form.policyTenureYears),
         basePremium: Number(form.basePremium),
         medicalCheckupRequired: form.medicalCheckupRequired,
@@ -1484,16 +1580,71 @@ function AddQuoteForm({ healthCase, onCancel, onSaved }: { healthCase: any; onCa
       <h3 className="font-black text-sm">New Quote — {isRenewal ? 'Renewal / Portability' : 'New Policy'}</h3>
       <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
         <FieldLabel label="Insurer" required>
-          <input className={inputCls} value={form.insurerName} onChange={set('insurerName')} />
+          <select
+            className={inputCls}
+            value={form.insurerId}
+            onChange={(e) => {
+              const selected = activeInsurers.find((ins) => ins.id === e.target.value);
+              setForm({
+                ...form,
+                insurerId: e.target.value,
+                insurerName: selected ? selected.name : '',
+              });
+            }}
+          >
+            <option value="">{insurersLoading ? 'Loading partner insurers...' : '— Select Partner Insurer —'}</option>
+            {activeInsurers.map((ins) => (
+              <option key={ins.id} value={ins.id}>
+                {ins.name}
+              </option>
+            ))}
+          </select>
         </FieldLabel>
         <FieldLabel label="Plan Name" required>
           <input className={inputCls} value={form.planName} onChange={set('planName')} />
         </FieldLabel>
-        <FieldLabel label="UIN" required hint="As filed with IRDAI">
-          <input className={inputCls} value={form.uin} onChange={set('uin')} />
+        <FieldLabel
+          label="UIN"
+          required={!isPersonalAccident}
+          hint={isPersonalAccident ? 'Optional for Personal Accident' : 'As filed with IRDAI'}
+        >
+          <input
+            className={inputCls}
+            value={form.uin}
+            onChange={set('uin')}
+            placeholder={isPersonalAccident ? 'Optional' : undefined}
+          />
         </FieldLabel>
         <FieldLabel label="Sum Insured" required>
           <input className={inputCls} type="number" min={0} value={form.sumInsured} onChange={set('sumInsured')} />
+        </FieldLabel>
+        <FieldLabel
+          label="Plan Type"
+          required={isIndemnityPlan}
+          hint={isIndemnityPlan ? 'Indemnity / Fixed Benefit' : 'Optional for benefit / misc plans'}
+        >
+          <select className={inputCls} value={form.indemnityType} onChange={set('indemnityType')}>
+            {!isIndemnityPlan && <option value="">-- Optional / None --</option>}
+            {INDEMNITY_TYPE_OPTIONS.map((o) => (
+              <option key={o.value} value={o.value}>
+                {o.label}
+              </option>
+            ))}
+          </select>
+        </FieldLabel>
+        <FieldLabel
+          label="Room Rent Category"
+          required={isIndemnityPlan}
+          hint={isIndemnityPlan ? 'Room rent limit or capping' : 'Optional for benefit / misc plans'}
+        >
+          <select className={inputCls} value={form.roomRentCategory} onChange={set('roomRentCategory')}>
+            {!isIndemnityPlan && <option value="">-- Optional / None --</option>}
+            {ROOM_RENT_OPTIONS.map((o) => (
+              <option key={o.value} value={o.value}>
+                {o.label}
+              </option>
+            ))}
+          </select>
         </FieldLabel>
         <FieldLabel label="Policy Tenure" required>
           <select className={inputCls} value={form.policyTenureYears} onChange={set('policyTenureYears')}>
@@ -1504,9 +1655,13 @@ function AddQuoteForm({ healthCase, onCancel, onSaved }: { healthCase: any; onCa
             ))}
           </select>
         </FieldLabel>
-        <FieldLabel label="Waiting Period Applicable" required={!isRenewal}>
+        <FieldLabel
+          label="Waiting Period Applicable"
+          required={!isRenewal && !isPersonalAccident}
+          hint={isPersonalAccident ? 'Optional for Personal Accident' : undefined}
+        >
           <select className={inputCls} value={form.waitingPeriod} onChange={set('waitingPeriod')}>
-            <option value="">-- Select --</option>
+            <option value="">{isPersonalAccident ? '-- Not Applicable / Optional --' : '-- Select --'}</option>
             {WAITING_PERIODS.map((o) => (
               <option key={o.value} value={o.value}>
                 {o.label}

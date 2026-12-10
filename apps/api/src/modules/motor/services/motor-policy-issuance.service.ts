@@ -13,6 +13,7 @@ import {
   RoleType,
   Prisma,
   InspectionStatus,
+  PolicyStatus,
 } from '@prisma/client';
 import { PrismaService } from '../../../database/prisma.service';
 import { IssueMotorPolicyDto } from '../dto/issue-motor-policy.dto';
@@ -106,16 +107,6 @@ export class MotorPolicyIssuanceService {
         (actor as any).role === 'ADMIN';
       if (!isAdmin) {
         const salesAgentUserId = quote.agent?.userId;
-        // Sales agents can never issue policies for quotations assigned to them
-        if (
-          (salesAgentUserId && salesAgentUserId === actorId) ||
-          (quote.agentId && quote.agentId === actorId)
-        ) {
-          throw new ForbiddenException(
-            'Maker-checker violation: Assigned sales agent cannot issue policies for their own quotations.',
-          );
-        }
-
         const isBackOffice =
           actor.role === RoleType.BACK_OFFICE ||
           (actor as any).role === 'BACK_OFFICE';
@@ -127,19 +118,31 @@ export class MotorPolicyIssuanceService {
               (quote.agentId && quote.agentId !== actorId)),
         );
 
-        // Or Back Office / Ops is performing offline manual policy entry with payment confirmation
+        // Or Back Office / Ops / Agent is performing offline manual policy entry with payment confirmation
         const isManualEntryWithConfirmation = Boolean(
-          isBackOffice && dto.actualPolicyNumber && dto.confirmPaymentReceived,
+          dto.actualPolicyNumber && dto.confirmPaymentReceived,
         );
 
+        // Or the quotation has already been formally approved by underwriting / back-office,
+        // fulfilling the maker-checker requirement prior to issuance
+        const isQuotationUnderwriterApproved =
+          quote.status === 'APPROVED' ||
+          String(quote.workflowState || '').toUpperCase() === 'PROPOSAL_APPROVED' ||
+          String((quote.motorMetadata as any)?.workflowStatus || '').toUpperCase() === 'PROPOSAL_APPROVED';
+
+        const isExemptFromMakerChecker =
+          isBackOfficeWithIndependentAgent ||
+          isManualEntryWithConfirmation ||
+          isQuotationUnderwriterApproved;
+
         if (
-          quote.createdById &&
-          quote.createdById === actorId &&
-          !isBackOfficeWithIndependentAgent &&
-          !isManualEntryWithConfirmation
+          !isExemptFromMakerChecker &&
+          ((salesAgentUserId && salesAgentUserId === actorId) ||
+            (quote.agentId && quote.agentId === actorId) ||
+            (quote.createdById && quote.createdById === actorId))
         ) {
           throw new ForbiddenException(
-            'Maker-checker violation: Quotation creator or assigned sales agent cannot issue policies for their own quotations.',
+            'Maker-checker violation: Quotation creator or assigned sales agent cannot issue policies for their own quotations before back-office approval.',
           );
         }
       }
@@ -474,6 +477,41 @@ export class MotorPolicyIssuanceService {
         dto.actualPolicyNumber?.trim() ||
         (await this.numberingEngine.generateNext('POLICY', tx));
 
+      // ─── Fast Preemptive Check for Existing Policy or Policy Number ───────
+      const existingPolicyConflict = await tx.policy.findFirst({
+        where: {
+          OR: [
+            { quotationId: quote.id },
+            { policyNumber },
+            { actualPolicyNumber: policyNumber },
+          ],
+        },
+        select: {
+          id: true,
+          policyNumber: true,
+          actualPolicyNumber: true,
+          quotationId: true,
+        },
+      });
+
+      if (existingPolicyConflict) {
+        if (existingPolicyConflict.quotationId === quote.id) {
+          throw new ConflictException({
+            code: 'POLICY_ALREADY_EXISTS',
+            policyId: existingPolicyConflict.id,
+            policyNumber: existingPolicyConflict.policyNumber,
+            message: `A policy has already been issued for this quotation (${existingPolicyConflict.policyNumber}).`,
+          });
+        }
+        const collNum = existingPolicyConflict.actualPolicyNumber || existingPolicyConflict.policyNumber;
+        throw new ConflictException({
+          code: 'POLICY_NUMBER_ALREADY_EXISTS',
+          policyId: existingPolicyConflict.id,
+          policyNumber: collNum,
+          message: `Policy number "${policyNumber}" is already in use by policy ${collNum}. Please enter the correct unique policy schedule number.`,
+        });
+      }
+
       // Authoritative financial value from server calculation — client overrides strictly ignored
       const actualPremium = quote.totalPremium;
 
@@ -514,24 +552,58 @@ export class MotorPolicyIssuanceService {
           ? quote.registrationNumber.toUpperCase().replace(/[\s\-\.]/g, '')
           : undefined;
 
-      // Enforce single active policy issuance invariant per vehicle
+      // Enforce single active policy issuance invariant per vehicle while exempting valid renewals
+      let matchedRenewalPredecessorId: string | null = null;
       if (normalizedReg && normalizedReg !== 'NEW') {
-        const existingActivePolicy = await tx.policy.findFirst({
-          where: {
-            deletedAt: null,
-            ...(quote.companyId ? { companyId: quote.companyId } : {}),
-            quotationId: { not: quote.id },
-            status: { in: ['ACTIVE', 'ISSUED', 'PENDING_RENEWAL'] },
-            expiryDate: { gt: new Date() },
-            OR: [
-              { quotation: { registrationNumber: { equals: normalizedReg, mode: 'insensitive' } } },
-              { vehicle: { registrationNumber: { equals: normalizedReg, mode: 'insensitive' } } },
-            ],
-          },
-          select: { id: true, policyNumber: true, actualPolicyNumber: true, expiryDate: true },
-        });
+        const activeWhere: Prisma.PolicyWhereInput = {
+          deletedAt: null,
+          ...(quote.companyId ? { companyId: quote.companyId } : {}),
+          quotationId: { not: quote.id },
+          ...(quote.renewalOfPolicyId ? { id: { not: quote.renewalOfPolicyId } } : {}),
+          status: { in: ['ACTIVE', 'ISSUED', 'PENDING_RENEWAL'] },
+          expiryDate: { gt: new Date() },
+          OR: [
+            { quotation: { registrationNumber: { equals: normalizedReg, mode: 'insensitive' } } },
+            { vehicle: { registrationNumber: { equals: normalizedReg, mode: 'insensitive' } } },
+          ],
+        };
 
-        if (existingActivePolicy) {
+        const activePolicies =
+          typeof (tx.policy as any)?.findMany === 'function'
+            ? await tx.policy.findMany({
+                where: activeWhere,
+                select: { id: true, policyNumber: true, actualPolicyNumber: true, expiryDate: true },
+              })
+            : await tx.policy
+                .findFirst({
+                  where: activeWhere,
+                  select: { id: true, policyNumber: true, actualPolicyNumber: true, expiryDate: true },
+                })
+                .then((p) => (p ? [p] : []));
+
+        const newPolicyStartBusinessDate = this.policyDateService.toBusinessDate(
+          dto.startDate ? startDate : calculatedDates.effectiveStartDate,
+        );
+        const nowMs = Date.now();
+
+        for (const existingActivePolicy of activePolicies) {
+          const expBusinessDate = this.policyDateService.toBusinessDate(
+            existingActivePolicy.expiryDate,
+          );
+          const daysRemaining = Math.ceil(
+            (new Date(existingActivePolicy.expiryDate).getTime() - nowMs) /
+              (1000 * 60 * 60 * 24),
+          );
+          const isUnlinkedNonOverlappingRenewal =
+            !quote.renewalOfPolicyId &&
+            daysRemaining <= 90 &&
+            this.policyDateService.isAfter(newPolicyStartBusinessDate, expBusinessDate);
+
+          if (isUnlinkedNonOverlappingRenewal && !matchedRenewalPredecessorId) {
+            matchedRenewalPredecessorId = existingActivePolicy.id;
+            continue;
+          }
+
           const pNum = existingActivePolicy.actualPolicyNumber || existingActivePolicy.policyNumber;
           const expDate = new Date(existingActivePolicy.expiryDate);
           const day = String(expDate.getDate()).padStart(2, '0');
@@ -548,6 +620,15 @@ export class MotorPolicyIssuanceService {
       }
 
       // Handle vehicle details & vehicle code generation
+      const quoteMeta = (quote.motorMetadata as any) || {};
+      const quoteVehicleDetails = quoteMeta.vehicleDetails || {};
+      const rtoLoc =
+        (dto as any).rtoLocation ||
+        quoteVehicleDetails.rtoLocation ||
+        quoteVehicleDetails.rtoCode ||
+        quoteMeta.rtoLocation ||
+        undefined;
+
       let vehicleId = quote.vehicleId;
       if (vehicleId) {
         if (
@@ -555,7 +636,8 @@ export class MotorPolicyIssuanceService {
           dto.engineNumber ||
           normalizedReg ||
           dto.makeModel ||
-          dto.manufactureYearMonth
+          dto.manufactureYearMonth ||
+          rtoLoc
         ) {
           await tx.vehicle.update({
             where: { id: vehicleId },
@@ -565,6 +647,7 @@ export class MotorPolicyIssuanceService {
               registrationNumber: normalizedReg || undefined,
               makeModel: dto.makeModel || undefined,
               manufactureYearMonth: dto.manufactureYearMonth || undefined,
+              rtoLocation: rtoLoc || undefined,
             },
           });
         }
@@ -582,7 +665,9 @@ export class MotorPolicyIssuanceService {
             engineNumber: dto.engineNumber,
             makeModel: dto.makeModel,
             manufactureYearMonth: dto.manufactureYearMonth,
+            rtoLocation: rtoLoc || null,
             contactId: quote.contactId,
+            customerId: quote.lead?.customerId || null,
             createdById: actorId,
           },
         });
@@ -688,7 +773,7 @@ export class MotorPolicyIssuanceService {
             // issuance-time snapshot; the Policy model does not have a direct
             // insurer relation, so this field is the canonical displayed insurer.
             insurerNameSnapshot: quote.insurerName,
-            renewedFromPolicyId: quote.renewalOfPolicyId || undefined,
+            renewedFromPolicyId: quote.renewalOfPolicyId || matchedRenewalPredecessorId || undefined,
             agentId: quote.agentId || null,
             agentExternalCodeId: quote.agentExternalCodeId || null,
             contactId: quote.contactId,
@@ -725,24 +810,55 @@ export class MotorPolicyIssuanceService {
 
         // REQ-2: Persist policy PDF document and link issuedPolicyDocumentId
         if (tx.policyDocument?.create) {
-          const policyDoc = await tx.policyDocument.create({
-            data: {
-              policyId: policy.id,
-              documentType: 'POLICY_DOCUMENT',
-              fileKey: policyPdfKey,
-              fileName: dto.documentFileName || `Policy_${policyNumber}.pdf`,
-              fileSize: dto.documentFileSize || 0,
-            },
-          });
+          let policyDoc = tx.policyDocument?.findFirst
+            ? await tx.policyDocument.findFirst({
+                where: { policyId: policy.id, fileKey: policyPdfKey },
+              })
+            : null;
+
+          if (!policyDoc) {
+            policyDoc = await tx.policyDocument.create({
+              data: {
+                policyId: policy.id,
+                documentType: 'POLICY_DOCUMENT',
+                fileKey: policyPdfKey,
+                fileName: dto.documentFileName || `Policy_${policyNumber}.pdf`,
+                fileSize: dto.documentFileSize || 0,
+              },
+            });
+          }
 
           await tx.policy.update({
             where: { id: policy.id },
             data: {
               issuedPolicyDocumentId: policyDoc.id,
+              documentComplianceStatus: 'VERIFIED',
             },
           });
           policy.issuedPolicyDocumentId = policyDoc.id;
           policy.documentComplianceStatus = 'VERIFIED';
+        }
+
+        // Link the authoritative uploaded Document directly to the newly issued policy
+        // and clean up any superseded draft uploads created during prior failed attempts for this quotation
+        if (tx.document?.updateMany) {
+          await tx.document.updateMany({
+            where: { storageKey: policyPdfKey },
+            data: { entityId: policy.id, entityType: 'POLICY' },
+          });
+
+          await tx.document.updateMany({
+            where: {
+              entityId: quote.id,
+              entityType: 'QUOTATION',
+              storageKey: { not: policyPdfKey },
+              OR: [
+                { name: { startsWith: 'Issued Motor Policy' } },
+                { metadata: { path: ['category'], equals: 'MOTOR_POLICY_SCHEDULE' } },
+              ],
+            },
+            data: { deletedAt: new Date() },
+          });
         }
 
         // Link any pre-issued quotation invoices directly to the new policy
@@ -757,19 +873,40 @@ export class MotorPolicyIssuanceService {
           err instanceof Prisma.PrismaClientKnownRequestError &&
           err.code === 'P2002'
         ) {
-          const existing = await tx.policy.findFirst({
-            where: {
-              OR: [
-                { quotationId: quote.id },
-                { policyNumber },
-              ],
-            },
-          });
+          // In PostgreSQL, once an error occurs in a transaction, 'tx' is in an aborted state.
+          // Any query on 'tx' will fail with error 25P02 ("current transaction is aborted").
+          // Safe lookup via this.prisma (outside the transaction) to determine details:
+          let existingPolicyId: string | undefined;
+          let collisionMessage = `Policy number "${policyNumber}" is already in use or a policy already exists for this quotation.`;
+          try {
+            const existing = await this.prisma.policy.findFirst({
+              where: {
+                OR: [
+                  { quotationId: quote.id },
+                  { policyNumber },
+                  { actualPolicyNumber: policyNumber },
+                ],
+              },
+              select: { id: true, policyNumber: true, actualPolicyNumber: true, quotationId: true },
+            });
+            if (existing) {
+              existingPolicyId = existing.id;
+              if (existing.quotationId === quote.id) {
+                collisionMessage = `A policy has already been issued for this quotation (${existing.policyNumber}).`;
+              } else {
+                const collNum = existing.actualPolicyNumber || existing.policyNumber;
+                collisionMessage = `Policy number "${policyNumber}" is already in use by policy ${collNum}. Please enter the correct unique policy schedule number.`;
+              }
+            }
+          } catch {
+            // If connection pool lookup fails, preserve clean 409 Conflict with collisionMessage
+          }
+
           throw new ConflictException({
             code: 'POLICY_ALREADY_EXISTS',
-            policyId: existing?.id,
-            policyNumber: existing?.policyNumber || policyNumber,
-            message: `Policy already issued for quotation ${quote.id} or policy number collision: ${policyNumber}`,
+            policyId: existingPolicyId,
+            policyNumber,
+            message: collisionMessage,
           });
         }
         throw err;
@@ -817,6 +954,49 @@ export class MotorPolicyIssuanceService {
           createdById: actorId,
         },
       });
+
+      // Predecessor Policy Lifecycle: Transition predecessor policy to RENEWED upon issuance of renewal
+      const predecessorPolicyId =
+        quote.renewalOfPolicyId || policy.renewedFromPolicyId || matchedRenewalPredecessorId;
+      if (predecessorPolicyId && typeof tx.policy?.update === 'function') {
+        const predecessor = await tx.policy.findUnique({
+          where: { id: predecessorPolicyId },
+          select: { id: true, policyNumber: true, status: true },
+        });
+        if (predecessor) {
+          await tx.policy.update({
+            where: { id: predecessorPolicyId },
+            data: {
+              status: PolicyStatus.RENEWED,
+              updatedById: actorId,
+            },
+          });
+
+          if (typeof tx.policyHistory?.create === 'function') {
+            await tx.policyHistory.create({
+              data: {
+                policyId: predecessorPolicyId,
+                status: PolicyStatus.RENEWED,
+                comments: `Predecessor policy transitioned to RENEWED upon issuance of successor renewal policy ${policy.policyNumber}.`,
+                createdById: actorId,
+              },
+            });
+          }
+
+          // Complete any active renewal tasks for the predecessor policy
+          if (typeof tx.renewalTask?.updateMany === 'function') {
+            await tx.renewalTask.updateMany({
+              where: {
+                policyId: predecessorPolicyId,
+                status: { not: 'COMPLETED' },
+              },
+              data: {
+                status: 'COMPLETED',
+              },
+            });
+          }
+        }
+      }
 
       if (quote.caseId) {
         await tx.motorQuotationCase.update({

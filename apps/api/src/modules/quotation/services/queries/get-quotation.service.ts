@@ -64,6 +64,18 @@ export class GetQuotationService {
           OR: [
             { title: { contains: search, mode: 'insensitive' } },
             { quotationCode: { contains: search, mode: 'insensitive' } },
+            { registrationNumber: { contains: search, mode: 'insensitive' } },
+            { agent: { agentCode: { contains: search, mode: 'insensitive' } } },
+            {
+              agent: {
+                user: { employeeCode: { contains: search, mode: 'insensitive' } },
+              },
+            },
+            {
+              agentExternalCode: {
+                externalCode: { contains: search, mode: 'insensitive' },
+              },
+            },
           ],
         },
       ];

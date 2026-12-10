@@ -23,6 +23,7 @@ import {
 import { HealthPremiumService } from './health-premium.service';
 import { HealthPlanValidationService } from './health-plan-validation.service';
 import { AgentIdentityResolverService } from '../../agents/agent-identity-resolver.service';
+import { arePersonNamesCompatible } from '../../../common/utils/identity-name.util';
 
 /** Free-look period, Policy Form (i) field 12: 15 days (30 for electronic / distance marketing). */
 const FREE_LOOK_DAYS = 15;
@@ -44,11 +45,59 @@ const caseInclude = {
     },
   },
   lead: { select: { id: true, leadCode: true, title: true } },
+  agent: {
+    select: {
+      id: true,
+      agentCode: true,
+      userId: true,
+      user: {
+        select: {
+          id: true,
+          employeeCode: true,
+          firstName: true,
+          lastName: true,
+          email: true,
+          phone: true,
+        },
+      },
+    },
+  },
+  agentExternalCode: {
+    select: {
+      id: true,
+      externalCode: true,
+      codeSystem: true,
+    },
+  },
   members: { orderBy: { createdAt: 'asc' as const } },
   quotations: {
     include: {
       motorPaymentRecord: true,
       policy: true,
+      agent: {
+        select: {
+          id: true,
+          agentCode: true,
+          userId: true,
+          user: {
+            select: {
+              id: true,
+              employeeCode: true,
+              firstName: true,
+              lastName: true,
+              email: true,
+              phone: true,
+            },
+          },
+        },
+      },
+      agentExternalCode: {
+        select: {
+          id: true,
+          externalCode: true,
+          codeSystem: true,
+        },
+      },
     },
     orderBy: { createdAt: 'desc' as const },
   },
@@ -56,6 +105,30 @@ const caseInclude = {
     include: {
       motorPaymentRecord: true,
       policy: true,
+      agent: {
+        select: {
+          id: true,
+          agentCode: true,
+          userId: true,
+          user: {
+            select: {
+              id: true,
+              employeeCode: true,
+              firstName: true,
+              lastName: true,
+              email: true,
+              phone: true,
+            },
+          },
+        },
+      },
+      agentExternalCode: {
+        select: {
+          id: true,
+          externalCode: true,
+          codeSystem: true,
+        },
+      },
     },
   },
   documents: true,
@@ -129,6 +202,84 @@ export class HealthQuotationCaseService {
     } as T;
   }
 
+  async resolveInsurer(
+    insurerId?: string,
+    insurerName?: string,
+    prismaClient?: Prisma.TransactionClient,
+  ) {
+    const prisma = prismaClient || this.prisma;
+    if (insurerId) {
+      const match = await prisma.insurer.findFirst({
+        where: { id: insurerId, isActive: true },
+      });
+      if (match) return match;
+    }
+    if (!insurerName) return null;
+
+    const trimmed = insurerName.trim();
+    if (!trimmed) return null;
+
+    // 1. Exact match (case-insensitive)
+    let match = await prisma.insurer.findFirst({
+      where: {
+        OR: [
+          { name: { equals: trimmed, mode: 'insensitive' } },
+          { code: { equals: trimmed.toUpperCase().replace(/\s+/g, '_') } },
+        ],
+        isActive: true,
+      },
+    });
+    if (match) return match;
+
+    // 2. Contains match (case-insensitive)
+    match = await prisma.insurer.findFirst({
+      where: {
+        name: { contains: trimmed, mode: 'insensitive' },
+        isActive: true,
+      },
+    });
+    if (match) return match;
+
+    // 3. Keyword / partial matching for common insurer patterns
+    const lower = trimmed.toLowerCase();
+    const keywords: [string, string][] = [
+      ['star', 'STAR_HEALTH'],
+      ['care', 'CARE_HEALTH'],
+      ['niva', 'NIVA_BUPA'],
+      ['bupa', 'NIVA_BUPA'],
+      ['hdfc', 'HDFC_ERGO'],
+      ['icici', 'ICICI_LOMBARD'],
+      ['tata', 'TATA_AIG'],
+      ['bajaj', 'BAJAJ_ALLIANZ'],
+      ['aditya', 'ADITYA_BIRLA_HEALTH'],
+      ['birla', 'ADITYA_BIRLA_HEALTH'],
+      ['manipal', 'MANIPAL_CIGNA_HEALTH'],
+      ['cigna', 'MANIPAL_CIGNA_HEALTH'],
+      ['reliance', 'RELIANCE_GENERAL'],
+      ['sbi', 'SBI_GENERAL'],
+      ['digit', 'GO_DIGIT'],
+      ['new india', 'NEW_INDIA'],
+      ['united', 'UNITED_INDIA'],
+      ['national', 'NATIONAL_INSURANCE'],
+      ['oriental', 'ORIENTAL_INSURANCE'],
+      ['chola', 'CHOLAMANDALAM_MS'],
+      ['royal', 'ROYAL_SUNDARAM'],
+      ['shriram', 'SHRIRAM_GENERAL'],
+      ['generali', 'FUTURE_GENERALI'],
+    ];
+
+    for (const [kw, code] of keywords) {
+      if (lower.includes(kw)) {
+        match = await prisma.insurer.findFirst({
+          where: { code, isActive: true },
+        });
+        if (match) return match;
+      }
+    }
+
+    return null;
+  }
+
   private async assertLeadAccess(leadId: string, user: RequestUser) {
     const lead = await this.prisma.lead.findFirst({
       where: { id: leadId, companyId: user.companyId, deletedAt: null },
@@ -187,49 +338,110 @@ export class HealthQuotationCaseService {
     return healthCase;
   }
 
+  private async createContactFromCustomer(customer: any, user: RequestUser) {
+    let contactSeq = 1n;
+    try {
+      const seqRes = await this.prisma.$queryRaw<[{ nextval: bigint }]>`SELECT nextval('contact_number_seq')`;
+      if (seqRes?.[0]?.nextval !== undefined) contactSeq = seqRes[0].nextval;
+    } catch {
+      // Fallback handled safely
+    }
+    const created = await this.prisma.contact.create({
+      data: {
+        contactCode: `CONT-${contactSeq.toString().padStart(6, '0')}`,
+        companyId: user.companyId,
+        firstName: customer.firstName.trim(),
+        lastName: (customer.lastName || '').trim(),
+        phone: customer.mobile,
+        email: customer.email,
+        panNumber: customer.panNumber,
+        aadhaarNumber: customer.aadhaarNumber,
+        type: 'INDIVIDUAL',
+        status: 'ACTIVE',
+        createdById: user.id,
+        updatedById: user.id,
+      },
+    });
+    if (!customer.contactId) {
+      await this.prisma.customer.update({
+        where: { id: customer.id },
+        data: { contactId: created.id },
+      });
+    }
+    return created;
+  }
+
   async createCase(dto: CreateHealthQuotationCaseDto, user: RequestUser) {
     let contact: any;
-    try {
-      contact = await this.tenantAuthService.assertTenantResource<any>('Contact', dto.contactId, user);
-    } catch (err) {
-      // Check if dto.contactId was a customerId
-      const customer = await this.prisma.customer.findFirst({
-        where: { id: dto.contactId, companyId: user.companyId, deletedAt: null },
+
+    if (dto.customerId) {
+      const explicitCustomer = await this.prisma.customer.findFirst({
+        where: { id: dto.customerId, companyId: user.companyId, deletedAt: null },
         include: { contact: true },
       });
-      if (customer) {
-        if (customer.contact) {
-          contact = customer.contact;
-          dto.contactId = customer.contact.id;
-        } else {
-          let contactSeq = 1n;
-          try {
-            const seqRes = await this.prisma.$queryRaw<[{ nextval: bigint }]>`SELECT nextval('contact_number_seq')`;
-            if (seqRes?.[0]?.nextval !== undefined) contactSeq = seqRes[0].nextval;
-          } catch {
-            // Fallback handled safely
-          }
-          contact = await this.prisma.contact.create({
-            data: {
-              contactCode: `CONT-${contactSeq.toString().padStart(6, '0')}`,
-              companyId: user.companyId,
-              firstName: customer.firstName.trim(),
-              lastName: (customer.lastName || '').trim(),
-              phone: customer.mobile,
-              email: customer.email,
-              panNumber: customer.panNumber,
-              aadhaarNumber: customer.aadhaarNumber,
-              type: 'INDIVIDUAL',
-              status: 'ACTIVE',
-              createdById: user.id,
-              updatedById: user.id,
-            },
-          });
-          await this.prisma.customer.update({ where: { id: customer.id }, data: { contactId: contact.id } });
-          dto.contactId = contact.id;
-        }
+      if (!explicitCustomer) {
+        throw new NotFoundException(`Customer '${dto.customerId}' not found or access denied`);
+      }
+
+      if (
+        explicitCustomer.contact &&
+        arePersonNamesCompatible(
+          explicitCustomer.firstName,
+          explicitCustomer.lastName,
+          explicitCustomer.contact.firstName,
+          explicitCustomer.contact.lastName,
+        )
+      ) {
+        contact = explicitCustomer.contact;
       } else {
-        throw err;
+        if (dto.contactId) {
+          const candidateContact = await this.prisma.contact.findFirst({
+            where: { id: dto.contactId, companyId: user.companyId, deletedAt: null },
+          });
+          if (
+            candidateContact &&
+            arePersonNamesCompatible(
+              explicitCustomer.firstName,
+              explicitCustomer.lastName,
+              candidateContact.firstName,
+              candidateContact.lastName,
+            )
+          ) {
+            contact = candidateContact;
+          }
+        }
+        if (!contact) {
+          contact = await this.createContactFromCustomer(explicitCustomer, user);
+        }
+      }
+      dto.contactId = contact.id;
+    }
+
+    if (!contact) {
+      try {
+        contact = await this.tenantAuthService.assertTenantResource<any>('Contact', dto.contactId, user);
+      } catch (err) {
+        // Check if dto.contactId was a customerId
+        const customer = await this.prisma.customer.findFirst({
+          where: { id: dto.contactId, companyId: user.companyId, deletedAt: null },
+          include: { contact: true },
+        });
+        if (!customer) throw err;
+
+        if (
+          customer.contact &&
+          arePersonNamesCompatible(
+            customer.firstName,
+            customer.lastName,
+            customer.contact.firstName,
+            customer.contact.lastName,
+          )
+        ) {
+          contact = customer.contact;
+        } else {
+          contact = await this.createContactFromCustomer(customer, user);
+        }
+        dto.contactId = contact.id;
       }
     }
     const proposerContact = await this.prisma.contact.findFirst({
@@ -404,8 +616,30 @@ export class HealthQuotationCaseService {
     if (healthCase.status !== HealthCaseStatus.OPEN && healthCase.status !== HealthCaseStatus.QUOTED) {
       throw new BadRequestException(`Quotes cannot be added to a case in '${healthCase.status}' status`);
     }
-    if (healthCase.policyForm === HealthPolicyForm.NEW_POLICY && !dto.waitingPeriod) {
+    if (
+      healthCase.planCategory !== HealthPlanCategory.PERSONAL_ACCIDENT &&
+      healthCase.policyForm === HealthPolicyForm.NEW_POLICY &&
+      !dto.waitingPeriod
+    ) {
       throw new BadRequestException('waitingPeriod is required for New Policy quotes');
+    }
+    if (healthCase.planCategory !== HealthPlanCategory.PERSONAL_ACCIDENT && !dto.uin) {
+      throw new BadRequestException('uin is required for health quotes');
+    }
+
+    const indemnityCategories: HealthPlanCategory[] = [
+      HealthPlanCategory.INDIVIDUAL,
+      HealthPlanCategory.FAMILY_FLOATER,
+      HealthPlanCategory.SENIOR_CITIZEN,
+      HealthPlanCategory.TOP_UP,
+    ];
+    if (indemnityCategories.includes(healthCase.planCategory)) {
+      if (!dto.indemnityType) {
+        throw new BadRequestException('indemnityType is required for hospital indemnity plans');
+      }
+      if (!dto.roomRentCategory) {
+        throw new BadRequestException('roomRentCategory is required for hospital indemnity plans');
+      }
     }
 
     const previousPolicySnapshot = (healthCase.previousPolicySnapshot || {}) as Record<string, any>;
@@ -452,6 +686,13 @@ export class HealthQuotationCaseService {
       gstPercent: dto.gstPercent,
     });
 
+    const resolvedInsurer = await this.resolveInsurer(dto.insurerId, dto.insurerName);
+    if (!resolvedInsurer) {
+      throw new BadRequestException(
+        `Insurer '${dto.insurerName || dto.insurerId}' is not registered in the Insurer Master. Please select an active partner insurer.`,
+      );
+    }
+
     const policyStartDate = dto.policyStartDate ? new Date(dto.policyStartDate) : null;
     const policyEndDate = policyStartDate ? this.policyEndDate(policyStartDate, dto.policyTenureYears) : null;
     const expiryDate = new Date(Date.now() + QUOTE_VALIDITY_DAYS * 24 * 60 * 60 * 1000);
@@ -462,16 +703,18 @@ export class HealthQuotationCaseService {
       const quotation = await tx.quotation.create({
         data: {
           quotationCode,
-          title: `${dto.insurerName} ${dto.planName} - ${healthCase.caseCode}`,
+          title: `${resolvedInsurer.name} ${dto.planName} - ${healthCase.caseCode}`,
           status: QuotationStatus.DRAFT,
           companyId: user.companyId,
           contactId: healthCase.contactId,
           leadId: healthCase.leadId,
           agentId: healthCase.agentId,
           agentExternalCodeId: healthCase.agentExternalCodeId,
-          insurerName: dto.insurerName,
-          productCode: dto.uin,
+          insurerName: resolvedInsurer.name,
+          insurerId: resolvedInsurer.id,
+          productCode: dto.uin || null,
           productType: 'HEALTH',
+          policyType: healthCase.policyForm,
           sumInsured: dto.sumInsured,
           basePremium: premium.basePremium,
           gstAmount: premium.gstAmount,
@@ -484,7 +727,9 @@ export class HealthQuotationCaseService {
           healthMetadata: {
             policyForm: healthCase.policyForm,
             planName: dto.planName,
-            uin: dto.uin,
+            uin: dto.uin || null,
+            indemnityType: dto.indemnityType ?? null,
+            roomRentCategory: dto.roomRentCategory ?? null,
             riders: riders.map((r) => ({ ...r })),
             coPaymentPercent: dto.coPaymentPercent ?? null,
             waitingPeriod: dto.waitingPeriod ?? null,
@@ -571,8 +816,9 @@ export class HealthQuotationCaseService {
       );
     }
     const amount = dto.amount !== undefined ? Number(dto.amount) : undefined;
-    const referenceNumber = dto.referenceNumber.trim();
     const paymentMethod = dto.paymentMethod.trim();
+    const isCash = paymentMethod.toUpperCase() === 'CASH';
+    const rawRef = dto.referenceNumber ? dto.referenceNumber.trim() : '';
 
     await this.prisma.$transaction(async (tx) => {
       const healthCase = await tx.healthQuotationCase.findFirst({
@@ -596,34 +842,55 @@ export class HealthQuotationCaseService {
       if (!quotation) {
         throw new NotFoundException(`Selected quotation ${healthCase.selectedQuoteId} not found`);
       }
+      if (!quotation.backOfficeSubmittedAt) {
+        throw new BadRequestException(
+          'Quotation must be sent to Back Office before payment can be recorded',
+        );
+      }
+      const isBackOfficeApproved =
+        quotation.status === QuotationStatus.APPROVED ||
+        String(quotation.workflowState || '').toUpperCase() === 'PROPOSAL_APPROVED' ||
+        String(quotation.workflowState || '').toUpperCase() === 'PAYMENT_UNDER_PROCESS' ||
+        String(quotation.workflowState || '').toUpperCase() === 'PAYMENT_DONE';
+      if (!isBackOfficeApproved) {
+        throw new BadRequestException(
+          'Quotation must be approved by Back Office before payment can be recorded',
+        );
+      }
 
       const payableAmount = Number(quotation.totalPremium);
       const submittedAmount = amount ?? payableAmount;
+      const existingPayment = await tx.motorPaymentRecord.findUnique({
+        where: { quotationId: quotation.id },
+      });
+
+      const referenceNumber =
+        rawRef ||
+        (isCash && existingPayment?.referenceNumber ? existingPayment.referenceNumber : '') ||
+        (isCash ? `CASH-${Date.now().toString().slice(-6)}` : '');
+
       if (targetStatus === PaymentTrackingStatus.PAID) {
         if (Math.abs(submittedAmount - payableAmount) > 0.01) {
           throw new BadRequestException(
             `Payment amount ₹${submittedAmount} does not match authoritative quotation premium ₹${payableAmount}`,
           );
         }
-        if (!referenceNumber) {
+        if (!isCash && !referenceNumber) {
           throw new BadRequestException('Payment reference number / UTR is required before marking as PAID');
         }
       }
 
-      const existingPayment = await tx.motorPaymentRecord.findUnique({
-        where: { quotationId: quotation.id },
-      });
       const samePayment = Boolean(
         existingPayment &&
         Number(existingPayment.amount) === submittedAmount &&
-        existingPayment.referenceNumber === referenceNumber &&
+        (existingPayment.referenceNumber === referenceNumber || (isCash && existingPayment.referenceNumber?.startsWith('CASH-'))) &&
         existingPayment.paymentMethod === paymentMethod,
       );
 
       if (existingPayment?.status === PaymentTrackingStatus.PAID) {
-        if (targetStatus !== PaymentTrackingStatus.PAID || !samePayment) {
-          throw new BadRequestException('A verified payment cannot be downgraded or replaced');
-        }
+        throw new BadRequestException(
+          'Payment has already been recorded as PAID for this quotation and cannot be recorded again.',
+        );
       } else if (existingPayment?.status === PaymentTrackingStatus.UNDER_PROCESS && !samePayment) {
         throw new BadRequestException('An in-process payment cannot be replaced; reconcile it before resubmission');
       } else if (
@@ -826,6 +1093,19 @@ export class HealthQuotationCaseService {
     // Update customer snapshot to reflect current KYC presence
     const prevSnapshot = (healthCase.customerSnapshot as Record<string, any>) || {};
     const snapshotWithoutPii = { ...prevSnapshot };
+    let assignedAgentId: string | null | undefined = undefined;
+    if (dto.agentId !== undefined) {
+      if (dto.agentId) {
+        await this.tenantAuthService.assertAssignableAgent(dto.agentId, user);
+        const canonical = await this.agentIdentityResolver.validateAgentOwnership(dto.agentId, user.companyId);
+        assignedAgentId = canonical.id;
+        caseUpdates.agent = { connect: { id: canonical.id } };
+      } else {
+        assignedAgentId = null;
+        caseUpdates.agent = { disconnect: true };
+      }
+    }
+
     delete snapshotWithoutPii.panNumber;
     delete snapshotWithoutPii.aadhaarNumber;
     delete snapshotWithoutPii.proposerPan;
@@ -856,6 +1136,7 @@ export class HealthQuotationCaseService {
         await this.prisma.quotation.update({
           where: { id: q.id },
           data: {
+            ...(assignedAgentId !== undefined ? { agentId: assignedAgentId } : {}),
             healthMetadata: {
               ...nextMeta,
               proposerEmail: updatedContact.email || prevMeta.proposerEmail,

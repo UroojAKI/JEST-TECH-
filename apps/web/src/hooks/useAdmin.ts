@@ -11,12 +11,19 @@ export function useAdminDashboard() {
   });
 }
 
-export function useAdminUsers(params?: { status?: string; role?: string; search?: string }) {
+export function useAdminUsers(params?: {
+  status?: string;
+  role?: string;
+  search?: string;
+  page?: number;
+  limit?: number;
+  viewAll?: boolean;
+}) {
   const queryClient = useQueryClient();
 
   const query = useQuery({
     queryKey: ['admin-users', params],
-    queryFn: () => adminRepository.getUsers(params),
+    queryFn: () => adminRepository.getUsersPage(params),
     placeholderData: keepPreviousData,
   });
 
@@ -43,8 +50,14 @@ export function useAdminUsers(params?: { status?: string; role?: string; search?
     },
   });
 
+  const items = query.data?.items || [];
+
   return {
-    users: query.data || [],
+    users: items,
+    total: query.data?.total ?? items.length,
+    page: query.data?.page ?? params?.page ?? 1,
+    limit: query.data?.limit ?? params?.limit ?? 50,
+    totalPages: query.data?.totalPages ?? 1,
     isLoading: query.isLoading,
     isFetching: query.isFetching,
     isError: query.isError,

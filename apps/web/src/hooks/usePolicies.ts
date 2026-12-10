@@ -1,6 +1,6 @@
 'use client';
 
-import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
+import { keepPreviousData, useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { policiesRepository } from '../repositories/policies.repository';
 import { PaginationParams } from '../types';
 import { toast } from 'sonner';
@@ -9,14 +9,20 @@ export function usePolicies(params?: Partial<PaginationParams> & { status?: stri
   const query = useQuery({
     queryKey: ['policies', params],
     queryFn: () => policiesRepository.getPolicies(params),
+    placeholderData: keepPreviousData,
   });
 
-  const list = Array.isArray(query.data) ? query.data : (query.data?.data || []);
+  const rawData = query.data as any;
+  const list = Array.isArray(rawData) ? rawData : (rawData?.data || rawData?.items || []);
+  const totalCount = Array.isArray(rawData)
+    ? rawData.length
+    : (rawData?.meta?.total ?? rawData?.total ?? list.length);
 
   return {
     policies: list,
-    total: Array.isArray(query.data) ? query.data.length : (query.data?.total || list.length),
+    total: totalCount,
     isLoading: query.isLoading,
+    isFetching: query.isFetching,
     isError: query.isError,
     refetch: query.refetch,
   };

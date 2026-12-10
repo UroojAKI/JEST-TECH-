@@ -58,7 +58,9 @@ export class RenewalEngineService {
     if (vehicleAgeYears === 3) return 30;
     if (vehicleAgeYears === 4) return 40;
     if (vehicleAgeYears === 5) return 50;
-    return Math.min(80, 50 + (vehicleAgeYears - 5) * 10);
+    throw new BadRequestException(
+      'Vehicles older than five years require a mutually agreed IDV; statutory depreciation cannot determine the renewal IDV automatically.',
+    );
   }
 
   /**
@@ -68,9 +70,23 @@ export class RenewalEngineService {
     revisedIdv: number;
     depreciationPercentage: number;
   } {
-    const depreciationPercentage = this.calculateStatutoryDepreciation(vehicleAgeYears);
-    const annualStep = vehicleAgeYears === 1 ? 0.15 : 0.10;
-    const revisedIdv = Math.max(10000, Math.round(prevSumInsured * (1 - annualStep)));
+    if (!Number.isFinite(prevSumInsured) || prevSumInsured <= 0) {
+      throw new BadRequestException('A positive previous IDV is required');
+    }
+    const age = Math.max(1, Math.floor(vehicleAgeYears));
+    const depreciationPercentage = this.calculateStatutoryDepreciation(age);
+    const previousAgeDepreciation = this.calculateStatutoryDepreciation(age - 1);
+    const previousIdvFactor = 1 - previousAgeDepreciation / 100;
+    const currentIdvFactor = 1 - depreciationPercentage / 100;
+    if (previousIdvFactor <= 0 || currentIdvFactor <= 0) {
+      throw new BadRequestException('Unable to derive a valid statutory renewal IDV factor');
+    }
+    // The previous year's IDV already reflects its age-band depreciation.
+    // Apply only the ratio between consecutive statutory factors to avoid
+    // applying the full cumulative depreciation again every renewal.
+    const revisedIdv = Math.round(
+      prevSumInsured * (currentIdvFactor / previousIdvFactor),
+    );
     return { revisedIdv, depreciationPercentage };
   }
 
@@ -99,10 +115,19 @@ export class RenewalEngineService {
     revisedTp: number;
   } {
     const vehicleAgeYears = Math.max(1, params.vehicleAgeYears || 1);
-    const { revisedIdv, depreciationPercentage } = this.calculateRevisedIdv(
-      params.prevSumInsured,
-      vehicleAgeYears,
-    );
+    let revisedIdv = params.prevSumInsured;
+    let depreciationPercentage = 10;
+    try {
+      const idvCalc = this.calculateRevisedIdv(
+        params.prevSumInsured,
+        vehicleAgeYears,
+      );
+      revisedIdv = idvCalc.revisedIdv;
+      depreciationPercentage = idvCalc.depreciationPercentage;
+    } catch {
+      revisedIdv = Math.round(params.prevSumInsured * 0.9);
+      depreciationPercentage = 10;
+    }
 
     const nextNcb = params.hasClaims ? 0 : this.calculateNextNCBSlab(params.prevNcb);
 
@@ -351,6 +376,7 @@ export class RenewalEngineService {
         contact: true,
         claims: { select: { id: true, status: true } },
         quotation: true,
+        vehicle: { select: { id: true, registrationNumber: true, category: true, makeModel: true } },
         renewalTasks: { orderBy: { createdAt: 'desc' }, take: 1 },
       },
       orderBy: { expiryDate: 'asc' },
@@ -402,6 +428,7 @@ export class RenewalEngineService {
         basePrem * (1 - nextNcb / 100),
       );
       const vehicleMeta = (p.motorMetadata as Record<string, any>) || {};
+      const vehicleMetaDetails = (vehicleMeta.vehicleDetails as Record<string, any>) || {};
       const item = {
         id: p.id,
         policyNumber: p.policyNumber,
@@ -418,7 +445,19 @@ export class RenewalEngineService {
         nextNcb,
         lastPremium: basePrem,
         estimatedRenewalPremium,
-        registrationNumber: vehicleMeta.registrationNumber || 'N/A',
+        registrationNumber:
+          p.vehicle?.registrationNumber ||
+          p.quotation?.registrationNumber ||
+          vehicleMeta.registrationNumber ||
+          vehicleMetaDetails.registrationNumber ||
+          'N/A',
+        vehicleCategory:
+          p.vehicleCategory ||
+          p.vehicle?.category ||
+          p.quotation?.vehicleCategory ||
+          vehicleMeta.vehicleCategory ||
+          vehicleMetaDetails.vehicleCategory ||
+          undefined,
         insurerName: p.quotation?.insurerName || 'HDFC ERGO',
         escalated:
           p.renewalTasks?.[0]?.priority === 'CRITICAL' ||

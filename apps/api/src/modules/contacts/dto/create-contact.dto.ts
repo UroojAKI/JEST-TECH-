@@ -1,4 +1,5 @@
 import {
+  IsBoolean,
   IsDateString,
   IsEmail,
   IsEnum,
@@ -8,21 +9,25 @@ import {
   Length,
   Matches,
 } from 'class-validator';
+import { Transform } from 'class-transformer';
 import { ContactType, Gender } from '@prisma/client';
 
 export class CreateContactDto {
   @IsEnum(ContactType)
   type: ContactType;
 
+  @Transform(({ value }) => (typeof value === 'string' && value.trim() === '' ? undefined : value?.trim()))
   @IsString()
   @IsNotEmpty()
   firstName: string;
 
   @IsOptional()
+  @Transform(({ value }) => (typeof value === 'string' && value.trim() === '' ? undefined : value?.trim()))
   @IsString()
   middleName?: string;
 
   @IsOptional()
+  @Transform(({ value }) => (typeof value === 'string' && value.trim() === '' ? undefined : value?.trim()))
   @IsString()
   lastName?: string;
 
@@ -31,6 +36,7 @@ export class CreateContactDto {
   gender?: Gender;
 
   @IsOptional()
+  @Transform(({ value }) => (typeof value === 'string' && value.trim() === '' ? undefined : value))
   @IsDateString()
   dateOfBirth?: string;
 
@@ -39,10 +45,22 @@ export class CreateContactDto {
   companyName?: string;
 
   @IsOptional()
+  @Transform(({ value }) => (typeof value === 'string' && value.trim() === '' ? undefined : value?.trim()))
   @IsEmail()
   email?: string;
 
   @IsOptional()
+  @Transform(({ value }) => {
+    if (typeof value !== 'string') return undefined;
+    const cleaned = value.replace(/\D/g, '');
+    const ten =
+      cleaned.length === 12 && cleaned.startsWith('91')
+        ? cleaned.slice(2)
+        : cleaned.length === 11 && cleaned.startsWith('0')
+          ? cleaned.slice(1)
+          : cleaned;
+    return /^[6-9]\d{9}$/.test(ten) ? ten : undefined;
+  })
   @IsString()
   @Matches(/^[6-9]\d{9}$/, {
     message: 'Phone number must be a valid 10-digit Indian mobile number',
@@ -74,11 +92,21 @@ export class CreateContactDto {
   occupation?: string;
 
   @IsOptional()
+  @Transform(({ value }) => {
+    if (typeof value !== 'string') return undefined;
+    const cleaned = value.trim().toUpperCase();
+    return cleaned.length === 10 ? cleaned : undefined;
+  })
   @IsString()
   @Length(10, 10)
   panNumber?: string;
 
   @IsOptional()
+  @Transform(({ value }) => {
+    if (typeof value !== 'string') return undefined;
+    const cleaned = value.replace(/\D/g, '');
+    return cleaned.length === 12 ? cleaned : undefined;
+  })
   @IsString()
   @Length(12, 12)
   aadhaarNumber?: string;
@@ -108,4 +136,8 @@ export class CreateContactDto {
   @Length(1, 50)
   @Matches(/^[A-Za-z0-9][A-Za-z0-9._-]*$/)
   agentCodeSystem?: string;
+
+  @IsOptional()
+  @IsBoolean()
+  isOldCustomer?: boolean;
 }

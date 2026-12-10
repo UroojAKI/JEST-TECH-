@@ -95,6 +95,7 @@ export class PolicyEndorsementResponseDto {
 export class PolicyResponseDto {
   id: string;
   policyNumber: string;
+  actualPolicyNumber?: string | null;
   status: PolicyStatus;
   quotationId: string;
   contactId: string;

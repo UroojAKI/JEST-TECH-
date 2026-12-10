@@ -289,7 +289,7 @@ export function BackOfficeTaskQueue() {
                       <div className="text-right pl-3 border-l border-border">
                         <span className="text-xs text-muted-foreground block font-medium">Final Premium</span>
                         <span className="text-sm font-black text-foreground">
-                          ₹{Number(item.motorQuotation.finalPremium).toLocaleString('en-IN')}
+                          ₹{Number(item.motorQuotation.finalPremium || (item.motorQuotation as any).totalPremium || 0).toLocaleString('en-IN')}
                         </span>
                       </div>
                     )}

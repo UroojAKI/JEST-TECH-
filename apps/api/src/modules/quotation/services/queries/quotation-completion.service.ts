@@ -78,6 +78,24 @@ export class QuotationCompletionService {
         motorPaymentRecord: true,
         documents: true,
         saodVerification: true,
+        lifeCase: {
+          include: {
+            contact: {
+              include: {
+                customer: true,
+              },
+            },
+          },
+        },
+        healthCase: {
+          include: {
+            contact: {
+              include: {
+                customer: true,
+              },
+            },
+          },
+        },
       },
     });
 
@@ -96,12 +114,27 @@ export class QuotationCompletionService {
   }
 
   evaluateQuotationCompletion(quotation: any): QuotationCompletionResult {
-    const contact = quotation.contact || {};
+    const contact =
+      quotation.contact ||
+      quotation.lifeCase?.contact ||
+      quotation.healthCase?.contact ||
+      (quotation as any).lead ||
+      {};
+    const customer =
+      (quotation.contact as any)?.customer ||
+      quotation.lifeCase?.contact?.customer ||
+      quotation.healthCase?.contact?.customer ||
+      (quotation as any).customer ||
+      {};
     const vehicle = quotation.vehicle || {};
     const previousPolicy = quotation.motorPreviousPolicy;
     const inspection = quotation.motorInspection;
     const payment = quotation.motorPaymentRecord;
     const docs = quotation.documents || [];
+
+    const isHealth = quotation.productType === 'HEALTH' || Boolean(quotation.healthCaseId);
+    const isLife = quotation.productType === 'LIFE' || Boolean(quotation.lifeCaseId);
+    const isNonMotor = isHealth || isLife;
 
     const sections: CompletionSection[] = [];
 
@@ -110,7 +143,36 @@ export class QuotationCompletionService {
     const customerApplicable = 6;
     let customerCompleted = 0;
 
-    if (contact.firstName && contact.lastName) customerCompleted++;
+    const lifeSnapshot =
+      (quotation.lifeCase?.customerSnapshot as any) ||
+      (quotation.customerSnapshot as any) ||
+      {};
+    const healthSnapshot =
+      (quotation.healthCase?.customerSnapshot as any) || {};
+
+    const firstName =
+      contact.firstName ||
+      customer.firstName ||
+      lifeSnapshot.firstName ||
+      healthSnapshot.firstName ||
+      (quotation.lifeMetadata as any)?.proposerName ||
+      (quotation.healthMetadata as any)?.proposerName ||
+      quotation.lifeCase?.lifeAssuredName ||
+      '';
+    const lastName =
+      contact.lastName ||
+      customer.lastName ||
+      lifeSnapshot.lastName ||
+      healthSnapshot.lastName ||
+      '';
+    const fullName =
+      lifeSnapshot.fullName ||
+      healthSnapshot.fullName ||
+      (firstName
+        ? (lastName ? `${firstName} ${lastName}`.trim() : firstName.trim())
+        : '');
+
+    if (fullName) customerCompleted++;
     else
       customerMissing.push({
         field: 'customerName',
@@ -118,7 +180,16 @@ export class QuotationCompletionService {
         requiredFor: 'QUOTATION_CREATION',
       });
 
-    if (contact.phone) customerCompleted++;
+    const phone =
+      contact.phone ||
+      customer.mobile ||
+      customer.phone ||
+      lifeSnapshot.phone ||
+      lifeSnapshot.mobileNumber ||
+      healthSnapshot.phone ||
+      (quotation.lifeMetadata as any)?.phone ||
+      (quotation.healthMetadata as any)?.phone;
+    if (phone && String(phone).trim()) customerCompleted++;
     else
       customerMissing.push({
         field: 'phone',
@@ -126,7 +197,14 @@ export class QuotationCompletionService {
         requiredFor: 'QUOTATION_CREATION',
       });
 
-    if (contact.email) customerCompleted++;
+    const email =
+      contact.email ||
+      customer.email ||
+      lifeSnapshot.email ||
+      healthSnapshot.email ||
+      (quotation.lifeMetadata as any)?.email ||
+      (quotation.healthMetadata as any)?.email;
+    if (email && String(email).trim()) customerCompleted++;
     else
       customerMissing.push({
         field: 'email',
@@ -134,7 +212,16 @@ export class QuotationCompletionService {
         requiredFor: 'POLICY_ISSUANCE',
       });
 
-    if (contact.dateOfBirth) customerCompleted++;
+    const dateOfBirth =
+      contact.dateOfBirth ||
+      customer.dateOfBirth ||
+      lifeSnapshot.dateOfBirth ||
+      lifeSnapshot.dob ||
+      healthSnapshot.dateOfBirth ||
+      quotation.lifeCase?.lifeAssuredDob ||
+      (quotation.lifeMetadata as any)?.lifeAssuredDob ||
+      (quotation.healthMetadata as any)?.dateOfBirth;
+    if (dateOfBirth) customerCompleted++;
     else
       customerMissing.push({
         field: 'dateOfBirth',
@@ -143,15 +230,28 @@ export class QuotationCompletionService {
       });
 
     // REQ-4: Mandatory Customer Address & PIN code validation
-    const proposer = (quotation.motorMetadata as any)?.proposerDetails || {};
-    const customer =
-      (quotation.contact as any)?.customer || (quotation as any).customer || {};
+    const motorProposer = (quotation.motorMetadata as any)?.proposerDetails || {};
+    const lifeAddress =
+      quotation.lifeCase?.addressSnapshot ||
+      lifeSnapshot.address ||
+      (quotation.lifeMetadata as any)?.address ||
+      (quotation.lifeMetadata as any)?.proposerDetails?.address;
+    const healthAddress =
+      quotation.healthCase?.addressSnapshot ||
+      healthSnapshot.address ||
+      (quotation.healthMetadata as any)?.address;
+
     const address =
-      proposer.address ||
-      proposer.communicationAddress ||
+      motorProposer.address ||
+      motorProposer.communicationAddress ||
+      lifeAddress?.addressLine1 ||
+      (typeof lifeAddress === 'string' ? lifeAddress : null) ||
+      healthAddress?.addressLine1 ||
+      (typeof healthAddress === 'string' ? healthAddress : null) ||
       customer.addressLine1 ||
-      (contact as any).address;
-    if (address && String(address).trim().length >= 5) customerCompleted++;
+      contact.address ||
+      (contact as any).addressLine1;
+    if (address && String(address).trim().length >= 3) customerCompleted++;
     else
       customerMissing.push({
         field: 'address',
@@ -160,10 +260,16 @@ export class QuotationCompletionService {
       });
 
     const pincode =
-      proposer.pincode ||
-      proposer.pinCode ||
+      motorProposer.pincode ||
+      motorProposer.pinCode ||
+      lifeAddress?.pincode ||
+      lifeSnapshot.pincode ||
+      healthAddress?.pincode ||
+      healthSnapshot.pincode ||
       customer.pincode ||
-      (contact as any).pincode;
+      contact.pincode ||
+      (contact as any).pincode ||
+      (contact as any).pinCode;
     if (pincode && /^[1-9][0-9]{5}$/.test(String(pincode).trim())) customerCompleted++;
     else
       customerMissing.push({
@@ -171,6 +277,33 @@ export class QuotationCompletionService {
         label: 'PIN Code (6 digits)',
         requiredFor: 'POLICY_ISSUANCE',
       });
+
+    // Check auxiliary customer KYC fields for non-motor tolerance
+    const panNumber =
+      contact.panNumber ||
+      customer.panNumber ||
+      lifeSnapshot.panNumber ||
+      healthSnapshot.panNumber;
+    const aadhaarNumber =
+      contact.aadhaarNumber ||
+      customer.aadhaarNumber ||
+      lifeSnapshot.aadhaarNumber ||
+      healthSnapshot.aadhaarNumber;
+    const gender =
+      contact.gender ||
+      customer.gender ||
+      lifeSnapshot.gender ||
+      quotation.lifeCase?.lifeAssuredGender;
+    const occupation =
+      contact.occupation ||
+      customer.occupation ||
+      lifeSnapshot.occupation;
+
+    let auxiliaryCompleted = 0;
+    if (panNumber && String(panNumber).trim()) auxiliaryCompleted++;
+    if (aadhaarNumber && String(aadhaarNumber).trim()) auxiliaryCompleted++;
+    if (gender && String(gender).trim()) auxiliaryCompleted++;
+    if (occupation && String(occupation).trim()) auxiliaryCompleted++;
 
     sections.push({
       section: 'customer',
@@ -181,74 +314,90 @@ export class QuotationCompletionService {
       missing: customerMissing,
     });
 
-    // ── SECTION 2: Vehicle Technical Details ───────────────────────────
-    const vehicleMissing: MissingFieldItem[] = [];
-    const vehicleApplicable = 5;
-    let vehicleCompleted = 0;
+    // ── SECTION 2: Vehicle Technical Details (Motor Only) ──────────────
+    if (!isNonMotor) {
+      const vehicleMissing: MissingFieldItem[] = [];
+      const vehicleApplicable = 5;
+      let vehicleCompleted = 0;
 
-    const makeModel =
-      (vehicle.make && vehicle.model) ||
-      (vehicle.makeModel && vehicle.makeModel.trim()) ||
-      (quotation.motorMetadata as any)?.vehicleDetails?.makeModel;
-    if (makeModel) vehicleCompleted++;
-    else
-      vehicleMissing.push({
-        field: 'makeModel',
-        label: 'Vehicle Make & Model',
-        requiredFor: 'QUOTATION_CREATION',
+      const makeModel =
+        (vehicle.make && vehicle.model) ||
+        (vehicle.makeModel && vehicle.makeModel.trim()) ||
+        (quotation.motorMetadata as any)?.vehicleDetails?.makeModel;
+      if (makeModel) vehicleCompleted++;
+      else
+        vehicleMissing.push({
+          field: 'makeModel',
+          label: 'Vehicle Make & Model',
+          requiredFor: 'QUOTATION_CREATION',
+        });
+
+      const regNo = vehicle.registrationNumber || quotation.registrationNumber;
+      if (regNo && regNo.trim() && regNo.toUpperCase() !== 'NEW')
+        vehicleCompleted++;
+      else
+        vehicleMissing.push({
+          field: 'registrationNumber',
+          label: 'Registration Plate Number',
+          requiredFor: 'POLICY_ISSUANCE',
+        });
+
+      if (vehicle.engineNumber && vehicle.engineNumber.trim()) vehicleCompleted++;
+      else
+        vehicleMissing.push({
+          field: 'engineNumber',
+          label: 'Engine Number',
+          requiredFor: 'POLICY_ISSUANCE',
+        });
+
+      if (vehicle.chassisNumber && vehicle.chassisNumber.trim())
+        vehicleCompleted++;
+      else
+        vehicleMissing.push({
+          field: 'chassisNumber',
+          label: 'Chassis Number',
+          requiredFor: 'POLICY_ISSUANCE',
+        });
+
+      // FIX: schema field is `dateOfRegistration`, NOT `registrationDate`
+      if ((vehicle as any).dateOfRegistration) vehicleCompleted++;
+      else
+        vehicleMissing.push({
+          field: 'dateOfRegistration',
+          label: 'Registration Date',
+          requiredFor: 'POLICY_ISSUANCE',
+        });
+
+      sections.push({
+        section: 'vehicle',
+        label: 'Vehicle Technical Details',
+        complete: vehicleMissing.length === 0,
+        applicableCount: vehicleApplicable,
+        completedCount: vehicleCompleted,
+        missing: vehicleMissing,
       });
-
-    const regNo = vehicle.registrationNumber || quotation.registrationNumber;
-    if (regNo && regNo.trim() && regNo.toUpperCase() !== 'NEW')
-      vehicleCompleted++;
-    else
-      vehicleMissing.push({
-        field: 'registrationNumber',
-        label: 'Registration Plate Number',
-        requiredFor: 'POLICY_ISSUANCE',
-      });
-
-    if (vehicle.engineNumber && vehicle.engineNumber.trim()) vehicleCompleted++;
-    else
-      vehicleMissing.push({
-        field: 'engineNumber',
-        label: 'Engine Number',
-        requiredFor: 'POLICY_ISSUANCE',
-      });
-
-    if (vehicle.chassisNumber && vehicle.chassisNumber.trim())
-      vehicleCompleted++;
-    else
-      vehicleMissing.push({
-        field: 'chassisNumber',
-        label: 'Chassis Number',
-        requiredFor: 'POLICY_ISSUANCE',
-      });
-
-    // FIX: schema field is `dateOfRegistration`, NOT `registrationDate`
-    if ((vehicle as any).dateOfRegistration) vehicleCompleted++;
-    else
-      vehicleMissing.push({
-        field: 'dateOfRegistration',
-        label: 'Registration Date',
-        requiredFor: 'POLICY_ISSUANCE',
-      });
-
-    sections.push({
-      section: 'vehicle',
-      label: 'Vehicle Technical Details',
-      complete: vehicleMissing.length === 0,
-      applicableCount: vehicleApplicable,
-      completedCount: vehicleCompleted,
-      missing: vehicleMissing,
-    });
+    }
 
     // ── SECTION 3: Coverage & Pricing ──────────────────────────────────
     const coverageMissing: MissingFieldItem[] = [];
-    const normalizedPolicyType = String(quotation.policyType || '').toUpperCase();
+    const effectivePolicyType =
+      quotation.policyType ||
+      (isHealth
+        ? (quotation.healthMetadata as any)?.policyForm ||
+          quotation.healthCase?.policyForm ||
+          quotation.healthPlanCategory ||
+          'NEW_POLICY'
+        : isLife
+        ? (quotation.lifeMetadata as any)?.policyForm ||
+          quotation.lifeCase?.policyForm ||
+          quotation.lifePlanCategory ||
+          'TERM_INSURANCE'
+        : null);
+    const normalizedPolicyType = String(effectivePolicyType || '').toUpperCase();
     const isThirdPartyOnly =
-      normalizedPolicyType === 'TP_ONLY' ||
-      normalizedPolicyType === 'THIRD_PARTY_ONLY';
+      !isNonMotor &&
+      (normalizedPolicyType === 'TP_ONLY' ||
+        normalizedPolicyType === 'THIRD_PARTY_ONLY');
     const coverageApplicable = isThirdPartyOnly ? 2 : 3;
     let coverageCompleted = 0;
 
@@ -258,16 +407,16 @@ export class QuotationCompletionService {
       else
         coverageMissing.push({
           field: 'sumInsured',
-          label: 'Insured Declared Value (IDV)',
+          label: isHealth ? 'Sum Insured' : isLife ? 'Sum Assured' : 'Insured Declared Value (IDV)',
           requiredFor: 'QUOTATION_CREATION',
         });
     }
 
-    if (quotation.policyType) coverageCompleted++;
+    if (effectivePolicyType) coverageCompleted++;
     else
       coverageMissing.push({
         field: 'policyType',
-        label: 'Policy Type Selection',
+        label: isNonMotor ? 'Plan Form / Category Selection' : 'Policy Type Selection',
         requiredFor: 'QUOTATION_CREATION',
       });
 
@@ -437,7 +586,12 @@ export class QuotationCompletionService {
         ? Math.round((totalCompleted / totalApplicable) * 100)
         : 0;
 
-    const canApprove = coverageMissing.length === 0 && customerCompleted >= 2;
+    const minCustomerDetails = isNonMotor ? 1 : 2;
+    const effectiveCustCount = customerCompleted + auxiliaryCompleted;
+    const canApprove =
+      coverageMissing.length === 0 &&
+      (customerCompleted >= minCustomerDetails ||
+        effectiveCustCount >= minCustomerDetails);
     const canIssuePolicy =
       completionPercentage === 100 &&
       (quotation.status === QuotationStatus.APPROVED ||
@@ -475,6 +629,24 @@ export class QuotationCompletionService {
         motorPaymentRecord: true,
         documents: true,
         saodVerification: true,
+        lifeCase: {
+          include: {
+            contact: {
+              include: {
+                customer: true,
+              },
+            },
+          },
+        },
+        healthCase: {
+          include: {
+            contact: {
+              include: {
+                customer: true,
+              },
+            },
+          },
+        },
       },
     });
 
@@ -640,6 +812,14 @@ export class QuotationCompletionService {
       vehicleUpdates.makeModel =
         `${updates.make || ''} ${updates.model || ''}`.trim();
     }
+    const rtoLoc =
+      updates.rtoLocation ||
+      updates.rtoCode ||
+      (quotation.motorMetadata as any)?.vehicleDetails?.rtoLocation ||
+      (quotation.motorMetadata as any)?.vehicleDetails?.rtoCode;
+    if (rtoLoc) {
+      vehicleUpdates.rtoLocation = rtoLoc;
+    }
 
     if (Object.keys(vehicleUpdates).length > 0) {
       if (quotation.vehicleId) {
@@ -705,7 +885,9 @@ export class QuotationCompletionService {
             dateOfRegistration: vehicleUpdates.dateOfRegistration,
             engineNumber: updates.engineNumber,
             chassisNumber: updates.chassisNumber,
+            rtoLocation: vehicleUpdates.rtoLocation || rtoLoc || null,
             contactId: quotation.contactId,
+            customerId: quotation.contact?.customer?.id || (quotation as any).lead?.customerId || null,
           },
         });
         await this.prisma.quotation.update({

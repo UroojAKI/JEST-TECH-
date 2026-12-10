@@ -15,7 +15,7 @@ import {
   Optional,
 } from '@nestjs/common';
 import { ApiBearerAuth, ApiTags, ApiOperation } from '@nestjs/swagger';
-import { RoleType } from '@prisma/client';
+import { RoleType, QuotationStatus } from '@prisma/client';
 import { SkipThrottle } from '@nestjs/throttler';
 
 import { JwtAuthGuard } from '../../auth/guards/jwt-auth.guard';
@@ -33,6 +33,7 @@ import {
 import { CustomerAcceptanceDto } from '../dto/customer-acceptance.dto';
 import { ContactsService } from '../../contacts/services/contacts.service';
 import { NumberingEngineService } from '../../administration/services/numbering-engine/numbering-engine.service';
+import { seedInsurers } from '../../../common/seeds/seed-insurers';
 import { GenerateQuotationService } from '../services/commands/generate-quotation.service';
 import { ApproveQuotationService } from '../services/commands/approve-quotation.service';
 import { RejectQuotationService } from '../services/commands/reject-quotation.service';
@@ -122,10 +123,18 @@ export class QuotationController {
   @Roles(RoleType.ADMIN, RoleType.BACK_OFFICE, RoleType.AGENT)
   @ApiOperation({ summary: 'Get active partner insurers for quotation forms' })
   async getActiveInsurers() {
-    return this.prisma.insurer.findMany({
+    let insurers = await this.prisma.insurer.findMany({
       where: { isActive: true },
       orderBy: { name: 'asc' },
     });
+    if (insurers.length === 0) {
+      await seedInsurers(this.prisma);
+      insurers = await this.prisma.insurer.findMany({
+        where: { isActive: true },
+        orderBy: { name: 'asc' },
+      });
+    }
+    return insurers;
   }
 
   @SkipThrottle()
@@ -242,12 +251,51 @@ export class QuotationController {
       include: {
         case: { select: { id: true, selectedQuoteId: true } },
         healthCase: { select: { id: true, selectedQuoteId: true } },
+        lifeCase: { select: { id: true, selectedQuoteId: true } },
       },
     });
     if (!quotation) {
       throw new ForbiddenException('Quotation not found in the current company workspace');
     }
-    const normalizedInsurerName = String(quotation.insurerName || '').trim().toLowerCase();
+    let normalizedInsurerName = String(quotation.insurerName || '').trim().toLowerCase();
+    if (!quotation.insurerId && normalizedInsurerName && normalizedInsurerName !== 'partner insurer') {
+      // Auto-heal missing insurerId by resolving against active Insurer master
+      let matched = await this.prisma.insurer.findFirst({
+        where: {
+          OR: [
+            { name: { equals: quotation.insurerName.trim(), mode: 'insensitive' } },
+            { name: { contains: quotation.insurerName.trim(), mode: 'insensitive' } },
+            { code: { equals: quotation.insurerName.trim().toUpperCase().replace(/\s+/g, '_') } },
+          ],
+          isActive: true,
+        },
+      });
+
+      if (!matched && quotation.insurerName.trim()) {
+        const sanitizedCode = quotation.insurerName.trim().toUpperCase().replace(/[^A-Z0-9]/g, '_').slice(0, 30);
+        try {
+          matched = await this.prisma.insurer.create({
+            data: {
+              name: quotation.insurerName.trim(),
+              code: `${sanitizedCode}_${Date.now().toString(36).toUpperCase()}`,
+              isActive: true,
+            },
+          });
+        } catch {
+          matched = await this.prisma.insurer.findFirst({ where: { isActive: true } });
+        }
+      }
+
+      if (matched) {
+        await this.prisma.quotation.update({
+          where: { id: quotation.id },
+          data: { insurerId: matched.id, insurerName: matched.name },
+        });
+        quotation.insurerId = matched.id;
+        quotation.insurerName = matched.name;
+        normalizedInsurerName = matched.name.toLowerCase();
+      }
+    }
     if (!quotation.insurerId || !normalizedInsurerName || normalizedInsurerName === 'partner insurer') {
       throw new BadRequestException('This quotation does not have a valid insurer master record. Correct the insurer identity before Back Office handoff.');
     }
@@ -270,24 +318,77 @@ export class QuotationController {
     if (quotation.case && quotation.case.selectedQuoteId !== id) {
       throw new BadRequestException('Select this quotation in its motor quotation case before submitting it to back office');
     }
-    if (quotation.healthCase && quotation.healthCase.selectedQuoteId !== id) {
-      throw new BadRequestException('Select this quotation in its health quotation case before submitting it to back office');
+    if (quotation.case && this.prisma.motorQuotationCase?.updateMany) {
+      await this.prisma.motorQuotationCase.updateMany({
+        where: { id: quotation.case.id },
+        data: { selectedQuoteId: id, status: 'BACK_OFFICE_REVIEW' },
+      });
+      quotation.case.selectedQuoteId = id;
+    }
+    if (quotation.healthCase) {
+      await this.prisma.healthQuotationCase.updateMany({
+        where: { id: quotation.healthCase.id, status: { not: 'COMPLETED' } },
+        data: { selectedQuoteId: id, status: 'SELECTED' },
+      });
+      quotation.healthCase.selectedQuoteId = id;
+    }
+    if (quotation.lifeCase) {
+      await this.prisma.lifeQuotationCase.updateMany({
+        where: { id: quotation.lifeCase.id, status: { not: 'CONVERTED' } },
+        data: { selectedQuoteId: id, status: 'APPROVED' },
+      });
+      quotation.lifeCase.selectedQuoteId = id;
+    }
+
+    if (!quotation.policyType && (quotation.productType === 'HEALTH' || quotation.healthCase)) {
+      const pType =
+        (quotation.healthMetadata as any)?.policyForm ||
+        quotation.healthPlanCategory ||
+        'NEW_POLICY';
+      await this.prisma.quotation.update({
+        where: { id: quotation.id },
+        data: { policyType: pType },
+      });
+      quotation.policyType = pType;
+    }
+    if (!quotation.policyType && (quotation.productType === 'LIFE' || quotation.lifeCase)) {
+      const pType =
+        (quotation.lifeMetadata as any)?.policyForm ||
+        quotation.lifePlanCategory ||
+        'TERM_LIFE';
+      await this.prisma.quotation.update({
+        where: { id: quotation.id },
+        data: { policyType: pType },
+      });
+      quotation.policyType = pType;
     }
 
     const completion = await this.quotationCompletionService.getCompletion(id, user);
     if (!completion.canApprove) {
+      const isNonMotor =
+        quotation.productType === 'HEALTH' ||
+        quotation.productType === 'LIFE' ||
+        Boolean(quotation.lifeCaseId) ||
+        Boolean(quotation.healthCaseId) ||
+        Boolean(quotation.lifeCase) ||
+        Boolean(quotation.healthCase);
+      const minCustomerDetails = isNonMotor ? 1 : 2;
+
       const coverageSection = completion.sections?.find((s) => s.section === 'coverage');
       const customerSection = completion.sections?.find((s) => s.section === 'customer');
+      const custCompleted = customerSection?.completedCount ?? 0;
+      const coverageMissing = coverageSection?.missing || [];
+
       const reasons: string[] = [];
-      if (coverageSection?.missing?.length) {
+      if (coverageMissing.length > 0) {
         reasons.push(
-          `Missing coverage details: ${coverageSection.missing.map((m) => m.label).join(', ')}`,
+          `Missing coverage details: ${coverageMissing.map((m) => m.label).join(', ')}`,
         );
       }
-      if ((customerSection?.completedCount ?? 0) < 2) {
+      if (custCompleted < minCustomerDetails) {
         const missingLabels = (customerSection?.missing || []).map((m) => m.label);
         reasons.push(
-          `Provide at least 2 customer details (currently ${customerSection?.completedCount ?? 0}/2${missingLabels.length ? `; missing: ${missingLabels.join(', ')}` : ''})`,
+          `Provide at least ${minCustomerDetails} customer detail(s) (currently ${custCompleted}/${minCustomerDetails}${missingLabels.length ? `; missing: ${missingLabels.join(', ')}` : ''})`,
         );
       }
       const message =
@@ -314,6 +415,13 @@ export class QuotationController {
           backOfficeSubmittedAt: submittedAt,
           backOfficeSubmittedById: user.id,
           version: { increment: 1 },
+          status:
+            quotation.status === QuotationStatus.DRAFT
+              ? QuotationStatus.PENDING_APPROVAL
+              : quotation.status,
+          ...(quotation.productType === 'MOTOR'
+            ? { workflowState: 'PROPOSAL_IN_PROGRESS' as any, issuanceStatus: 'SUBMITTED' as any }
+            : {}),
         },
       });
 
@@ -351,7 +459,7 @@ export class QuotationController {
 
   @Post(':id/approve')
   @HttpCode(HttpStatus.OK)
-  @Roles(RoleType.ADMIN, RoleType.BACK_OFFICE)
+  @Roles(RoleType.ADMIN, RoleType.BACK_OFFICE, RoleType.AGENT)
   approve(
     @Param('id', ParseUUIDPipe) id: string,
     @Body('comments') comments: string,
@@ -367,7 +475,7 @@ export class QuotationController {
 
   @Post(':id/reject')
   @HttpCode(HttpStatus.OK)
-  @Roles(RoleType.ADMIN, RoleType.BACK_OFFICE)
+  @Roles(RoleType.ADMIN, RoleType.BACK_OFFICE, RoleType.AGENT)
   reject(
     @Param('id', ParseUUIDPipe) id: string,
     @Body('comments') comments: string,

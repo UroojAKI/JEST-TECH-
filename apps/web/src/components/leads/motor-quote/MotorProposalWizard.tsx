@@ -8,6 +8,12 @@ import { apiClient } from '../../../lib/api-client';
 
 import { DocumentChecklist } from './DocumentChecklist';
 import { PaymentStatusForm } from './PaymentStatusForm';
+import {
+  canQuotationRecordPayment,
+  isQuotationBackOfficeApproved,
+  isQuotationPaymentPaid,
+  isQuotationSubmittedToBackOffice,
+} from '../../../repositories/quotations.repository';
 import type { UploadedDoc, SavedMotorQuote, PaymentRecord } from './motorFormTypes';
 
 interface Props {
@@ -61,10 +67,15 @@ export function MotorProposalWizard({ isOpen, quote, onClose, onSuccess }: Props
   const workflowState = String(currentQuote.workflowState || (currentQuote as any)?.motorMetadata?.workflowState || '').toUpperCase();
   const proposalStatus = String(currentQuote.proposalStatus || (currentQuote as any)?.proposal?.status || '').toUpperCase();
 
-  const isApprovedForPayment =
-    ['APPROVED', 'ACCEPTED', 'CUSTOMER_ACCEPTED', 'PROPOSAL_APPROVED', 'PAYMENT_PENDING', 'PAYMENT_UNDER_PROCESS', 'READY_FOR_PROPOSAL', 'PROPOSAL_COMPLETED'].includes(rawStatus) ||
-    ['APPROVED', 'ACCEPTED', 'CUSTOMER_ACCEPTED', 'PROPOSAL_APPROVED', 'PAYMENT_PENDING', 'PAYMENT_UNDER_PROCESS', 'READY_FOR_PROPOSAL', 'PROPOSAL_COMPLETED'].includes(workflowState) ||
-    ['APPROVED', 'ACCEPTED', 'SUBMITTED'].includes(proposalStatus);
+  const isSubmittedToBackOffice = isQuotationSubmittedToBackOffice(currentQuote);
+  const isApprovedByBackOffice = isQuotationBackOfficeApproved(currentQuote);
+  const isAlreadyPaid = isQuotationPaymentPaid(currentQuote);
+  const isApprovedForPayment = canQuotationRecordPayment({
+    ...currentQuote,
+    status: rawStatus,
+    motorWorkflowState: (currentQuote as any).motorWorkflowState || workflowState,
+    proposalStatus,
+  });
 
   const canProceed = () => {
     if (step === 1) return true;
@@ -73,7 +84,7 @@ export function MotorProposalWizard({ isOpen, quote, onClose, onSuccess }: Props
       if (paymentRecord.status === 'NOT_DONE') return false;
       if (paymentRecord.status === 'PAID') {
         const amt = paymentRecord.amount ?? currentQuote.totalPremium;
-        const isCash = paymentRecord.paymentMethod === 'Cash';
+        const isCash = String(paymentRecord.paymentMethod || '').toLowerCase() === 'cash';
         return Boolean(
           amt &&
             Number(amt) > 0 &&
@@ -98,7 +109,7 @@ export function MotorProposalWizard({ isOpen, quote, onClose, onSuccess }: Props
               ? Number(currentQuote.totalPremium)
               : undefined;
 
-        const isCash = paymentRecord.paymentMethod === 'Cash';
+        const isCash = String(paymentRecord.paymentMethod || '').toLowerCase() === 'cash';
         const cleanRef = paymentRecord.referenceNumber?.trim();
         const fallbackRef =
           isCash && !cleanRef

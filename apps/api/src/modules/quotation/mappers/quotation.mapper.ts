@@ -34,6 +34,31 @@ export class QuotationMapper {
     dto.leadId = q.leadId;
     dto.contactId = q.contactId;
     dto.accountId = q.accountId;
+    dto.agentId = q.agentId ?? null;
+    dto.agent = (q as any).agent
+      ? {
+          id: (q as any).agent.id,
+          agentCode: (q as any).agent.agentCode,
+          user: (q as any).agent.user
+            ? {
+                id: (q as any).agent.user.id,
+                employeeCode: (q as any).agent.user.employeeCode ?? null,
+                firstName: (q as any).agent.user.firstName,
+                lastName: (q as any).agent.user.lastName,
+                email: (q as any).agent.user.email,
+                phone: (q as any).agent.user.phone,
+              }
+            : null,
+        }
+      : null;
+    dto.agentExternalCode = (q as any).agentExternalCode
+      ? {
+          id: (q as any).agentExternalCode.id,
+          externalCode: (q as any).agentExternalCode.externalCode,
+          codeSystem: (q as any).agentExternalCode.codeSystem,
+        }
+      : null;
+    dto.insurerId = q.insurerId ?? null;
     dto.insurerName = q.insurerName;
     dto.productType = q.productType;
     dto.sumInsured = Number(q.sumInsured);
@@ -99,7 +124,17 @@ export class QuotationMapper {
       lastTransitionAt: q.updatedAt,
     };
 
+    dto.motorWorkflowState = (q.workflowState as string | null) ?? null;
     dto.issuanceStatus = q.issuanceStatus;
+    const linkedProposal = (q as any).proposal;
+    dto.proposalStatus = linkedProposal?.status ?? null;
+    dto.proposal = linkedProposal
+      ? {
+          id: linkedProposal.id,
+          status: linkedProposal.status,
+          proposalNumber: linkedProposal.proposalNumber ?? null,
+        }
+      : null;
     dto.calculationSnapshot = this.maskPiiData(q.calculationSnapshot);
 
     if (q.versions)
@@ -208,6 +243,14 @@ export class QuotationMapper {
     if ((q as any).motorPaymentRecord) {
       dto.motorPaymentRecord = (q as any).motorPaymentRecord;
     }
+
+    dto.healthCaseId = (q as any).healthCaseId ?? null;
+    dto.healthCase = (q as any).healthCase ?? null;
+    dto.healthMetadata = this.maskPiiData((q as any).healthMetadata);
+    dto.healthPlanCategory = (q as any).healthPlanCategory ?? null;
+    dto.lifeCaseId = (q as any).lifeCaseId ?? null;
+    dto.lifeCase = (q as any).lifeCase ?? null;
+    dto.lifeMetadata = this.maskPiiData((q as any).lifeMetadata);
 
     return dto;
   }

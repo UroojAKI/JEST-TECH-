@@ -26,6 +26,8 @@ import {
 import { toast } from 'sonner';
 import { adminRepository } from '../../../repositories/admin.repository';
 import { apiClient } from '../../../lib/api-client';
+import { ClickToCallButton } from '../../../components/telephony/ClickToCallButton';
+import { usePincodeLookup } from '../../../hooks/usePincodeLookup';
 
 export default function CustomersPage() {
   const router = useRouter();
@@ -43,12 +45,27 @@ export default function CustomersPage() {
     email: '',
     panNumber: '',
     aadhaarNumber: '',
+    addressLine1: '',
+    addressLine2: '',
     city: '',
     state: '',
+    pincode: '',
     isVip: false,
+    isOldCustomer: false,
     agentId: '',
     externalAgentCode: '',
     agentCodeSystem: '',
+  });
+
+  const {
+    isLoading: isPincodeLoading,
+    infoMessage: pincodeInfoMessage,
+    isKarnataka: isPincodeKarnataka,
+    lookupPincode,
+  } = usePincodeLookup({
+    onAutoPopulate: ({ city, state }) => {
+      setFormData((prev) => ({ ...prev, city, state }));
+    },
   });
 
   // Soft Duplicate Checking
@@ -131,8 +148,11 @@ export default function CustomersPage() {
         email: formData.email.trim() || undefined,
         panNumber: formData.panNumber.trim() || undefined,
         aadhaarNumber: formData.aadhaarNumber.trim() || undefined,
+        addressLine1: formData.addressLine1.trim() || undefined,
+        addressLine2: formData.addressLine2.trim() || undefined,
         city: formData.city.trim() || undefined,
         state: formData.state.trim() || undefined,
+        pincode: formData.pincode.trim() || undefined,
         agentId: formData.agentId || undefined,
         externalAgentCode: formData.externalAgentCode.trim() || undefined,
         agentCodeSystem: formData.agentCodeSystem.trim().toUpperCase() || undefined,
@@ -153,9 +173,13 @@ export default function CustomersPage() {
           email: '',
           panNumber: '',
           aadhaarNumber: '',
+          addressLine1: '',
+          addressLine2: '',
           city: '',
           state: '',
+          pincode: '',
           isVip: false,
+          isOldCustomer: false,
           agentId: '',
           externalAgentCode: '',
           agentCodeSystem: '',
@@ -332,6 +356,8 @@ export default function CustomersPage() {
                       </div>
                     </td>
                     <td className="p-3 text-right">
+                      <div className="inline-flex items-center gap-3">
+                      {c.mobile && <ClickToCallButton target="customer" id={c.id} compact />}
                       <button
                         onClick={(e) => {
                           e.stopPropagation();
@@ -342,6 +368,7 @@ export default function CustomersPage() {
                         View 360
                         <ExternalLink className="h-3.5 w-3.5" />
                       </button>
+                      </div>
                     </td>
                   </tr>
                 ))
@@ -518,27 +545,98 @@ export default function CustomersPage() {
                 </div>
               </div>
 
-              <div className="grid grid-cols-2 gap-4">
+              <div>
+                <label className="block text-xs font-bold text-muted-foreground mb-1">Address Line 1 *</label>
+                <input
+                  type="text"
+                  required
+                  value={formData.addressLine1}
+                  onChange={(e) => setFormData({ ...formData, addressLine1: e.target.value })}
+                  placeholder="Plot/Flat, Building Name, Street"
+                  className="mt-1 w-full rounded-lg border bg-background text-foreground text-xs focus:ring-1 focus:ring-primary focus:outline-none p-2.5"
+                />
+              </div>
+
+              <div>
+                <label className="block text-xs font-bold text-muted-foreground mb-1">Address Line 2 (Optional)</label>
+                <input
+                  type="text"
+                  value={formData.addressLine2}
+                  onChange={(e) => setFormData({ ...formData, addressLine2: e.target.value })}
+                  placeholder="Area, Landmark"
+                  className="mt-1 w-full rounded-lg border bg-background text-foreground text-xs focus:ring-1 focus:ring-primary focus:outline-none p-2.5"
+                />
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
                 <div>
-                  <label className="block text-xs font-bold text-muted-foreground mb-1">City</label>
+                  <label className="block text-xs font-bold text-muted-foreground mb-1">PIN Code (6 digits) *</label>
+                  <div className="relative">
+                    <input
+                      type="text"
+                      required
+                      maxLength={6}
+                      value={formData.pincode}
+                      onChange={(e) => {
+                        const val = e.target.value.replace(/\D/g, '').slice(0, 6);
+                        setFormData({ ...formData, pincode: val });
+                        lookupPincode(val);
+                      }}
+                      placeholder="560001"
+                      className="mt-1 w-full rounded-lg border bg-background text-foreground text-xs font-mono font-bold focus:ring-1 focus:ring-primary focus:outline-none p-2.5"
+                    />
+                    {isPincodeLoading && (
+                      <div className="absolute right-2.5 top-3.5">
+                        <Loader2 className="w-3.5 h-3.5 animate-spin text-primary" />
+                      </div>
+                    )}
+                  </div>
+                </div>
+
+                <div>
+                  <label className="block text-xs font-bold text-muted-foreground mb-1">City *</label>
                   <input
                     type="text"
+                    required
                     value={formData.city}
                     onChange={(e) => setFormData({ ...formData, city: e.target.value })}
-                    placeholder="e.g. Mumbai"
+                    placeholder="e.g. Bengaluru"
                     className="mt-1 w-full rounded-lg border bg-background text-foreground text-xs focus:ring-1 focus:ring-primary focus:outline-none p-2.5"
                   />
                 </div>
+
                 <div>
-                  <label className="block text-xs font-bold text-muted-foreground mb-1">State</label>
+                  <label className="block text-xs font-bold text-muted-foreground mb-1">State *</label>
                   <input
                     type="text"
+                    required
                     value={formData.state}
                     onChange={(e) => setFormData({ ...formData, state: e.target.value })}
-                    placeholder="e.g. Maharashtra"
+                    placeholder="e.g. Karnataka"
                     className="mt-1 w-full rounded-lg border bg-background text-foreground text-xs focus:ring-1 focus:ring-primary focus:outline-none p-2.5"
                   />
                 </div>
+              </div>
+
+              {pincodeInfoMessage && (
+                <p className="text-[10px] text-amber-600 dark:text-amber-400 leading-tight">
+                  {pincodeInfoMessage}
+                </p>
+              )}
+              {isPincodeKarnataka && (
+                <p className="text-[10px] text-emerald-600 dark:text-emerald-400 leading-tight font-medium">
+                  ✓ Karnataka PIN code detected. City & State auto-populated.
+                </p>
+              )}
+
+              <div>
+                <label className="block text-xs font-bold text-muted-foreground mb-1">Country</label>
+                <input
+                  type="text"
+                  disabled
+                  value="India"
+                  className="mt-1 w-full rounded-lg border bg-muted text-muted-foreground text-xs p-2.5 cursor-not-allowed"
+                />
               </div>
 
               <div className="flex items-center gap-2 pt-1">
@@ -552,6 +650,24 @@ export default function CustomersPage() {
                 <label htmlFor="isVip" className="text-xs font-bold text-muted-foreground cursor-pointer">
                   Mark as High-Priority / VIP Customer
                 </label>
+              </div>
+
+              <div className="space-y-0.5 pt-1">
+                <div className="flex items-center gap-2">
+                  <input
+                    type="checkbox"
+                    id="isOldCustomer"
+                    checked={formData.isOldCustomer}
+                    onChange={(e) => setFormData({ ...formData, isOldCustomer: e.target.checked })}
+                    className="h-4 w-4 rounded border-slate-300 text-primary-600 focus:ring-primary-500"
+                  />
+                  <label htmlFor="isOldCustomer" className="text-xs font-bold text-muted-foreground cursor-pointer">
+                    Old Customer
+                  </label>
+                </div>
+                <p className="pl-6 text-[11px] text-muted-foreground">
+                  Marks this customer as an existing / old customer on their profile (tick Old Customer on Motor Quotation Step 1 to skip expired-policy inspection).
+                </p>
               </div>
 
               {/* Duplicate Error Warning Card */}

@@ -32,6 +32,8 @@ import { DocumentsModule } from './modules/documents/documents.module';
 import { MotorAdminModule } from './modules/motor-admin/motor-admin.module';
 import { MotorModule } from './modules/motor/motor.module';
 import { HealthInsuranceModule } from './modules/health-insurance/health-insurance.module';
+import { LifeInsuranceModule } from './modules/life-insurance/life-insurance.module';
+import { LoansModule } from './modules/loans/loans.module';
 import { MotorQuotationsModule } from './modules/motor-quotations/motor-quotations.module';
 import { ProposalModule } from './modules/proposal/proposal.module';
 import { EndorsementModule } from './modules/endorsements/endorsements.module';
@@ -65,6 +67,8 @@ import { AppService } from './app.service';
 import { AuthorizationModule } from './common/authorization.module';
 import { APP_INTERCEPTOR } from '@nestjs/core';
 import { IdempotencyInterceptor } from './common/interceptors/idempotency.interceptor';
+import { TelephonyModule } from './modules/telephony/telephony.module';
+import { PincodesModule } from './modules/pincodes/pincodes.module';
 
 @Module({
   imports: [
@@ -120,6 +124,8 @@ import { IdempotencyInterceptor } from './common/interceptors/idempotency.interc
     MotorAdminModule,
     MotorModule,
     HealthInsuranceModule,
+    LifeInsuranceModule,
+    LoansModule,
     MotorQuotationsModule,
     ProposalModule,
     EndorsementModule,
@@ -146,6 +152,8 @@ import { IdempotencyInterceptor } from './common/interceptors/idempotency.interc
     DashboardRegistryModule,
     WorkspaceModule,
     PortalModule,
+    TelephonyModule,
+    PincodesModule,
   ],
   controllers: [AppController],
   providers: [

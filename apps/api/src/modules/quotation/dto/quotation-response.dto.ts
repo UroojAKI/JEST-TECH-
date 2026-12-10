@@ -80,6 +80,24 @@ export class QuotationResponseDto {
   createdAt: Date;
   updatedAt: Date;
   caseId?: string | null;
+  agentId?: string | null;
+  agent?: {
+    id: string;
+    agentCode?: string | null;
+    user?: {
+      id?: string;
+      employeeCode?: string | null;
+      firstName?: string;
+      lastName?: string;
+      email?: string;
+      phone?: string;
+    } | null;
+  } | null;
+  agentExternalCode?: {
+    id: string;
+    externalCode: string;
+    codeSystem: string;
+  } | null;
   backOfficeSubmittedAt?: Date | null;
   renewalOfPolicyId?: string | null;
 
@@ -112,5 +130,16 @@ export class QuotationResponseDto {
   motorDocuments?: QuotationMotorDocumentResponseDto[];
   contact?: any;
   vehicle?: any;
+  insurerId?: string | null;
+  motorWorkflowState?: string | null;
+  proposalStatus?: string | null;
+  proposal?: { id: string; status: string; proposalNumber?: string | null } | null;
   motorPaymentRecord?: any;
+  healthCaseId?: string | null;
+  healthCase?: any;
+  healthMetadata?: any;
+  healthPlanCategory?: string | null;
+  lifeCaseId?: string | null;
+  lifeCase?: any;
+  lifeMetadata?: any;
 }

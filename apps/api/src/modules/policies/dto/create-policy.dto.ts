@@ -1,6 +1,7 @@
 import { PolicyAddressDto } from './policy-address.dto';
 import {
   IsArray,
+  IsBoolean,
   IsDateString,
   IsNotEmpty,
   IsNumber,
@@ -16,9 +17,9 @@ export class CreatePolicyMemberDto {
   @IsNotEmpty()
   firstName: string;
 
+  @IsOptional()
   @IsString()
-  @IsNotEmpty()
-  lastName: string;
+  lastName?: string;
 
   @IsString()
   @IsNotEmpty()
@@ -33,9 +34,9 @@ export class CreatePolicyNomineeDto {
   @IsNotEmpty()
   firstName: string;
 
+  @IsOptional()
   @IsString()
-  @IsNotEmpty()
-  lastName: string;
+  lastName?: string;
 
   @IsString()
   @IsNotEmpty()
@@ -47,23 +48,36 @@ export class CreatePolicyNomineeDto {
 }
 
 export class CreatePolicyPaymentDto {
+  @IsOptional()
   @IsNumber()
   @Min(0)
-  amount: number;
+  amount?: number;
 
+  @IsOptional()
   @IsString()
-  @IsNotEmpty()
-  transactionId: string;
+  transactionId?: string;
 
+  @IsOptional()
   @IsString()
-  @IsNotEmpty()
-  paymentMethod: string;
+  referenceNumber?: string;
+
+  @IsOptional()
+  @IsString()
+  paymentMethod?: string;
+
+  @IsOptional()
+  @IsString()
+  status?: string;
 }
 
 export class CreatePolicyDto {
   @IsOptional()
   @IsString()
   quotationId?: string;
+
+  @IsOptional()
+  @IsString()
+  policyType?: string;
 
   @IsOptional()
   @IsString()
@@ -136,6 +150,10 @@ export class CreatePolicyDto {
 
   @IsOptional()
   @IsString()
+  customerDob?: string;
+
+  @IsOptional()
+  @IsString()
   customerAddress?: string;
 
   @IsOptional()
@@ -155,4 +173,32 @@ export class CreatePolicyDto {
   @ValidateNested()
   @Type(() => PolicyAddressDto)
   structuredAddress?: PolicyAddressDto;
+
+  @IsOptional()
+  @IsString()
+  actualPolicyNumber?: string;
+
+  @IsOptional()
+  @IsNumber()
+  actualPremium?: number;
+
+  @IsOptional()
+  @IsString()
+  paymentReference?: string;
+
+  @IsOptional()
+  @IsBoolean()
+  confirmPaymentReceived?: boolean;
+
+  @IsOptional()
+  @IsString()
+  documentFileKey?: string;
+
+  @IsOptional()
+  @IsString()
+  documentFileName?: string;
+
+  @IsOptional()
+  @IsNumber()
+  documentFileSize?: number;
 }

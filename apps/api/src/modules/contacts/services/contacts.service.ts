@@ -25,6 +25,7 @@ import { AgentIdentityResolverService } from '../../agents/agent-identity-resolv
 import { AgentIdentifierType } from '../../agents/dto/agent-external-code.dto';
 import { CrmIdentityService } from '../../crm-identity/services/crm-identity.service';
 import { ResolveIdentityParams } from '../../crm-identity/interfaces/identity-resolution.interface';
+import { arePersonNamesCompatible } from '../../../common/utils/identity-name.util';
 
 const duplicateContactError = (
   existingContactId: string,
@@ -51,6 +52,48 @@ export class ContactsService {
       throw new BadRequestException('CRM Identity Service is unavailable');
     }
     return this.crmIdentityService.resolveIdentity(params);
+  }
+
+  private async findConflictingContactByField(
+    field: 'phone' | 'email',
+    value: string,
+    companyId: string,
+    incomingFirst?: string,
+    incomingLast?: string,
+    excludeId?: string,
+  ): Promise<{ id: string } | null> {
+    const hasPrismaFindMany = typeof (this.prisma as any)?.contact?.findMany === 'function';
+    let candidates: Array<{ id: string; firstName?: string | null; lastName?: string | null }> = [];
+    if (hasPrismaFindMany) {
+      candidates = await (this.prisma.contact as any).findMany({
+        where: {
+          [field]: value,
+          deletedAt: null,
+          companyId,
+        },
+        select: { id: true, firstName: true, lastName: true },
+        take: 25,
+      });
+    } else {
+      const single =
+        field === 'phone'
+          ? await this.contactRepository.findByPhone(value, companyId)
+          : await this.contactRepository.findByEmail(value, companyId);
+      if (single) candidates = [single];
+    }
+
+    return (
+      candidates.find(
+        (c) =>
+          (!excludeId || c.id !== excludeId) &&
+          arePersonNamesCompatible(
+            c.firstName,
+            c.lastName,
+            incomingFirst,
+            incomingLast,
+          ),
+      ) || null
+    );
   }
 
   private assertActor(actor?: ActorContext): void {
@@ -101,18 +144,24 @@ export class ContactsService {
     }
 
     if (dto.phone) {
-      const existingPhone = await this.contactRepository.findByPhone(
+      const existingPhone = await this.findConflictingContactByField(
+        'phone',
         dto.phone,
         targetCompanyId,
+        dto.firstName,
+        dto.lastName,
       );
       if (existingPhone) {
         throw duplicateContactError(existingPhone.id, 'PHONE');
       }
     }
     if (dto.email) {
-      const existingEmail = await this.contactRepository.findByEmail(
+      const existingEmail = await this.findConflictingContactByField(
+        'email',
         dto.email,
         targetCompanyId,
+        dto.firstName,
+        dto.lastName,
       );
       if (existingEmail) {
         throw duplicateContactError(existingEmail.id, 'EMAIL');
@@ -226,6 +275,7 @@ export class ContactsService {
       company: { connect: { id: targetCompanyId } },
       agentCode: storedAgentCode,
       type: restDto.type,
+      isOldCustomer: Boolean(restDto.isOldCustomer),
       firstName: restDto.firstName,
       middleName: restDto.middleName,
       lastName: restDto.lastName ?? '',
@@ -464,23 +514,33 @@ export class ContactsService {
         'Contact updater must match authenticated user',
       );
     const targetCompanyId = existing.companyId || actor.companyId;
+    const effectiveFirst = (dto.firstName ?? existing.firstName) ?? undefined;
+    const effectiveLast = (dto.lastName ?? existing.lastName) ?? undefined;
     if (dto.phone && dto.phone !== existing.phone) {
-      const conflict = await this.contactRepository.findByPhone(
+      const conflict = await this.findConflictingContactByField(
+        'phone',
         dto.phone,
         targetCompanyId,
+        effectiveFirst,
+        effectiveLast,
+        id,
       );
       if (conflict && conflict.id !== id)
         throw duplicateContactError(conflict.id, 'PHONE');
     }
     if (dto.email && dto.email !== existing.email) {
-      const conflict = await this.contactRepository.findByEmail(
+      const conflict = await this.findConflictingContactByField(
+        'email',
         dto.email,
         targetCompanyId,
+        effectiveFirst,
+        effectiveLast,
+        id,
       );
       if (conflict && conflict.id !== id)
         throw duplicateContactError(conflict.id, 'EMAIL');
     }
-    const { accountId, ...restDto } = dto;
+    const { accountId, addressLine1, addressLine2, city, state, pincode, ...restDto } = dto;
     const updateData: Prisma.ContactUpdateInput = {
       type: restDto.type,
       firstName: restDto.firstName,
@@ -505,9 +565,36 @@ export class ContactsService {
       updateData.account = accountId
         ? { connect: { id: accountId } }
         : { disconnect: true };
-    return ContactMapper.toResponse(
-      await this.contactRepository.update(id, updateData),
-    );
+
+    const updated = await this.contactRepository.update(id, updateData);
+
+    try {
+      const customer = await this.prisma.customer.findFirst({
+        where: { contactId: id, deletedAt: null },
+      });
+      if (customer) {
+        await this.prisma.customer.update({
+          where: { id: customer.id },
+          data: {
+            ...(restDto.firstName ? { firstName: restDto.firstName } : {}),
+            ...(restDto.lastName !== undefined ? { lastName: restDto.lastName || '' } : {}),
+            ...(restDto.phone ? { mobile: restDto.phone } : {}),
+            ...(restDto.email !== undefined ? { email: restDto.email } : {}),
+            ...(restDto.panNumber !== undefined ? { panNumber: restDto.panNumber } : {}),
+            ...(restDto.aadhaarNumber !== undefined ? { aadhaarNumber: restDto.aadhaarNumber } : {}),
+            ...(addressLine1 !== undefined ? { addressLine1 } : {}),
+            ...(addressLine2 !== undefined ? { addressLine2 } : {}),
+            ...(city !== undefined ? { city } : {}),
+            ...(state !== undefined ? { state } : {}),
+            ...(pincode !== undefined ? { pincode } : {}),
+          },
+        });
+      }
+    } catch {
+      // Customer sync non-blocking
+    }
+
+    return ContactMapper.toResponse(updated);
   }
 
   async deactivate(id: string, actor: ActorContext) {

@@ -9,6 +9,10 @@ import {
 import { PrismaService } from '../../../database/prisma.service';
 import { Prisma } from '@prisma/client';
 import {
+  arePersonNamesCompatible,
+  isPlaceholderPersonName,
+} from '../../../common/utils/identity-name.util';
+import {
   IdentityMatch,
   ResolveIdentityParams,
   EnsureIdentityParams,
@@ -318,8 +322,24 @@ export class CrmIdentityService {
         }
       }
 
+      let candidateContacts = matchingContacts;
+      if (params.firstName && !this.isPlaceholderName(params.firstName, params.lastName)) {
+        const nameMatches = matchingContacts.filter((c) =>
+          this.isNameCompatible(c.firstName, c.lastName, params.firstName, params.lastName),
+        );
+        if (nameMatches.length === 1) {
+          candidateContacts = nameMatches;
+        } else if (nameMatches.length === 0) {
+          return {
+            status: 'NEW',
+            normalizedPhone: normPhone,
+            normalizedEmail: normEmail,
+          };
+        }
+      }
+
       // Check if multiple distinct contacts match the same criteria
-      const uniqueContactIds = new Set(matchingContacts.map((c) => c.id));
+      const uniqueContactIds = new Set(candidateContacts.map((c) => c.id));
       if (uniqueContactIds.size > 1) {
         return {
           status: 'AMBIGUOUS',
@@ -329,7 +349,18 @@ export class CrmIdentityService {
         };
       }
 
-      const primaryContact = matchingContacts[0];
+      const primaryContact = candidateContacts[0];
+      if (
+        params.firstName &&
+        !this.isPlaceholderName(params.firstName, params.lastName) &&
+        !this.isNameCompatible(primaryContact.firstName, primaryContact.lastName, params.firstName, params.lastName)
+      ) {
+        return {
+          status: 'NEW',
+          normalizedPhone: normPhone,
+          normalizedEmail: normEmail,
+        };
+      }
       const pMatch =
         (primaryContact.phone && this.normalizePhone(primaryContact.phone) === normPhone) ||
         (primaryContact.alternatePhone && this.normalizePhone(primaryContact.alternatePhone) === normPhone);
@@ -438,8 +469,24 @@ export class CrmIdentityService {
         }
       }
 
+      let candidateCustomers = matchingCustomers;
+      if (params.firstName && !this.isPlaceholderName(params.firstName, params.lastName)) {
+        const nameMatches = matchingCustomers.filter((c) =>
+          this.isNameCompatible(c.firstName, c.lastName, params.firstName, params.lastName),
+        );
+        if (nameMatches.length === 1) {
+          candidateCustomers = nameMatches;
+        } else if (nameMatches.length === 0) {
+          return {
+            status: 'NEW',
+            normalizedPhone: normPhone,
+            normalizedEmail: normEmail,
+          };
+        }
+      }
+
       // Check if multiple distinct customers match the same criteria
-      const uniqueCustomerIds = new Set(matchingCustomers.map((c) => c.id));
+      const uniqueCustomerIds = new Set(candidateCustomers.map((c) => c.id));
       if (uniqueCustomerIds.size > 1) {
         return {
           status: 'AMBIGUOUS',
@@ -449,7 +496,18 @@ export class CrmIdentityService {
         };
       }
 
-      const primaryCustomer = matchingCustomers[0];
+      const primaryCustomer = candidateCustomers[0];
+      if (
+        params.firstName &&
+        !this.isPlaceholderName(params.firstName, params.lastName) &&
+        !this.isNameCompatible(primaryCustomer.firstName, primaryCustomer.lastName, params.firstName, params.lastName)
+      ) {
+        return {
+          status: 'NEW',
+          normalizedPhone: normPhone,
+          normalizedEmail: normEmail,
+        };
+      }
       const pMatch =
         primaryCustomer.mobile && this.normalizePhone(primaryCustomer.mobile) === normPhone;
       const eMatch =
@@ -491,6 +549,18 @@ export class CrmIdentityService {
         return `CONT-${result[0].nextval.toString().padStart(6, '0')}`;
       }
     } catch (err: any) {
+      if (typeof client.$executeRaw === 'function') {
+        try {
+          await client.$executeRaw`CREATE SEQUENCE IF NOT EXISTS contact_number_seq START 1;`;
+          const retry = await client.$queryRaw<[{ nextval: bigint }]>`
+            SELECT nextval('contact_number_seq')`;
+          if (retry?.[0]?.nextval !== undefined) {
+            return `CONT-${retry[0].nextval.toString().padStart(6, '0')}`;
+          }
+        } catch {
+          // Fall through to error handler
+        }
+      }
       this.logger.error(`Failed to retrieve next sequence value from contact_number_seq: ${err?.message}`);
       throw new Error(`Contact code sequence unavailable: ${err?.message || 'contact_number_seq failure'}`);
     }
@@ -512,6 +582,18 @@ export class CrmIdentityService {
         return `CUST-${result[0].nextval.toString().padStart(6, '0')}`;
       }
     } catch (err: any) {
+      if (typeof client.$executeRaw === 'function') {
+        try {
+          await client.$executeRaw`CREATE SEQUENCE IF NOT EXISTS customer_number_seq START 1;`;
+          const retry = await client.$queryRaw<[{ nextval: bigint }]>`
+            SELECT nextval('customer_number_seq')`;
+          if (retry?.[0]?.nextval !== undefined) {
+            return `CUST-${retry[0].nextval.toString().padStart(6, '0')}`;
+          }
+        } catch {
+          // Fall through to error handler
+        }
+      }
       this.logger.error(`Failed to retrieve next sequence value from customer_number_seq: ${err?.message}`);
       throw new Error(`Customer code sequence unavailable: ${err?.message || 'customer_number_seq failure'}`);
     }
@@ -559,6 +641,7 @@ export class CrmIdentityService {
               email: normEmail,
               panNumber: params.panNumber ? params.panNumber.trim().toUpperCase() : null,
               aadhaarNumber: params.aadhaarNumber || null,
+              isOldCustomer: params.isOldCustomer || false,
               type: 'INDIVIDUAL',
               status: 'ACTIVE',
               createdById: params.createdById || null,
@@ -605,6 +688,7 @@ export class CrmIdentityService {
               state: params.state || null,
               pincode: params.pincode || null,
               isVip: params.isVip || false,
+              isOldCustomer: params.isOldCustomer || false,
               primaryAgentId: params.primaryAgentId || null,
               primaryAgentExternalCodeId: params.primaryAgentExternalCodeId || null,
               contactId: contact.id,
@@ -623,5 +707,23 @@ export class CrmIdentityService {
     }
 
     return { contact, customer };
+  }
+
+  isPlaceholderName(firstName?: string | null, lastName?: string | null): boolean {
+    return isPlaceholderPersonName(firstName, lastName);
+  }
+
+  isNameCompatible(
+    existingFirst?: string | null,
+    existingLast?: string | null,
+    incomingFirst?: string | null,
+    incomingLast?: string | null,
+  ): boolean {
+    return arePersonNamesCompatible(
+      existingFirst,
+      existingLast,
+      incomingFirst,
+      incomingLast,
+    );
   }
 }

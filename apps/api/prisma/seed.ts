@@ -1,7 +1,9 @@
 import { PrismaClient, PermissionCategory, RoleType, AccessScope, NotificationType, UserStatus } from '@prisma/client';
 import * as argon2 from 'argon2';
 import { seedKarnatakaRtos } from './seed-karnataka-rtos';
+import { seedKarnatakaPincodes } from './seed-karnataka-pincodes';
 import { seedMotorConfig } from './seed-motor-config';
+import { seedInsurers, seedPartnerInsurers } from './seed-insurers';
 
 const prisma = new PrismaClient();
 
@@ -925,9 +927,21 @@ async function main() {
     await seedKarnatakaRtos(tx);
 
     // -------------------------------------------------------------------------
+    // 9.1 SEED AUTHORITATIVE KARNATAKA PINCODE MASTER DIRECTORY
+    // -------------------------------------------------------------------------
+    await seedKarnatakaPincodes(tx);
+
+    // -------------------------------------------------------------------------
     // 10. SEED STATUTORY MOTOR TARIFFS & CONFIGURATION (WP-01)
     // -------------------------------------------------------------------------
     await seedMotorConfig(tx as any);
+
+    // -------------------------------------------------------------------------
+    // -------------------------------------------------------------------------
+    // 11. SEED PARTNER INSURERS MASTER (Health + General + Motor)
+    // -------------------------------------------------------------------------
+    await seedPartnerInsurers(tx as any);
+    await seedInsurers(tx as any);
   }, { timeout: 60000 });
   
   console.log("✅ Database seeded successfully.");

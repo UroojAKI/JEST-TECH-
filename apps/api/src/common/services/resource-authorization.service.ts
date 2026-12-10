@@ -14,6 +14,7 @@ export type ResourceType =
   | 'ACCOUNT'
   | 'CUSTOMER'
   | 'CUSTOMER_360'
+  | 'LOAN_APPLICATION_CASE'
   | 'REPORT';
 
 export type ResourceAction =
@@ -180,6 +181,7 @@ export class ResourceAuthorizationService {
       case 'LEAD':
       case 'CONTACT':
       case 'CLAIM':
+      case 'LOAN_APPLICATION_CASE':
         return (
           roles.includes(RoleType.BACK_OFFICE) || roles.includes(RoleType.AGENT)
         );
@@ -229,14 +231,16 @@ export class ResourceAuthorizationService {
   canIssue(actor: ActorContext): boolean {
     const roles = actor.roles?.length ? actor.roles : [actor.role];
     if (
-      !roles.includes(RoleType.ADMIN) &&
-      !roles.includes(RoleType.BACK_OFFICE)
+      roles.includes(RoleType.ADMIN) ||
+      roles.includes(RoleType.BACK_OFFICE) ||
+      actor.permissions?.includes('policy:issue') ||
+      actor.permissions?.includes('*')
     ) {
-      throw new ForbiddenException(
-        'User role is not authorized to issue policies',
-      );
+      return true;
     }
-    return true;
+    throw new ForbiddenException(
+      'User role is not authorized to issue policies',
+    );
   }
 
   canReconcile(actor: ActorContext): boolean {

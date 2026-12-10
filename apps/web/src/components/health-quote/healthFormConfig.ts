@@ -8,6 +8,51 @@ export type Option = { value: string; label: string };
 
 export const isMaskedPii = (value?: string | null) => Boolean(value && /X{2,}/i.test(value));
 
+export const isPlaceholderPersonName = (firstName?: string | null, lastName?: string | null): boolean => {
+  const norm = (firstName || '').trim().toLowerCase();
+  return !norm || norm === 'provisional' || norm === 'unknown' || norm === 'prospect' || (norm === 'customer' && !lastName);
+};
+
+export const isIdentityNameCompatible = (
+  existingFirst?: string | null,
+  existingLast?: string | null,
+  incomingFirst?: string | null,
+  incomingLast?: string | null,
+): boolean => {
+  if (isPlaceholderPersonName(existingFirst, existingLast) || isPlaceholderPersonName(incomingFirst, incomingLast)) {
+    return true;
+  }
+  const clean = (s?: string | null) => (s || '').toLowerCase().replace(/[^a-z0-9]/g, ' ').trim();
+  const eFull = `${clean(existingFirst)} ${clean(existingLast)}`.trim();
+  const iFull = `${clean(incomingFirst)} ${clean(incomingLast)}`.trim();
+  if (!eFull || !iFull || eFull === iFull) return true;
+
+  const eTokens = eFull.split(/\s+/).filter(Boolean);
+  const iTokens = iFull.split(/\s+/).filter(Boolean);
+  if (eTokens.length === 0 || iTokens.length === 0) return true;
+
+  if (eTokens.length === iTokens.length && eTokens.every((t) => iTokens.includes(t))) {
+    return true;
+  }
+
+  const eFirst = eTokens[0];
+  const iFirst = iTokens[0];
+  const eLast = eTokens[eTokens.length - 1];
+  const iLast = iTokens[iTokens.length - 1];
+
+  const firstTokensMatch =
+    eFirst === iFirst ||
+    (eTokens.length > 1 &&
+      iTokens.length > 1 &&
+      eLast === iLast &&
+      ((eFirst.length === 1 && iFirst.startsWith(eFirst)) ||
+        (iFirst.length === 1 && eFirst.startsWith(iFirst))));
+
+  if (!firstTokensMatch) return false;
+  if (eTokens.length > 1 && iTokens.length > 1 && eLast !== iLast) return false;
+  return true;
+};
+
 export type FieldType = 'text' | 'number' | 'select' | 'multiselect' | 'boolean' | 'date';
 
 export interface FieldSpec {
@@ -70,7 +115,18 @@ export const WAITING_PERIODS = opts(
 
 export const TENURES = opts(['1', '1 Year'], ['2', '2 Years'], ['3', '3 Years']);
 
-const ROOM_RENT = opts(['SINGLE_PRIVATE_AC', 'Single Private AC'], ['TWIN_SHARING', 'Twin Sharing'], ['NO_CAPPING', 'No Capping']);
+export const ROOM_RENT_OPTIONS = opts(
+  ['SINGLE_PRIVATE_AC', 'Single Private AC'],
+  ['TWIN_SHARING', 'Twin Sharing'],
+  ['NO_CAPPING', 'No Capping'],
+);
+
+export const INDEMNITY_TYPE_OPTIONS = opts(
+  ['INDEMNITY', 'Indemnity'],
+  ['FIXED_BENEFIT', 'Fixed Benefit'],
+);
+
+const ROOM_RENT = ROOM_RENT_OPTIONS;
 
 const planName: FieldSpec = { key: 'planName', label: 'Plan Name', type: 'text', required: true, hint: 'As filed with IRDAI' };
 const uin: FieldSpec = { key: 'uin', label: 'UIN', type: 'text', required: false, hint: 'Unique Identification Number (IRDAI) - Optional' };
@@ -87,25 +143,13 @@ const membersCount = (label = 'Members to Cover in Policy', defaultValue = 2, hi
 
 export const SECTION_A_FIELDS: Record<string, FieldSpec[]> = {
   INDIVIDUAL: [
-    planName,
-    uin,
-    sumInsured('Sum Insured Option'),
-    { key: 'indemnityType', label: 'Plan Type (Indemnity / Fixed Benefit)', type: 'select', required: true, options: opts(['INDEMNITY', 'Indemnity'], ['FIXED_BENEFIT', 'Fixed Benefit']) },
-    roomRent,
     { key: 'existingHealthPolicy', label: 'Existing Health Policy', type: 'boolean', required: false, hint: 'Disclosure of concurrent covers' },
   ],
   FAMILY_FLOATER: [
-    planName,
-    uin,
-    sumInsured('Sum Insured (Floater)'),
-    roomRent,
     membersCount('Members to Cover in Policy', 2, 'Total family members to cover under this floater policy (Minimum 2)'),
     { key: 'maternityCoverRequired', label: 'Maternity Cover Required', type: 'boolean', required: false, hint: 'Subject to plan availability & waiting period' },
   ],
   SENIOR_CITIZEN: [
-    planName,
-    uin,
-    sumInsured(),
     { key: 'coPaymentPercent', label: 'Co-payment Applicable (%)', type: 'number', required: true, hint: 'Common for senior citizen plans (10–20%)' },
     {
       key: 'prePolicyMedicalTests',
@@ -123,9 +167,6 @@ export const SECTION_A_FIELDS: Record<string, FieldSpec[]> = {
     },
   ],
   CRITICAL_ILLNESS: [
-    planName,
-    uin,
-    sumInsured('Sum Insured (Lump Sum Benefit)'),
     {
       key: 'illnessesCovered',
       label: 'Illnesses Covered',
@@ -144,9 +185,6 @@ export const SECTION_A_FIELDS: Record<string, FieldSpec[]> = {
     { key: 'familyHistoryOfCriticalIllness', label: 'Family History of Critical Illness', type: 'boolean', required: true },
   ],
   TOP_UP: [
-    planName,
-    uin,
-    sumInsured(),
     { key: 'deductibleAmount', label: 'Deductible / Threshold Limit', type: 'number', required: true },
     { key: 'basePolicySumInsured', label: 'Base Policy Sum Insured (Existing)', type: 'number', required: true, hint: 'To confirm deductible eligibility' },
     {
@@ -169,7 +207,6 @@ export const SECTION_A_FIELDS: Record<string, FieldSpec[]> = {
     membersCount('Members to Cover in Policy', 2, 'Number of insured members to register and cover under this group proposal'),
     { key: 'memberStrength', label: 'Employee / Member Strength', type: 'number', required: true },
     { key: 'sumInsuredBasis', label: 'Sum Insured Basis', type: 'select', required: true, options: opts(['FLAT', 'Flat'], ['GRADED', 'Graded by employee category']) },
-    sumInsured(),
     {
       key: 'gradeWiseSumInsured',
       label: 'Grade-wise Sum Insured',
@@ -183,9 +220,6 @@ export const SECTION_A_FIELDS: Record<string, FieldSpec[]> = {
     { key: 'policyEffectiveDate', label: 'Policy Effective Date (Scheme)', type: 'date', required: true },
   ],
   PERSONAL_ACCIDENT: [
-    planName,
-    uin,
-    sumInsured('Sum Insured (Capital Benefit)'),
     {
       key: 'coverType',
       label: 'Cover Type',
@@ -197,7 +231,7 @@ export const SECTION_A_FIELDS: Record<string, FieldSpec[]> = {
       key: 'occupationRiskCategory',
       label: 'Occupation Risk Category',
       type: 'select',
-      required: true,
+      required: false,
       options: opts(['CATEGORY_I', 'Category I'], ['CATEGORY_II', 'Category II'], ['CATEGORY_III', 'Category III'], ['HAZARDOUS', 'Hazardous']),
     },
     { key: 'permanentTotalDisabilityPercent', label: 'Permanent Total Disability Benefit (%)', type: 'number', required: true, defaultValue: 100 },
@@ -211,7 +245,6 @@ export const SECTION_A_FIELDS: Record<string, FieldSpec[]> = {
       required: true,
       options: opts(['MATERNITY_ADDON', 'Maternity Add-on'], ['OPD_COVER', 'OPD Cover'], ['TRAVEL_HEALTH', 'Travel Health'], ['MICRO_INSURANCE', 'Micro-Insurance']),
     },
-    sumInsured(),
     {
       key: 'maternityWaitingPeriod',
       label: 'Waiting Period (Maternity)',
@@ -267,6 +300,10 @@ export function toPayload(fields: FieldSpec[], values: Record<string, any>): Rec
     const v = values[f.key];
     if (f.key === 'uin') {
       out['uin'] = v && String(v).trim() ? String(v).trim() : 'NA';
+      continue;
+    }
+    if (f.key === 'membersCount') {
+      // membersCount is a UI-only wizard helper to generate member cards, not an API planDetail property
       continue;
     }
     if (v === '' || v === undefined || v === null) continue;

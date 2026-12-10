@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useState, useMemo } from 'react';
+import React, { useState, useMemo, useEffect } from 'react';
 import { useRouter } from 'next/navigation';
 import { AppShell } from '../../components/layout/app-shell';
 import { EnterpriseTable } from '../../components/table/enterprise-table';
@@ -20,6 +20,7 @@ import {
   Clock,
   HeartPulse,
   Layers,
+  Shield,
 } from 'lucide-react';
 import { toast } from 'sonner';
 import { usePolicies, usePolicyWorkspace } from '../../hooks/usePolicies';
@@ -31,12 +32,20 @@ import { formatCurrency } from '../../lib/formatters';
 export default function PolicyRegisterPage() {
   const router = useRouter();
   const [savedView, setSavedView] = useState<string>('ALL');
-  const [productFilter, setProductFilter] = useState<'ALL' | 'MOTOR' | 'HEALTH'>('ALL');
+  const [productFilter, setProductFilter] = useState<'ALL' | 'MOTOR' | 'HEALTH' | 'LIFE'>('ALL');
   const [selectedPolicy, setSelectedPolicy] = useState<any | null>(null);
   const [reviewingPolicy, setReviewingPolicy] = useState<any | null>(null);
   const [page, setPage] = useState(1);
   const [pageSize, setPageSize] = useState(20);
   const [search, setSearch] = useState('');
+  const [debouncedSearch, setDebouncedSearch] = useState('');
+
+  useEffect(() => {
+    const timer = setTimeout(() => {
+      setDebouncedSearch(search);
+    }, 300);
+    return () => clearTimeout(timer);
+  }, [search]);
 
   const authUser = useAuthStore((s) => s.user);
   const userRoles = [
@@ -50,18 +59,28 @@ export default function PolicyRegisterPage() {
     ['ADMIN', 'SUPER_ADMIN', 'SYSTEM_ADMINISTRATOR', 'BACK_OFFICE', 'OPERATIONS', 'UNDERWRITER'].includes(r),
   );
 
-  const { policies, total, isLoading, isError, refetch } = usePolicies({
+  const { policies, total, isLoading, isFetching, isError, refetch } = usePolicies({
     page,
     limit: pageSize,
     status: savedView !== 'ALL' ? savedView : undefined,
-    search: search.trim() || undefined,
+    search: debouncedSearch.trim() || undefined,
   } as any);
 
   const { policy: activePolicyDetail, refetch: refetchPolicyDetail } = usePolicyWorkspace(selectedPolicy?.id || '');
   const modalDocuments = activePolicyDetail?.documents || selectedPolicy?.documents || [];
 
-  const isHealthPolicy = (p: any): boolean => {
+  const isLifePolicy = (p: any): boolean => {
     if (!p) return false;
+    const policyType = String(p.policyType || '').toUpperCase();
+    const productLine = String(p.productLine || '').toUpperCase();
+    const productType = String(p.quotation?.productType || '').toUpperCase();
+    if (policyType === 'LIFE' || productLine.includes('LIFE') || productType === 'LIFE') return true;
+    if (p.lifeCaseId || p.lifeMetadata || p.quotation?.lifeCaseId || p.quotation?.lifeCase) return true;
+    return false;
+  };
+
+  const isHealthPolicy = (p: any): boolean => {
+    if (!p || isLifePolicy(p)) return false;
     const policyType = String(p.policyType || '').toUpperCase();
     const productLine = String(p.productLine || '').toUpperCase();
     const productType = String(p.quotation?.productType || '').toUpperCase();
@@ -72,14 +91,16 @@ export default function PolicyRegisterPage() {
   };
 
   const rawList = Array.isArray(policies) ? policies : ((policies as any)?.items || (policies as any)?.data || []);
-  const motorList = useMemo(() => rawList.filter((p: any) => !isHealthPolicy(p)), [rawList]);
+  const lifeList = useMemo(() => rawList.filter((p: any) => isLifePolicy(p)), [rawList]);
   const healthList = useMemo(() => rawList.filter((p: any) => isHealthPolicy(p)), [rawList]);
+  const motorList = useMemo(() => rawList.filter((p: any) => !isHealthPolicy(p) && !isLifePolicy(p)), [rawList]);
 
   const displayedPolicies = useMemo(() => {
     if (productFilter === 'MOTOR') return motorList;
     if (productFilter === 'HEALTH') return healthList;
+    if (productFilter === 'LIFE') return lifeList;
     return rawList;
-  }, [rawList, motorList, healthList, productFilter]);
+  }, [rawList, motorList, healthList, lifeList, productFilter]);
 
   const getPolicyPremium = (p: any): number => {
     if (!p) return 0;
@@ -154,20 +175,54 @@ export default function PolicyRegisterPage() {
     }
   };
 
-  const columns = [
+  const filteredPolicies = useMemo(() => {
+    if (!search.trim()) return displayedPolicies;
+    const q = search.trim().toLowerCase();
+    return displayedPolicies.filter((p: any) => {
+      const polNum = String(p.policyNumber || '').toLowerCase();
+      const actualPolNum = String(p.actualPolicyNumber || '').toLowerCase();
+      const proposer = String(getProposerName(p) || '').toLowerCase();
+      const insurer = String(
+        p.insurerName ||
+        p.quotation?.insurerName ||
+        p.insurerDetail?.insurerName ||
+        p.activeTpInsurer ||
+        ''
+      ).toLowerCase();
+      const regNum = String(p.vehicle?.registrationNumber || p.registrationNumber || '').toLowerCase();
+      const prodLine = String(p.productLine || p.policyType || '').toLowerCase();
+      const phone = String(p.contactPhone || p.contact?.phone || p.customer?.phone || '').toLowerCase();
+      const email = String(p.contactEmail || p.contact?.email || p.customer?.email || '').toLowerCase();
+
+      return (
+        polNum.includes(q) ||
+        actualPolNum.includes(q) ||
+        proposer.includes(q) ||
+        insurer.includes(q) ||
+        regNum.includes(q) ||
+        prodLine.includes(q) ||
+        phone.includes(q) ||
+        email.includes(q)
+      );
+    });
+  }, [displayedPolicies, search]);
+
+  const columns = useMemo(() => [
     {
       accessorKey: 'policyNumber',
       header: 'Policy No',
       cell: ({ row }: any) => {
+        const isLife = isLifePolicy(row.original);
         const isHealth = isHealthPolicy(row.original);
+        const displayPolNum = row.original.actualPolicyNumber || row.original.policyNumber;
         return (
           <span
             onClick={() => router.push(`/policies/${row.original.id}`)}
             className={`cursor-pointer font-bold font-mono hover:underline ${
-              isHealth ? 'text-rose-600' : 'text-primary'
+              isLife ? 'text-amber-600' : isHealth ? 'text-rose-600' : 'text-primary'
             }`}
           >
-            {row.original.policyNumber}
+            {displayPolNum}
           </span>
         );
       },
@@ -206,20 +261,25 @@ export default function PolicyRegisterPage() {
       accessorKey: 'productLine',
       header: 'Product / Line',
       cell: ({ row }: any) => {
+        const isLife = isLifePolicy(row.original);
         const isHealth = isHealthPolicy(row.original);
         return (
           <div className="flex items-center gap-1.5">
             <span
               className={`px-1.5 py-0.5 rounded text-[10px] font-bold uppercase shrink-0 ${
-                isHealth
-                  ? 'bg-rose-500/10 text-rose-600 border border-rose-500/20'
-                  : 'bg-blue-500/10 text-blue-600 border border-blue-500/20'
+                isLife
+                  ? 'bg-amber-500/10 text-amber-700 dark:text-amber-300 border border-amber-500/20'
+                  : isHealth
+                    ? 'bg-rose-500/10 text-rose-600 border border-rose-500/20'
+                    : 'bg-blue-500/10 text-blue-600 border border-blue-500/20'
               }`}
             >
-              {isHealth ? 'Health' : 'Motor'}
+              {isLife ? 'Life' : isHealth ? 'Health' : 'Motor'}
             </span>
             <span className="text-xs font-medium text-foreground truncate max-w-[160px]">
-              {isHealth
+              {isLife
+                ? (row.original.quotation?.lifeCase?.planCategory || row.original.quotation?.title || row.original.productLine || 'Term Life Plan')
+                : isHealth
                 ? (row.original.quotation?.title || row.original.productLine || 'Comprehensive Health')
                 : (row.original.vehicle?.registrationNumber || row.original.registrationNumber || row.original.productLine || 'Motor')}
             </span>
@@ -323,7 +383,7 @@ export default function PolicyRegisterPage() {
         </div>
       ),
     },
-  ];
+  ], [canApprove, router]);
 
   return (
     <AppShell>
@@ -332,7 +392,7 @@ export default function PolicyRegisterPage() {
           <h1 className="text-xl font-bold tracking-tight flex items-center gap-2">
             <ShieldCheck className="h-5 w-5 text-primary" /> Active Policy Register
           </h1>
-          <p className="text-xs text-muted-foreground">Book of business, active policies, and renewal pipeline across Motor & Health</p>
+          <p className="text-xs text-muted-foreground">Book of business, active policies, and renewal pipeline across Motor, Health & Life</p>
         </div>
 
         <button
@@ -355,7 +415,7 @@ export default function PolicyRegisterPage() {
             }`}
           >
             <Layers className="h-3.5 w-3.5" />
-            <span>All Policies ({rawList.length})</span>
+            <span>All Policies ({total})</span>
           </button>
           <button
             onClick={() => setProductFilter('MOTOR')}
@@ -374,6 +434,15 @@ export default function PolicyRegisterPage() {
           >
             <HeartPulse className="h-3.5 w-3.5" />
             <span>Health ({healthList.length})</span>
+          </button>
+          <button
+            onClick={() => setProductFilter('LIFE')}
+            className={`flex items-center gap-1.5 px-3 py-1.5 rounded-lg font-bold transition-all ${
+              productFilter === 'LIFE' ? 'bg-amber-600 text-white shadow' : 'text-muted-foreground hover:bg-muted'
+            }`}
+          >
+            <Shield className="h-3.5 w-3.5" />
+            <span>Life ({lifeList.length})</span>
           </button>
         </div>
 
@@ -397,31 +466,33 @@ export default function PolicyRegisterPage() {
         </div>
       </div>
 
-      {isLoading ? (
+      {isLoading && rawList.length === 0 ? (
         <div className="p-8 text-center text-xs text-muted-foreground animate-pulse">Loading policies from API...</div>
-      ) : isError ? (
+      ) : isError && rawList.length === 0 ? (
         <div className="p-8 text-center text-xs text-red-500">Failed to load policy register from API.</div>
       ) : (
-        <EnterpriseTable
-          data={displayedPolicies}
-          columns={columns}
-          totalRows={total}
-          pageSize={pageSize}
-          pageIndex={page - 1}
-          pageCount={Math.max(1, Math.ceil(total / pageSize))}
-          manualPagination
-          manualFiltering
-          searchValue={search}
-          onSearchChange={(val) => {
-            setSearch(val);
-            setPage(1);
-          }}
-          onPageChange={(nextPage) => setPage(nextPage + 1)}
-          onPageSizeChange={(newSize) => {
-            setPageSize(newSize);
-            setPage(1);
-          }}
-        />
+        <div className={isFetching ? 'opacity-70 transition-opacity' : 'transition-opacity'}>
+          <EnterpriseTable
+            data={filteredPolicies}
+            columns={columns}
+            totalRows={search.trim() ? filteredPolicies.length : total}
+            pageSize={pageSize}
+            pageIndex={page - 1}
+            pageCount={Math.max(1, Math.ceil((search.trim() ? filteredPolicies.length : total) / pageSize))}
+            manualPagination
+            manualFiltering
+            searchValue={search}
+            onSearchChange={(val) => {
+              setSearch(val);
+              setPage(1);
+            }}
+            onPageChange={(nextPage) => setPage(nextPage + 1)}
+            onPageSizeChange={(newSize) => {
+              setPageSize(newSize);
+              setPage(1);
+            }}
+          />
+        </div>
       )}
 
       {/* Policy Details Modal */}
@@ -437,7 +508,7 @@ export default function PolicyRegisterPage() {
                 <div>
                   <div className="flex items-center gap-2 flex-wrap">
                     <h2 className="text-base font-bold font-mono text-foreground">
-                      {selectedPolicy.policyNumber}
+                      {selectedPolicy.actualPolicyNumber || selectedPolicy.policyNumber}
                     </h2>
                     <StatusBadge status={selectedPolicy.status} />
                     <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-primary/10 text-primary border border-primary/20 uppercase">

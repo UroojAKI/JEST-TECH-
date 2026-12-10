@@ -170,7 +170,7 @@ export class BackOfficeQueueService {
           quotationId?: string;
           page?: number;
           limit?: number;
-          productType?: 'MOTOR' | 'HEALTH';
+          productType?: 'MOTOR' | 'HEALTH' | 'LIFE';
         },
     maybeParams?: {
       search?: string;
@@ -178,13 +178,13 @@ export class BackOfficeQueueService {
       quotationId?: string;
       page?: number;
       limit?: number;
-      productType?: 'MOTOR' | 'HEALTH';
+      productType?: 'MOTOR' | 'HEALTH' | 'LIFE';
     },
   ) {
     try {
       let actor: ActorContext | undefined;
       let params:
-        | { search?: string; status?: string; quotationId?: string; page?: number; limit?: number; productType?: 'MOTOR' | 'HEALTH' }
+        | { search?: string; status?: string; quotationId?: string; page?: number; limit?: number; productType?: 'MOTOR' | 'HEALTH' | 'LIFE' }
         | undefined;
 
       if (
@@ -197,7 +197,7 @@ export class BackOfficeQueueService {
         params = maybeParams;
       } else {
         params = actorOrParams as
-          | { search?: string; status?: string; quotationId?: string; page?: number; limit?: number; productType?: 'MOTOR' | 'HEALTH' }
+          | { search?: string; status?: string; quotationId?: string; page?: number; limit?: number; productType?: 'MOTOR' | 'HEALTH' | 'LIFE' }
           | undefined;
       }
 
@@ -232,6 +232,9 @@ export class BackOfficeQueueService {
         actor?.role === ('SYSTEM_ADMINISTRATOR' as any) ||
         actor?.isPlatformAdmin;
       const isBackOffice = actor?.role === RoleType.BACK_OFFICE;
+      if (actor && !actor.companyId && !actor.isPlatformAdmin) {
+        throw new BadRequestException('Company context is required to access the Back Office queue');
+      }
 
       // Fail closed when an authenticated non-platform actor has no tenant.
       if (actor && !isPlatformOrCompanyAdmin && !actor.companyId) {
@@ -301,12 +304,32 @@ export class BackOfficeQueueService {
           },
           account: true,
           vehicle: true,
-          case: { select: { id: true, caseCode: true, status: true } },
+          case: { select: { id: true, caseCode: true, status: true, customerSnapshot: true } },
           proposal: { select: { id: true, status: true, proposalNumber: true } },
           addons: true,
           discounts: true,
           createdBy: {
-            select: { id: true, firstName: true, lastName: true, email: true },
+            select: {
+              id: true,
+              firstName: true,
+              lastName: true,
+              email: true,
+              collectContacts: true,
+            },
+          },
+          agent: {
+            select: {
+              id: true,
+              user: {
+                select: {
+                  id: true,
+                  firstName: true,
+                  lastName: true,
+                  email: true,
+                  collectContacts: true,
+                },
+              },
+            },
           },
           policy: true,
           motorInspection: true,
@@ -325,7 +348,35 @@ export class BackOfficeQueueService {
             },
           },
           healthDocuments: true,
-          healthCase: { include: { documents: true, members: true } },
+          healthCase: {
+            include: {
+              documents: true,
+              members: true,
+              agent: {
+                select: {
+                  id: true,
+                  user: { select: { id: true, collectContacts: true } },
+                },
+              },
+            },
+          },
+          lifeDocuments: true,
+          lifeCase: {
+            include: {
+              documents: true,
+              agent: {
+                select: {
+                  id: true,
+                  user: { select: { id: true, collectContacts: true } },
+                },
+              },
+              contact: {
+                include: {
+                  customer: true,
+                },
+              },
+            },
+          },
           motorPreviousPolicy: {
             include: {
               ruleEvaluation: true,
@@ -338,17 +389,13 @@ export class BackOfficeQueueService {
       // Optimize: batch-fetch all related documents in a single roundtrip rather than N+1 queries
       const quotationIds = quotations.map((q) => q.id);
       let allDocuments: any[] = [];
-      if (quotationIds.length > 0 && this.prisma?.document?.findMany) {
-        try {
-          allDocuments = await this.prisma.document.findMany({
-            where: {
-              entityId: { in: quotationIds },
-              deletedAt: null,
-            },
-          });
-        } catch {
-          allDocuments = [];
-        }
+      if (quotationIds.length > 0) {
+        allDocuments = await this.prisma.document.findMany({
+          where: {
+            entityId: { in: quotationIds },
+            deletedAt: null,
+          },
+        });
       }
       const docsByQuoteId = new Map<string, any[]>();
       for (const doc of allDocuments) {
@@ -368,63 +415,138 @@ export class BackOfficeQueueService {
         // Exclude issued policies from pending work, but keep the issued
         // metric aligned with the active search and product filter.
         if (q.policy) {
-          const query = String(params?.search || '').toLowerCase().trim();
+          const searchTerm = String(params?.search || '').toLowerCase().trim();
+          const healthSnap = (q.healthCase as any)?.customerSnapshot;
+          const healthSnapName = healthSnap
+            ? `${healthSnap.firstName || ''} ${healthSnap.lastName || ''}`.trim()
+            : '';
+          const issuedProposer =
+            (q.motorMetadata as any)?.proposerDetails?.customerName ||
+            (q.case as any)?.customerSnapshot?.customerName ||
+            healthSnap?.customerName ||
+            healthSnapName ||
+            undefined;
           const issuedSearchFields = [
-            q.quotationCode,
-            q.contact?.firstName,
-            q.contact?.lastName,
-            q.contact?.phone,
-            q.contact?.email,
-            q.createdBy?.firstName,
-            q.createdBy?.lastName,
-            q.insurerName,
-            q.registrationNumber,
-            q.vehicle?.registrationNumber,
-            (q.motorMetadata as any)?.registrationNumber,
+            q.quotationCode, q.contact?.firstName, q.contact?.lastName,
+            issuedProposer,
+            q.contact?.phone, q.contact?.email, q.createdBy?.firstName,
+            q.createdBy?.lastName, q.insurerName, q.registrationNumber,
+            q.vehicle?.registrationNumber, (q.motorMetadata as any)?.registrationNumber,
           ].filter(Boolean).map((value) => String(value).toLowerCase());
-          const matchesSearch = !query || issuedSearchFields.some((value) => value.includes(query));
-          if (matchesSearch && (!params?.status || params.status === 'ALL' || requestedIssuedOnly)) issuedCount++;
-          if (!requestedIssuedOnly) {
-            continue;
-          }
+          const matchesIssuedSearch = !searchTerm || issuedSearchFields.some((value) => value.includes(searchTerm));
+          if (matchesIssuedSearch && (!params?.status || params.status === 'ALL' || requestedIssuedOnly)) issuedCount++;
+          if (!requestedIssuedOnly) continue;
         } else if (requestedIssuedOnly) {
           continue;
         }
 
         const isHealth = q.productType === 'HEALTH' || !!(q as any).healthCaseId;
-        const isMotor = !isHealth && (q.productType === 'MOTOR' || (q as any).lineOfBusiness === 'MOTOR');
+        const isLife = q.productType === 'LIFE' || !!(q as any).lifeCaseId;
+        const isMotor = !isHealth && !isLife && (q.productType === 'MOTOR' || (q as any).lineOfBusiness === 'MOTOR');
 
-        // 1. Customer Gate (PAN details are optional for motor, mandatory for health)
-        const hasCustomer = !!q.contact || !!(q as any).account;
-        const hasContactDetails = !!(q.contact?.phone || q.contact?.email);
-        const hasPan = Boolean(q.contact?.panNumber);
-        const hasAadhaar = Boolean(q.contact?.aadhaarNumber);
+        // 1. Customer Gate (PAN details are optional for motor & life, mandatory for health)
+        const lifeKyc =
+          (q as any).lifeCase?.customerSnapshot?.proposerKyc ||
+          (q as any).lifeCase?.customerSnapshot ||
+          {};
+        const healthKyc =
+          (q as any).healthCase?.customerSnapshot?.proposerKyc ||
+          (q as any).healthCase?.customerSnapshot ||
+          {};
+        const hasCustomer =
+          !!q.contact ||
+          !!(q as any).account ||
+          !!(q as any).lifeCase?.contact ||
+          !!(q as any).healthCase?.contact ||
+          !!lifeKyc.firstName ||
+          !!healthKyc.firstName;
+        const hasContactDetails = !!(
+          q.contact?.phone ||
+          q.contact?.email ||
+          (q.motorMetadata as any)?.proposerDetails?.mobileNumber ||
+          (q.motorMetadata as any)?.proposerDetails?.emailId ||
+          (q.motorMetadata as any)?.proposerDetails?.email ||
+          (q.case as any)?.customerSnapshot?.mobileNumber ||
+          (q.case as any)?.customerSnapshot?.emailId ||
+          (q.case as any)?.customerSnapshot?.email ||
+          lifeKyc?.phone ||
+          lifeKyc?.mobileNumber ||
+          lifeKyc?.email ||
+          healthKyc?.phone ||
+          healthKyc?.mobileNumber ||
+          healthKyc?.email ||
+          (q as any).lifeCase?.contact?.phone ||
+          (q as any).lifeCase?.contact?.email ||
+          (q as any).healthCase?.contact?.phone ||
+          (q as any).healthCase?.contact?.email
+        );
+        const hasPan = Boolean(
+          q.contact?.panNumber ||
+            lifeKyc?.panNumber ||
+            lifeKyc?.hasPan ||
+            healthKyc?.panNumber,
+        );
+        const hasAadhaar = Boolean(
+          q.contact?.aadhaarNumber ||
+            lifeKyc?.aadhaarNumber ||
+            lifeKyc?.hasAadhaar ||
+            healthKyc?.aadhaarNumber,
+        );
         const isKycRejected = (q as any).account?.kycStatus === 'REJECTED';
 
-        // For Health, policy issuance strictly requires both PAN and Aadhaar on file and KYC not rejected
-        // For Motor, PAN details are optional in issuance as long as KYC is not rejected
-        const hasKyc = isHealth
-          ? hasPan && hasAadhaar && !isKycRejected
-          : !isKycRejected;
-        const customerPassed = hasCustomer && hasContactDetails && hasKyc;
+        const rawLifeDocsPre = [
+          ...((q as any).lifeDocuments || []),
+          ...(((q as any).lifeCase?.documents) || []),
+        ];
+        const hasVerifiedKycDoc =
+          rawLifeDocsPre.some(
+            (d: any) =>
+              d.verificationStatus === 'VERIFIED' &&
+              (d.documentType === 'PROPOSER_PAN' ||
+                d.documentType === 'PROPOSER_AADHAAR' ||
+                d.documentType === 'IDENTITY_PROOF' ||
+                d.documentType === 'KYC_DOCUMENT' ||
+                d.documentType === 'INCOME_PROOF_ITR'),
+          ) ||
+          ((q as any).healthDocuments || []).some(
+            (d: any) => d.verificationStatus === 'VERIFIED',
+          ) ||
+          ((q as any).motorDocuments || []).some(
+            (d: any) => d.verificationStatus === 'VERIFIED',
+          );
+
+        // PAN and Aadhaar are optional for issuance as long as KYC is not rejected.
+        // Contact phone/email/KYC requirement follows the assigned agent/creator's collectContacts setting.
+        const requiresContactCollection =
+          this.resolveRequiresContactCollection(q);
+        const hasKyc = !isKycRejected;
+        const customerPassed =
+          hasCustomer &&
+          hasKyc &&
+          (!requiresContactCollection ||
+            hasPan ||
+            hasAadhaar ||
+            hasVerifiedKycDoc ||
+            hasContactDetails);
+
         const customerGate: GateStatus = {
           passed: customerPassed,
           status: customerPassed ? 'PASSED' : 'BLOCKED',
           detail: !hasCustomer
             ? 'Missing customer details'
-            : !hasContactDetails
-              ? 'Missing customer contact phone/email'
-              : isKycRejected
-                ? 'Customer KYC has been rejected'
-                : !hasKyc
-                  ? (!hasPan && !hasAadhaar
-                      ? 'Customer PAN and Aadhaar required for Health policy issuance'
-                      : !hasPan
-                        ? 'Customer PAN required for Health policy issuance'
-                        : 'Customer Aadhaar required for Health policy issuance')
-                  : isHealth
-                    ? 'Customer KYC verified (PAN & Aadhaar on file)'
-                    : 'Customer verified (PAN optional)',
+            : isKycRejected
+              ? 'Customer KYC has been rejected'
+              : hasPan && hasAadhaar
+                ? 'Customer KYC verified (PAN & Aadhaar on file)'
+                : hasPan || hasAadhaar
+                  ? 'Customer KYC verified (PAN/Aadhaar on file)'
+                  : hasVerifiedKycDoc
+                    ? 'Customer KYC verified (KYC documents on file & verified)'
+                    : hasContactDetails
+                      ? 'Customer contact verified (PAN & Aadhaar optional)'
+                      : !requiresContactCollection
+                        ? 'Customer contact details optional'
+                        : 'Missing customer contact phone/email or KYC identity',
         };
 
         // 2. Vehicle Integrity Gate (only applicable to MOTOR)
@@ -433,7 +555,7 @@ export class BackOfficeQueueService {
           vehicleGate = {
             passed: true,
             status: 'PASSED',
-            detail: 'Not applicable for Health insurance',
+            detail: isLife ? 'Not applicable for Life insurance' : 'Not applicable for Health insurance',
           };
         } else {
           const vehicleMetadata = (q.motorMetadata as Record<string, any>) || {};
@@ -457,7 +579,7 @@ export class BackOfficeQueueService {
           inspectionGate = {
             passed: true,
             status: 'PASSED',
-            detail: 'Not applicable for Health insurance',
+            detail: isLife ? 'Not applicable for Life insurance' : 'Not applicable for Health insurance',
           };
         } else {
           const vehicleMetadata = (q.motorMetadata as Record<string, any>) || {};
@@ -533,13 +655,44 @@ export class BackOfficeQueueService {
           ).values(),
         ) as any[];
 
+        const rawLifeDocs = [
+          ...((q as any).lifeDocuments || []),
+          ...(((q as any).lifeCase?.documents) || []),
+        ];
+        const lifeDocMap = new Map<string, any>();
+        for (const doc of rawLifeDocs) {
+          if (doc?.id) {
+            lifeDocMap.set(doc.id, doc);
+          }
+        }
+        const lifeDocs = Array.from(lifeDocMap.values());
+
         let documentsPassed = true;
         let documentsDetail = 'All mandatory documents verified';
 
+        // Check for explicitly rejected Life documents (which block issuance)
+        const rejectedGenericDocs = documents.filter(
+          (d) => d.verificationStatus === DocumentVerificationStatus.REJECTED,
+        );
+        const rejectedLifeDocs = lifeDocs.filter(
+          (d: any) =>
+            d.verificationStatus === 'REJECTED' ||
+            d.verificationStatus === DocumentVerificationStatus.REJECTED,
+        );
+
+        // For Life Insurance, document uploadation is optional for policy issuance.
+        // Only explicitly REJECTED documents block issuance.
         const unverified = [
-          ...documents.filter(
-            (d) => d.verificationStatus !== DocumentVerificationStatus.VERIFIED,
-          ),
+          ...(isLife
+            ? [...rejectedGenericDocs, ...rejectedLifeDocs]
+            : [
+                ...documents.filter(
+                  (d) => d.verificationStatus !== DocumentVerificationStatus.VERIFIED,
+                ),
+                ...lifeDocs.filter(
+                  (d: any) => d.verificationStatus !== 'VERIFIED',
+                ),
+              ]),
           ...motorDocs.filter(
             (d: any) => d.verificationStatus !== 'VERIFIED',
           ),
@@ -568,15 +721,17 @@ export class BackOfficeQueueService {
               ? ['Health document requirements could not be evaluated']
               : [];
 
-        // Approval/acceptance of a quotation is not evidence that its supporting
-        // documents were independently verified. Required documents must be present
-        // and individually verified by a reviewer before policy issuance.
-        if (missingRequiredHealthDocuments.length > 0) {
+        // Supporting documents do not block policy issuance.
+        // Only the Official Policy Schedule Document (PDF) is strictly compulsory at issuance execution.
+        documentsPassed = true;
+        documentsDetail = 'Supporting documents verified or optional';
+        if (isLife && rejectedLifeDocs.length > 0) {
           documentsPassed = false;
-          documentsDetail = `Required health documents not verified: ${missingRequiredHealthDocuments.join(', ')}`;
+          documentsDetail = `${rejectedLifeDocs.length} life document(s) rejected underwriter verification (re-upload required)`;
+        } else if (missingRequiredHealthDocuments.length > 0) {
+          documentsDetail = `Supporting health docs optional: ${missingRequiredHealthDocuments.join(', ')}`;
         } else if (unverified.length > 0) {
-          documentsPassed = false;
-          documentsDetail = `${unverified.length} document(s) pending underwriter verification`;
+          documentsDetail = `${unverified.length} supporting document(s) uploaded`;
         } else if (isMotor && documents.length === 0 && motorDocs.length === 0 && (q.motorPreviousPolicy?.ruleEvaluation?.inspectionRequired || q.workflowState === 'INSPECTION_REQUIRED')) {
           documentsPassed = false;
           documentsDetail = 'Inspection/Break-in documents required';
@@ -609,7 +764,6 @@ export class BackOfficeQueueService {
           nextAction = 'Awaiting Customer Identity Completion';
         }
 
-
         // SLA Countdown (IRDAI target 24h from quotation approval / payment)
         const quoteTime = new Date(q.updatedAt || q.createdAt).getTime();
         const elapsedHours = (now - quoteTime) / 3600000;
@@ -625,11 +779,27 @@ export class BackOfficeQueueService {
           slaStatus = 'WARNING';
         }
 
-        const customerName = q.contact
+        const motorProposer = (q.motorMetadata as any)?.proposerDetails;
+        const caseCustomer = (q.case as any)?.customerSnapshot;
+        const healthCustomer = (q.healthCase as any)?.customerSnapshot;
+        const healthSnapFullName = healthCustomer
+          ? `${healthCustomer.firstName || ''} ${healthCustomer.lastName || ''}`.trim()
+          : '';
+        const proposerName =
+          motorProposer?.customerName ||
+          caseCustomer?.customerName ||
+          caseCustomer?.name ||
+          healthCustomer?.customerName ||
+          healthCustomer?.name ||
+          healthSnapFullName ||
+          undefined;
+
+        const contactName = q.contact
           ? `${q.contact.firstName || ''} ${q.contact.lastName || ''}`.trim() ||
-            (q.contact as any).companyName ||
-            'Unknown Customer'
-          : (q as any).account?.name || 'Unknown Customer';
+            (q.contact as any).companyName
+          : (q as any).account?.name;
+
+        const customerName = (proposerName || contactName || 'Unknown Customer').trim();
 
         const salesAgentName = q.createdBy
           ? `${q.createdBy.firstName || ''} ${q.createdBy.lastName || ''}`.trim() ||
@@ -642,7 +812,7 @@ export class BackOfficeQueueService {
         const customerDetails = this.extractCustomerAndKycDetails(q);
         const { vehicleDetails, previousPolicy } =
           this.extractVehicleAndPreviousPolicyDetails(q, isMotor);
-        const healthDetails = this.extractHealthDetails(q, isHealth);
+        const healthDetails = this.extractHealthDetails(q, isHealth, isLife);
         const documentsSummary = this.extractDocumentsSummary(
           documents,
           motorDocs,
@@ -655,10 +825,27 @@ export class BackOfficeQueueService {
           quotationCode: q.quotationCode,
           status: q.status,
           customerName,
-          customerPhone: q.contact?.phone || undefined,
-          customerEmail: q.contact?.email || undefined,
+          customerPhone:
+            (q.motorMetadata as any)?.proposerDetails?.mobileNumber ||
+            (q.case as any)?.customerSnapshot?.mobileNumber ||
+            (q.healthCase as any)?.customerSnapshot?.mobileNumber ||
+            (q.lifeCase as any)?.customerSnapshot?.phone ||
+            (q.lifeCase as any)?.customerSnapshot?.mobileNumber ||
+            (q as any).lifeCase?.contact?.phone ||
+            q.contact?.phone ||
+            undefined,
+          customerEmail:
+            (q.motorMetadata as any)?.proposerDetails?.emailId ||
+            (q.motorMetadata as any)?.proposerDetails?.email ||
+            (q.case as any)?.customerSnapshot?.emailId ||
+            (q.case as any)?.customerSnapshot?.email ||
+            (q.healthCase as any)?.customerSnapshot?.email ||
+            (q.lifeCase as any)?.customerSnapshot?.email ||
+            (q as any).lifeCase?.contact?.email ||
+            q.contact?.email ||
+            undefined,
           salesAgentName,
-          productType: isHealth ? 'HEALTH' : (q.productType || 'MOTOR'),
+          productType: isHealth ? 'HEALTH' : isLife ? 'LIFE' : (q.productType || 'MOTOR'),
           insurerName:
             q.policy?.insurerNameSnapshot || q.insurerName?.trim() || 'Insurer not recorded',
           totalPremium: payableAmt,
@@ -704,6 +891,7 @@ export class BackOfficeQueueService {
             item.customerPhone,
             item.customerEmail,
             item.insurerName,
+            String(item.gates?.vehicle?.detail || ''),
             item.caseCode,
             item.vehicleDetails?.registrationNumber,
             item.vehicleDetails?.makeModel,
@@ -801,6 +989,27 @@ export class BackOfficeQueueService {
     return { allowed: true, quotationCode: item.quotationCode };
   }
 
+  /**
+   * Resolves whether customer contact/KYC details are compulsory for this quotation,
+   * matching the quote-creation rule: assigned agent -> manual agent (false) -> creator.
+   */
+  private resolveRequiresContactCollection(q: any): boolean {
+    const assignedAgentUser =
+      q.agent?.user ||
+      q.healthCase?.agent?.user ||
+      q.lifeCase?.agent?.user;
+    if (assignedAgentUser) {
+      return Boolean(assignedAgentUser.collectContacts);
+    }
+    if ((q.motorMetadata as any)?.manualAgent?.isManual) {
+      return false;
+    }
+    if (typeof q.createdBy?.collectContacts === 'boolean') {
+      return q.createdBy.collectContacts;
+    }
+    return true;
+  }
+
   private extractPricingDetails(q: any, isHealth: boolean) {
     const snap = (q.calculationSnapshot as Record<string, any>) || {};
     const snapOutputs = snap.outputs || {};
@@ -894,7 +1103,9 @@ export class BackOfficeQueueService {
     const motorProposer = (q.motorMetadata as any)?.proposerDetails || {};
     const healthCaseAddr = (q.healthCase as any)?.addressSnapshot || {};
     const healthCustomerSnap = (q.healthCase as any)?.customerSnapshot || {};
-    const customerRecord = q.contact?.customer || (q as any).customer || {};
+    const lifeCaseAddr = (q.lifeCase as any)?.addressSnapshot || {};
+    const lifeCustomerSnap = (q.lifeCase as any)?.customerSnapshot || {};
+    const customerRecord = q.contact?.customer || (q as any).customer || (q as any).lifeCase?.contact?.customer || {};
 
     const addressLine1 =
       motorProposer.address ||
@@ -902,16 +1113,28 @@ export class BackOfficeQueueService {
       customerRecord.addressLine1 ||
       healthCaseAddr.addressLine1 ||
       healthCustomerSnap.address ||
+      lifeCaseAddr.addressLine1 ||
+      lifeCustomerSnap.address ||
       undefined;
     const customerCity =
-      motorProposer.city || customerRecord.city || healthCaseAddr.city || undefined;
+      motorProposer.city ||
+      customerRecord.city ||
+      healthCaseAddr.city ||
+      lifeCaseAddr.city ||
+      undefined;
     const customerState =
-      motorProposer.state || customerRecord.state || healthCaseAddr.state || undefined;
+      motorProposer.state ||
+      customerRecord.state ||
+      healthCaseAddr.state ||
+      lifeCaseAddr.state ||
+      undefined;
     const customerPincode =
       motorProposer.pincode ||
       motorProposer.pinCode ||
       customerRecord.pincode ||
       healthCaseAddr.pincode ||
+      lifeCaseAddr.pincode ||
+      lifeCustomerSnap.pincode ||
       undefined;
     const customerAddress = [
       addressLine1,
@@ -923,23 +1146,40 @@ export class BackOfficeQueueService {
       .filter(Boolean)
       .join(', ');
 
+    const effectivePan =
+      q.contact?.panNumber ||
+      lifeCustomerSnap.panNumber ||
+      (q as any).lifeCase?.contact?.panNumber ||
+      healthCustomerSnap.panNumber;
+    const effectiveAadhaar =
+      q.contact?.aadhaarNumber ||
+      lifeCustomerSnap.aadhaarNumber ||
+      (q as any).lifeCase?.contact?.aadhaarNumber ||
+      healthCustomerSnap.aadhaarNumber;
+    const hasPanRecorded = Boolean(
+      q.contact?.panNumber ||
+      lifeCustomerSnap.panNumber ||
+      lifeCustomerSnap.hasPan ||
+      (q as any).lifeCase?.contact?.panNumber
+    );
+
     return {
       customerAddress: customerAddress || undefined,
       customerCity,
       customerState,
       customerPincode: customerPincode ? String(customerPincode) : undefined,
-      customerDob: q.contact?.dateOfBirth
-        ? new Date(q.contact.dateOfBirth).toISOString()
+      customerDob: (q.contact?.dateOfBirth || q.lifeCase?.lifeAssuredDob)
+        ? new Date(q.contact?.dateOfBirth || q.lifeCase?.lifeAssuredDob).toISOString()
         : undefined,
-      panMasked: q.contact?.panNumber
-        ? EncryptionUtil.maskPan(q.contact.panNumber) || undefined
+      panMasked: effectivePan
+        ? EncryptionUtil.maskPan(effectivePan) || undefined
         : undefined,
-      aadhaarMasked: q.contact?.aadhaarNumber
-        ? EncryptionUtil.maskAadhaar(q.contact.aadhaarNumber) || undefined
+      aadhaarMasked: effectiveAadhaar
+        ? EncryptionUtil.maskAadhaar(effectiveAadhaar) || undefined
         : undefined,
       kycStatus:
         q.account?.kycStatus ||
-        (q.contact?.panNumber ? 'VERIFIED' : 'NOT_REQUIRED'),
+        (hasPanRecorded || effectiveAadhaar ? 'VERIFIED' : 'NOT_REQUIRED'),
     };
   }
 
@@ -1016,8 +1256,26 @@ export class BackOfficeQueueService {
     return { vehicleDetails, previousPolicy };
   }
 
-  private extractHealthDetails(q: any, isHealth: boolean) {
-    if (!isHealth) return undefined;
+  private extractHealthDetails(q: any, isHealth: boolean, isLife?: boolean) {
+    if (!isHealth && !isLife) return undefined;
+
+    if (isLife) {
+      const lifeCase = q.lifeCase || {};
+      const lifeMeta = (q.lifeMetadata as Record<string, any>) || {};
+      return {
+        planCategory:
+          lifeCase.planCategory || q.lifePlanCategory || lifeMeta.planCategory || undefined,
+        policyForm: lifeCase.policyForm || lifeMeta.policyForm || undefined,
+        planName:
+          lifeMeta.planName || lifeCase.planName || q.title || 'Life Insurance Plan',
+        memberCount: 1,
+        members: [],
+        nomineeName: lifeCase.nomineeName || lifeMeta.nomineeName || undefined,
+        nomineeRelation:
+          lifeCase.nomineeRelation || lifeMeta.nomineeRelation || undefined,
+        occupation: lifeCase.occupation || lifeCase.proposerOccupation || undefined,
+      };
+    }
 
     const healthCase = q.healthCase || {};
     const healthMeta = (q.healthMetadata as Record<string, any>) || {};

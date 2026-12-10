@@ -28,9 +28,66 @@ export const quotationWithRelations =
         },
       },
       account: true,
+      agent: {
+        select: {
+          id: true,
+          agentCode: true,
+          userId: true,
+          user: {
+            select: {
+              id: true,
+              employeeCode: true,
+              firstName: true,
+              lastName: true,
+              email: true,
+              phone: true,
+            },
+          },
+        },
+      },
+      agentExternalCode: {
+        select: {
+          id: true,
+          externalCode: true,
+          codeSystem: true,
+        },
+      },
       lead: true,
       vehicle: true,
       case: { select: { id: true, caseCode: true, status: true, selectedQuoteId: true } },
+      healthCase: {
+        select: {
+          id: true,
+          caseCode: true,
+          planCategory: true,
+          policyForm: true,
+          status: true,
+          nomineeName: true,
+          nomineeRelation: true,
+          occupation: true,
+          addressSnapshot: true,
+        },
+      },
+      lifeCase: {
+        select: {
+          id: true,
+          caseCode: true,
+          planCategory: true,
+          policyForm: true,
+          status: true,
+          nomineeName: true,
+          nomineeDob: true,
+          nomineeRelation: true,
+          isNomineeMinor: true,
+          appointeeName: true,
+          appointeeDob: true,
+          appointeeRelation: true,
+          proposerOccupation: true,
+          annualIncome: true,
+          addressSnapshot: true,
+          contactId: true,
+        },
+      },
       motorInspection: {
         select: { id: true, inspectionCode: true, status: true, completedAt: true, updatedAt: true },
       },
@@ -82,6 +139,30 @@ export const quotationSummaryRelations =
         },
       },
       account: { select: { id: true, name: true } },
+      agent: {
+        select: {
+          id: true,
+          agentCode: true,
+          userId: true,
+          user: {
+            select: {
+              id: true,
+              employeeCode: true,
+              firstName: true,
+              lastName: true,
+              email: true,
+              phone: true,
+            },
+          },
+        },
+      },
+      agentExternalCode: {
+        select: {
+          id: true,
+          externalCode: true,
+          codeSystem: true,
+        },
+      },
       lead: { select: { id: true, leadCode: true, status: true } },
       vehicle: {
         select: {

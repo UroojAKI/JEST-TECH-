@@ -11,9 +11,15 @@ function NewHealthQuotation() {
   const customerId = params.get('customerId') ?? undefined;
   const leadId = params.get('leadId') ?? undefined;
   const renewPolicyId = params.get('renewPolicyId') ?? undefined;
-  const targetId = contactId || customerId;
 
-  return <HealthQuoteWizard contactId={targetId} leadId={leadId} renewPolicyId={renewPolicyId} />;
+  return (
+    <HealthQuoteWizard
+      customerId={customerId}
+      contactId={contactId}
+      leadId={leadId}
+      renewPolicyId={renewPolicyId}
+    />
+  );
 }
 
 export default function NewHealthQuotationPage() {
