@@ -1,4 +1,6 @@
 import { Test, TestingModule } from '@nestjs/testing';
+import { getQueueToken } from '@nestjs/bullmq';
+import { VOICE_DIAL_QUEUE } from '../../voice/voice.constants';
 import { RenewalReminderProcessor } from './renewal-reminder.processor';
 import { PrismaService } from '../../../database/prisma.service';
 import {
@@ -10,6 +12,7 @@ import {
 describe('RenewalReminderProcessor (Iteration 12)', () => {
   let processor: RenewalReminderProcessor;
   let prisma: any;
+  let voiceQueue: { add: jest.Mock };
 
   beforeEach(async () => {
     prisma = {
@@ -34,10 +37,13 @@ describe('RenewalReminderProcessor (Iteration 12)', () => {
       },
     };
 
+    voiceQueue = { add: jest.fn().mockResolvedValue({}) };
+
     const module: TestingModule = await Test.createTestingModule({
       providers: [
         RenewalReminderProcessor,
         { provide: PrismaService, useValue: prisma },
+        { provide: getQueueToken(VOICE_DIAL_QUEUE), useValue: voiceQueue },
       ],
     }).compile();
 
@@ -139,5 +145,46 @@ describe('RenewalReminderProcessor (Iteration 12)', () => {
     expect(result.reason).toBe('DUPLICATE_24H');
     expect(prisma.notification.create).not.toHaveBeenCalled();
     expect(prisma.communicationLog.create).not.toHaveBeenCalled();
+  });
+
+  describe('AI voice call hook', () => {
+    const voiceJob = (daysBefore: number) => ({
+      ...mockJob(daysBefore),
+      data: { ...mockJob(daysBefore).data, companyId: 'company-1' },
+    });
+
+    beforeEach(() => prisma.auditLog.findFirst.mockResolvedValue(null));
+    afterEach(() => delete process.env.VOICE_CALLS_ENABLED);
+
+    it('does not queue AI calls unless VOICE_CALLS_ENABLED=true', async () => {
+      const res = await processor.process(voiceJob(30) as any);
+      expect(voiceQueue.add).not.toHaveBeenCalled();
+      expect(res.voiceQueued).toBe(false);
+    });
+
+    it.each([30, 15, 7])('queues a deduplicated AI call at %i days when enabled', async (days) => {
+      process.env.VOICE_CALLS_ENABLED = 'true';
+      const res = await processor.process(voiceJob(days) as any);
+      expect(voiceQueue.add).toHaveBeenCalledWith(
+        'dial',
+        { companyId: 'company-1', policyId: 'pol-101', campaignType: 'RENEWAL', daysBeforeExpiry: days },
+        { jobId: `voice-renewal-pol-101-${days}` },
+      );
+      expect(res.voiceQueued).toBe(true);
+    });
+
+    it.each([45, 20, 0, -5])('does not call at %i days', async (days) => {
+      process.env.VOICE_CALLS_ENABLED = 'true';
+      await processor.process(voiceJob(days) as any);
+      expect(voiceQueue.add).not.toHaveBeenCalled();
+    });
+
+    it('still completes the reminder if queueing the AI call fails', async () => {
+      process.env.VOICE_CALLS_ENABLED = 'true';
+      voiceQueue.add.mockRejectedValueOnce(new Error('redis down'));
+      const res = await processor.process(voiceJob(15) as any);
+      expect(res.success).toBe(true);
+      expect(res.voiceQueued).toBe(false);
+    });
   });
 });

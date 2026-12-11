@@ -1,0 +1,9 @@
+# Local phone system for testing the bot: docker compose up --build  (see README.md)
+services:
+  asterisk:
+    build: .
+    # Host network: the bot listens on 127.0.0.1, and calls need a range of UDP ports for audio.
+    network_mode: host
+    env_file: .env
+    volumes:
+      - ./:/config:ro

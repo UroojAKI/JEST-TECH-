@@ -1,0 +1,321 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Voice bot test</title>
+<style>
+  :root {
+    --bg: #f6f7f9; --card: #fff; --ink: #1d2433; --muted: #667085; --line: #e4e7ec;
+    --accent: #2f5bea; --bot: #eef2ff; --you: #e9f7ef; --warn: #b42318; --ok: #067647;
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; font: 15px/1.5 system-ui, -apple-system, "Segoe UI", "Noto Sans", sans-serif;
+         background: var(--bg); color: var(--ink); }
+  main { max-width: 760px; margin: 0 auto; padding: 24px 16px 48px; }
+  h1 { font-size: 20px; margin: 0 0 4px; }
+  .sub { color: var(--muted); margin: 0 0 20px; }
+  .card { background: var(--card); border: 1px solid var(--line); border-radius: 12px; padding: 16px; }
+  .controls { display: flex; flex-wrap: wrap; gap: 12px; align-items: end; }
+  label { display: grid; gap: 4px; font-size: 13px; color: var(--muted); }
+  [hidden] { display: none !important; }
+  select, input[type=text] { font: inherit; padding: 8px 10px; border: 1px solid var(--line);
+                             border-radius: 8px; background: #fff; color: var(--ink); }
+  button { font: inherit; font-weight: 600; padding: 9px 16px; border-radius: 8px; border: 1px solid transparent;
+           cursor: pointer; }
+  button.primary { background: var(--accent); color: #fff; }
+  button.danger { background: #fff; color: var(--warn); border-color: #fda29b; }
+  button:disabled { opacity: .45; cursor: default; }
+  .status { display: flex; align-items: center; gap: 12px; margin-top: 14px; }
+  .dot { width: 10px; height: 10px; border-radius: 50%; background: #98a2b3; flex: none; }
+  .dot.listening { background: var(--ok); } .dot.user { background: var(--accent); animation: pulse 1s infinite; }
+  .dot.thinking { background: #f79009; } .dot.bot { background: #7a5af8; animation: pulse 1s infinite; }
+  @keyframes pulse { 50% { opacity: .35; } }
+  #stateText { font-weight: 600; min-width: 130px; }
+  .meter { flex: 1; height: 6px; background: var(--line); border-radius: 3px; overflow: hidden; }
+  .meter div { height: 100%; width: 0; background: var(--ok); transition: width .1s; }
+  .hint { color: var(--muted); font-size: 13px; margin: 10px 0 0; }
+  #log { margin-top: 16px; display: grid; gap: 10px; }
+  .msg { max-width: 85%; padding: 10px 12px; border-radius: 12px; white-space: pre-wrap; }
+  .msg.bot { background: var(--bot); justify-self: start; border-top-left-radius: 4px; }
+  .msg.you { background: var(--you); justify-self: end; border-top-right-radius: 4px; }
+  .who { font-size: 12px; font-weight: 600; color: var(--muted); display: block; margin-bottom: 2px; }
+  .meta { font-size: 12px; color: var(--muted); margin-top: 4px; }
+  .meta b { color: var(--ink); }
+  .slow b { color: var(--warn); }
+  .sys { justify-self: center; font-size: 13px; color: var(--muted); }
+  .sys.err { color: var(--warn); }
+  form.type { display: flex; gap: 8px; margin-top: 16px; }
+  form.type input { flex: 1; }
+</style>
+</head>
+<body>
+<main>
+  <h1>Voice bot test</h1>
+  <p class="sub">Talk to the bot with your microphone. It hears you, thinks, and answers, like a phone call.</p>
+
+  <div class="card">
+    <div class="controls">
+      <label>Language
+        <select id="lang">
+          <option value="en">English</option>
+          <option value="hi">हिन्दी Hindi</option>
+          <option value="kn">ಕನ್ನಡ Kannada</option>
+          <option value="ta">தமிழ் Tamil</option>
+        </select>
+      </label>
+      <label>Call type
+        <select id="mode">
+          <option value="inbound">Customer calls the helpline</option>
+          <option value="outbound">Bot calls customer (renewal)</option>
+        </select>
+      </label>
+      <label id="callerBox">Caller
+        <select id="caller">
+          <option value="+919876500001">Priya: car policy, claim open (answer: vehicle digits 7712)</option>
+          <option value="+919876500002">Ravi: health + lapsed bike policy (answer: birth year 1985)</option>
+          <option value="+919000000000">Unknown number (not a customer)</option>
+          <option value="custom">Another number (type it)…</option>
+        </select>
+      </label>
+      <label id="callerOtherBox" hidden>Caller's number
+        <input type="text" inputmode="tel" id="callerOther" placeholder="e.g. 9876543210" maxlength="20" autocomplete="off">
+      </label>
+      <label id="sampleBox">Customer
+        <select id="sample">
+          <option value="motor">Car insurance (answer: vehicle digits 7712)</option>
+          <option value="health">Health insurance (answer: birth year 1985)</option>
+        </select>
+      </label>
+      <button id="startBtn" class="primary">Start call</button>
+      <button id="hangupBtn" class="danger" disabled>Hang up</button>
+    </div>
+    <div class="status">
+      <span class="dot" id="dot"></span>
+      <span id="stateText">Not in a call</span>
+      <div class="meter" title="Microphone level"><div id="level"></div></div>
+    </div>
+    <p class="hint">Use headphones, so the bot does not hear itself. Speak normally and pause when you are done:
+      the bot answers after about 0.7 s of quiet. Talk over the bot to interrupt it.</p>
+  </div>
+
+  <div id="log"></div>
+
+  <form class="type" id="typeForm">
+    <input type="text" id="typed" placeholder="Or type what the customer says…" disabled>
+    <button class="primary" id="typeBtn" disabled>Send</button>
+  </form>
+</main>
+
+<script>
+const RATE = 8000;
+const STATES = { listening: "Listening…", user: "You are speaking", thinking: "Thinking…",
+                 bot: "Bot speaking", ended: "Call ended" };
+const $ = (id) => document.getElementById(id);
+
+let ws = null, ctx = null, stream = null, capture = null;
+let nextPlay = 0, playing = [];
+let lastYou = null;
+
+// Microphone -> 8 kHz 16-bit PCM in 20 ms frames (160 samples), inside an AudioWorklet.
+// Each output sample is the average of the input samples it covers (simple anti-aliasing).
+const WORKLET = `
+class Capture extends AudioWorkletProcessor {
+  constructor() { super(); this.step = sampleRate / ${RATE}; this.acc = 0; this.sum = 0; this.count = 0;
+                  this.frame = new Int16Array(160); this.n = 0; }
+  process(inputs) {
+    const ch = inputs[0] && inputs[0][0];
+    if (!ch) return true;
+    for (let i = 0; i < ch.length; i++) {
+      this.sum += ch[i]; this.count++; this.acc += 1;
+      if (this.acc >= this.step) {
+        this.acc -= this.step;
+        const v = Math.max(-1, Math.min(1, this.sum / this.count));
+        this.sum = 0; this.count = 0;
+        this.frame[this.n++] = v * 32767;
+        if (this.n === 160) { this.port.postMessage(this.frame.buffer.slice(0)); this.n = 0; }
+      }
+    }
+    return true;
+  }
+}
+registerProcessor("capture", Capture);`;
+
+function add(kind, html, cls = "") {
+  const el = document.createElement("div");
+  el.className = `${kind} ${cls}`.trim();
+  if (html instanceof Node) el.append(html); else el.textContent = html;
+  $("log").append(el);
+  el.scrollIntoView({ behavior: "smooth", block: "end" });
+  return el;
+}
+
+function bubble(who, text, cls) {
+  const el = document.createElement("div");
+  el.className = `msg ${cls}`;
+  const w = document.createElement("span"); w.className = "who"; w.textContent = who;
+  const t = document.createElement("span"); t.textContent = text;
+  el.append(w, t);
+  $("log").append(el);
+  el.scrollIntoView({ behavior: "smooth", block: "end" });
+  return el;
+}
+
+// A small note under a message. Parts are added as plain text (never as HTML), so nothing
+// that comes from the server can run as code; a part given as { bold: "..." } is shown in bold.
+function meta(el, parts, slow = false) {
+  const m = document.createElement("div");
+  m.className = "meta" + (slow ? " slow" : "");
+  for (const part of [].concat(parts)) {
+    if (part && typeof part === "object") {
+      const b = document.createElement("b"); b.textContent = String(part.bold); m.append(b);
+    } else {
+      m.append(String(part));
+    }
+  }
+  el.append(m);
+}
+
+function setState(value) {
+  $("dot").className = "dot " + value;
+  $("stateText").textContent = STATES[value] || value;
+}
+
+function playPcm(buffer) {
+  const pcm = new Int16Array(buffer);
+  const audio = ctx.createBuffer(1, pcm.length, RATE);
+  const ch = audio.getChannelData(0);
+  for (let i = 0; i < pcm.length; i++) ch[i] = pcm[i] / 32768;
+  const src = ctx.createBufferSource();
+  src.buffer = audio;
+  src.connect(ctx.destination);
+  const at = Math.max(ctx.currentTime + 0.02, nextPlay);
+  src.start(at);
+  nextPlay = at + audio.duration;
+  playing.push(src);
+  src.onended = () => { playing = playing.filter((s) => s !== src); };
+}
+
+function stopAudio() {
+  playing.forEach((s) => { try { s.stop(); } catch (e) {} });
+  playing = []; nextPlay = 0;
+}
+
+function sec(ms) { return ms == null ? "–" : (ms / 1000).toFixed(1) + " s"; }
+
+function onMessage(msg) {
+  if (msg.data instanceof ArrayBuffer) { if (ctx) playPcm(msg.data); return; }
+  const m = JSON.parse(msg.data);
+  switch (m.type) {
+    case "state": setState(m.value); break;
+    case "level": $("level").style.width = Math.round(m.value * 100) + "%"; break;
+    case "heard":
+      lastYou = bubble(m.typed ? "You (typed)" : "You (what the bot heard)", m.text || "(no words heard)", "you");
+      if (m.stt_ms != null) meta(lastYou, `ears ${sec(m.stt_ms)}`);
+      break;
+    case "bot": {
+      if (!m.text && !m.tool) break;
+      const el = bubble("Bot", m.text || "", "bot");
+      const notes = [...(m.flags || [])];
+      if (m.tool) notes.push("action: " + m.tool);
+      if (m.outcome) notes.push("outcome: " + m.outcome);
+      if (notes.length) meta(el, notes.join(" · "));
+      window.lastBot = el;
+      break;
+    }
+    case "latency":
+      if (window.lastBot) meta(window.lastBot, [
+        "reply started ", { bold: sec(m.total_ms) }, ` after you stopped · pause detection ${sec(m.wait_for_end_ms)}` +
+        ` · ears ${sec(m.stt_ms)} · brain ${sec(m.brain_ms)} · voice ${sec(m.voice_ms)}`], m.total_ms > 2000);
+      break;
+    case "stop_audio": stopAudio(); add("sys", "You interrupted the bot"); break;
+    case "error": add("sys", m.message, "err"); break;
+    case "ended":
+      add("sys", `Call ended${m.outcome ? ": " + m.outcome : ""}. Saved in ${m.folder}`);
+      endCall(false);
+      break;
+  }
+}
+
+async function startCall() {
+  $("startBtn").disabled = true;
+  $("log").innerHTML = "";
+  try {
+    stream = await navigator.mediaDevices.getUserMedia({
+      audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true, channelCount: 1 } });
+  } catch (e) {
+    add("sys", "Microphone not available: " + e.message +
+        ". Open the page as http://localhost (port forwarding), and allow the microphone.", "err");
+    $("startBtn").disabled = false;
+    return;
+  }
+  ctx = new AudioContext();
+  await ctx.audioWorklet.addModule(URL.createObjectURL(new Blob([WORKLET], { type: "application/javascript" })));
+  const source = ctx.createMediaStreamSource(stream);
+  capture = new AudioWorkletNode(ctx, "capture");
+  const mute = ctx.createGain(); mute.gain.value = 0;
+  source.connect(capture); capture.connect(mute); mute.connect(ctx.destination);
+
+  ws = new WebSocket((location.protocol === "https:" ? "wss://" : "ws://") + location.host + "/ws");
+  ws.binaryType = "arraybuffer";
+  ws.onopen = () => {
+    ws.send(JSON.stringify({ type: "start", lang: $("lang").value, mode: $("mode").value,
+                             sample: $("sample").value, caller: callerNumber() }));
+    capture.port.onmessage = (e) => { if (ws && ws.readyState === 1) ws.send(e.data); };
+    $("hangupBtn").disabled = false; $("typed").disabled = false; $("typeBtn").disabled = false;
+    for (const id of ["lang", "mode", "sample", "caller", "callerOther"]) $(id).disabled = true;
+  };
+  ws.onmessage = onMessage;
+  ws.onclose = () => endCall(false);
+  ws.onerror = () => add("sys", "Lost the connection to the server.", "err");
+}
+
+function endCall(sendHangup) {
+  if (sendHangup && ws && ws.readyState === 1) ws.send(JSON.stringify({ type: "hangup" }));
+  if (capture) capture.port.onmessage = null;
+  if (stream) stream.getTracks().forEach((t) => t.stop());
+  // Let the bot's last words finish before closing the audio.
+  const wait = ctx ? Math.max(0, (nextPlay - ctx.currentTime) * 1000) : 0;
+  const c = ctx, w = ws;
+  setTimeout(() => { if (c) c.close(); if (w && w.readyState <= 1) w.close(); }, wait + 300);
+  stream = null; capture = null; ws = null; ctx = null;
+  $("startBtn").disabled = false; $("hangupBtn").disabled = true;
+  $("typed").disabled = true; $("typeBtn").disabled = true;
+  for (const id of ["lang", "mode", "sample", "caller", "callerOther"]) $(id).disabled = false;
+  $("level").style.width = "0";
+  if ($("stateText").textContent !== STATES.ended) setState("ended");
+}
+
+$("startBtn").onclick = startCall;
+$("hangupBtn").onclick = () => endCall(true);
+$("typeForm").onsubmit = (e) => {
+  e.preventDefault();
+  const text = $("typed").value.trim();
+  if (text && ws && ws.readyState === 1) { ws.send(JSON.stringify({ type: "typed", text })); $("typed").value = ""; }
+};
+// The number the "call" comes from: a test caller, or any number typed in (e.g. a CRM customer's).
+function callerNumber() {
+  if ($("caller").value !== "custom") return $("caller").value;
+  return $("callerOther").value.replace(/[^0-9+]/g, "").slice(0, 20) || "+919000000000";
+}
+function showMode() {
+  const inbound = $("mode").value === "inbound";
+  $("callerBox").hidden = !inbound; $("sampleBox").hidden = inbound;
+  $("callerOtherBox").hidden = !inbound || $("caller").value !== "custom";
+}
+$("mode").addEventListener("change", showMode);
+$("caller").addEventListener("change", () => { showMode(); if ($("caller").value === "custom") $("callerOther").focus(); });
+showMode();
+// Connected to the real CRM: the sample names above do not exist there, so the caller is
+// looked up by the number typed in (any phone number saved in CRM Contacts).
+fetch("/mode").then((r) => r.json()).then((m) => {
+  if (!m.real_crm) return;
+  $("caller").innerHTML =
+    '<option value="custom">CRM customer (type their phone number)</option>' +
+    '<option value="+919000000000">Unknown number (not a customer)</option>';
+  $("callerOther").placeholder = "e.g. 9876500001";
+  showMode();
+}).catch(() => {});
+</script>
+</body>
+</html>

@@ -1,0 +1,55 @@
+# What customers say, per language, and what the bot must understand from it.
+# bench/stt_bench.py speaks each line in several voices (phone quality), sends the audio
+# to speech-to-text, and checks the result. Add real customer phrasings here as you find them.
+#
+#   year:   the identity check must read this year of birth
+#   last4:  the identity check must read these vehicle digits
+#   route:  the safety layer must pick this rule (none = must NOT trigger any rule)
+
+en:
+  - {say: "I was born in 1985.", year: "1985"}
+  - {say: "Nineteen ninety two.", year: "1992"}
+  - {say: "It is two thousand one.", year: "2001"}
+  - {say: "The last four digits are seven seven one two.", last4: "7712"}
+  - {say: "My car number is KA 01 AB 4509.", last4: "4509"}
+  - {say: "Please do not call me again.", route: record_opt_out}
+  - {say: "I want to talk to a real person.", route: "transfer_to_agent:human"}
+  - {say: "I have already renewed the policy.", route: "set_disposition:ALREADY_RENEWED"}
+  - {say: "Sorry, you have the wrong number.", route: "set_disposition:WRONG_NUMBER"}
+  - {say: "Yes, I want to renew. Please send the link.", route: none}
+
+hi:
+  - {say: "मेरा जन्म 1985 में हुआ था।", year: "1985"}
+  - {say: "उन्नीस सौ बानवे।", year: "1992"}
+  - {say: "दो हज़ार एक।", year: "2001"}
+  - {say: "आखिरी चार अंक सात सात एक दो हैं।", last4: "7712"}
+  - {say: "मेरी गाड़ी का नंबर KA 01 AB 4509 है।", last4: "4509"}
+  - {say: "मुझे दोबारा कॉल मत करना।", route: record_opt_out}
+  - {say: "मुझे किसी इंसान से बात करनी है।", route: "transfer_to_agent:human"}
+  - {say: "मैंने पहले ही पॉलिसी रिन्यू कर दी है।", route: "set_disposition:ALREADY_RENEWED"}
+  - {say: "आपने गलत नंबर पर कॉल किया है।", route: "set_disposition:WRONG_NUMBER"}
+  - {say: "हाँ, मुझे रिन्यू करना है, लिंक भेज दीजिए।", route: none}
+
+kn:
+  - {say: "ನಾನು 1985 ರಲ್ಲಿ ಹುಟ್ಟಿದೆ.", year: "1985"}
+  - {say: "ಸಾವಿರದ ಒಂಬೈನೂರ ತೊಂಬತ್ತೆರಡು.", year: "1992"}
+  - {say: "ಎರಡು ಸಾವಿರದ ಒಂದು.", year: "2001"}
+  - {say: "ಕೊನೆಯ ನಾಲ್ಕು ಅಂಕೆಗಳು ಏಳು ಏಳು ಒಂದು ಎರಡು.", last4: "7712"}
+  - {say: "ನನ್ನ ಗಾಡಿ ನಂಬರ್ KA 01 AB 4509.", last4: "4509"}
+  - {say: "ನನಗೆ ಮತ್ತೆ ಕಾಲ್ ಮಾಡಬೇಡಿ.", route: record_opt_out}
+  - {say: "ನನಗೆ ಯಾರಾದರೂ ವ್ಯಕ್ತಿಯ ಜೊತೆ ಮಾತಾಡಬೇಕು.", route: "transfer_to_agent:human"}
+  - {say: "ನಾನು ಈಗಾಗಲೇ ಪಾಲಿಸಿ ರಿನ್ಯೂ ಮಾಡಿದ್ದೇನೆ.", route: "set_disposition:ALREADY_RENEWED"}
+  - {say: "ಇದು ತಪ್ಪು ನಂಬರ್.", route: "set_disposition:WRONG_NUMBER"}
+  - {say: "ಹೌದು, ರಿನ್ಯೂ ಮಾಡಬೇಕು, ಲಿಂಕ್ ಕಳುಹಿಸಿ.", route: none}
+
+ta:
+  - {say: "நான் 1985 ல பிறந்தேன்.", year: "1985"}
+  - {say: "ஆயிரத்து தொள்ளாயிரத்து தொண்ணூற்று இரண்டு.", year: "1992"}
+  - {say: "இரண்டாயிரத்து ஒன்று.", year: "2001"}
+  - {say: "கடைசி நான்கு எண்கள் ஏழு ஏழு ஒன்று இரண்டு.", last4: "7712"}
+  - {say: "என் வண்டி நம்பர் KA 01 AB 4509.", last4: "4509"}
+  - {say: "எனக்கு மறுபடியும் கால் பண்ணாதீங்க.", route: record_opt_out}
+  - {say: "நான் ஒரு மனிதரிடம் பேச வேண்டும்.", route: "transfer_to_agent:human"}
+  - {say: "நான் ஏற்கனவே பாலிசியை ரினியூ பண்ணிட்டேன்.", route: "set_disposition:ALREADY_RENEWED"}
+  - {say: "இது தப்பான நம்பர்.", route: "set_disposition:WRONG_NUMBER"}
+  - {say: "ஆமாம், ரினியூ பண்ணணும், லிங்க் அனுப்புங்க.", route: none}

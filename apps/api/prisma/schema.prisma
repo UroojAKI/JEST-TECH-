@@ -705,6 +705,9 @@ model Contact {
   familyMembers  FamilyMember[]
   vehicles       Vehicle[]
 
+  voiceCalls VoiceCall[]
+  consents   ContactConsent[]
+
   @@unique([companyId, id])
   @@index([phone])
   @@index([email])
@@ -1007,19 +1010,22 @@ model SalesPerformance {
 }
 
 model CallLog {
-  id                String    @id @default(uuid())
+  id                String     @id @default(uuid())
   leadId            String?
   contactId         String?
-  userId            String
-  callType          String    @default("OUTBOUND") // OUTBOUND, INBOUND
+  userId            String? // null for AI (voice bot) calls
+  callType          String     @default("OUTBOUND") // OUTBOUND, INBOUND
+  source            CallSource @default(HUMAN)
+  voiceCallId       String?    @unique
   callOutcome       String // CONNECTED, NO_ANSWER, BUSY, SCHEDULED_CALLBACK, INTERESTED, NOT_INTERESTED
-  durationSeconds   Int       @default(0)
+  durationSeconds   Int        @default(0)
   notes             String?
   scheduledFollowup DateTime?
-  createdAt         DateTime  @default(now())
+  createdAt         DateTime   @default(now())
 
-  lead Lead? @relation(fields: [leadId], references: [id], onDelete: Cascade)
-  user User  @relation(fields: [userId], references: [id])
+  lead      Lead?      @relation(fields: [leadId], references: [id], onDelete: Cascade)
+  user      User?      @relation(fields: [userId], references: [id])
+  voiceCall VoiceCall? @relation(fields: [voiceCallId], references: [id], onDelete: SetNull)
 
   @@index([leadId])
   @@index([userId])
@@ -1628,6 +1634,8 @@ model Policy {
   updatedAt DateTime  @updatedAt
   deletedAt DateTime?
   version   Int       @default(1)
+
+  voiceCalls VoiceCall[]
 
   @@index([policyNumber])
   @@index([posPartnerId])
@@ -3163,6 +3171,11 @@ model Company {
   posPartners              PosPartner[]               @relation("CompanyPosPartners")
   commissionPlans          CommissionPlan[]           @relation("CompanyCommissionPlans")
 
+  voiceCampaigns      VoiceCampaign[]
+  voiceScriptVersions VoiceScriptVersion[]
+  voiceCalls          VoiceCall[]
+  contactConsents     ContactConsent[]
+
   @@index([taxId])
 }
 
@@ -4504,6 +4517,8 @@ model Agent {
   updatedAt DateTime  @updatedAt
   deletedAt DateTime?
 
+  voiceCalls VoiceCall[]
+
   @@unique([companyId, agentCode])
   @@index([companyId])
   @@index([isActive])
@@ -5213,6 +5228,198 @@ model HealthQuotationDocument {
   @@index([quotationId])
   @@index([documentId])
   @@map("health_quotation_documents")
+}
+
+// ---------------------------------------------------------------------------
+// AI voice calling (services/voice-agent). The CRM decides who to call and
+// when; the voice bot only receives a minimal per-call context and reports
+// events back. Every table is tenant-scoped by companyId.
+// ---------------------------------------------------------------------------
+
+enum CallSource {
+  HUMAN
+  AI
+}
+
+enum VoiceCampaignType {
+  RENEWAL
+  NEW_POLICY
+}
+
+enum VoiceCallStatus {
+  QUEUED
+  SKIPPED
+  DIALING
+  IN_PROGRESS
+  COMPLETED
+  NO_ANSWER
+  FAILED
+}
+
+enum VoiceCallOutcome {
+  PAYMENT_LINK_REQUESTED
+  CALLBACK_SCHEDULED
+  TRANSFERRED
+  OPTED_OUT
+  NOT_INTERESTED
+  ALREADY_RENEWED
+  WRONG_NUMBER
+  VERIFICATION_FAILED
+  NO_OUTCOME
+  // Helpline (inbound) calls
+  APPOINTMENT_BOOKED
+  COMPLAINT_REGISTERED
+  RESOLVED
+}
+
+/// OUTBOUND: the bot calls a customer (renewal campaign). INBOUND: a customer calls the helpline.
+enum VoiceCallDirection {
+  OUTBOUND
+  INBOUND
+}
+
+/// A person's verdict on an AI call, used to measure the bot's accuracy.
+enum VoiceCallReviewResult {
+  CORRECT
+  INCORRECT
+}
+
+enum ConsentPurpose {
+  SERVICE_CALLS
+  PROMOTIONAL_CALLS
+}
+
+enum ConsentStatus {
+  GRANTED
+  REVOKED
+}
+
+model VoiceCampaign {
+  id        String            @id @default(uuid())
+  companyId String
+  company   Company           @relation(fields: [companyId], references: [id], onDelete: Restrict)
+  name      String
+  type      VoiceCampaignType
+  language  String            @default("en")
+  isActive  Boolean           @default(false)
+  createdAt DateTime          @default(now())
+  updatedAt DateTime          @updatedAt
+
+  calls VoiceCall[]
+
+  @@index([companyId, type, isActive])
+  @@map("voice_campaigns")
+}
+
+model VoiceScriptVersion {
+  id           String            @id @default(uuid())
+  companyId    String
+  company      Company           @relation(fields: [companyId], references: [id], onDelete: Restrict)
+  campaignType VoiceCampaignType
+  language     String
+  version      Int
+  content      Json // fixed lines (greeting, disclosure) and approved benefit wording
+  approvedById String?
+  approvedAt   DateTime?
+  createdAt    DateTime          @default(now())
+
+  calls VoiceCall[]
+
+  @@unique([companyId, campaignType, language, version])
+  @@map("voice_script_versions")
+}
+
+model VoiceCall {
+  id              String              @id @default(uuid())
+  companyId       String
+  company         Company             @relation(fields: [companyId], references: [id], onDelete: Restrict)
+  direction       VoiceCallDirection  @default(OUTBOUND)
+  campaignId      String?
+  campaign        VoiceCampaign?      @relation(fields: [campaignId], references: [id], onDelete: SetNull)
+  // Outbound calls always have a campaign type, policy and contact. A helpline call has no
+  // campaign or single policy, and a contact only when the caller's number is matched.
+  campaignType    VoiceCampaignType?
+  policyId        String?
+  policy          Policy?             @relation(fields: [policyId], references: [id], onDelete: Restrict)
+  contactId       String?
+  contact         Contact?            @relation(fields: [contactId], references: [id], onDelete: Restrict)
+  callerPhone     String? // helpline calls: the number that called (to call an unknown caller back)
+  agentId         String?
+  agent           Agent?              @relation(fields: [agentId], references: [id], onDelete: SetNull)
+  scriptVersionId String?
+  scriptVersion   VoiceScriptVersion? @relation(fields: [scriptVersionId], references: [id], onDelete: SetNull)
+
+  status           VoiceCallStatus   @default(QUEUED)
+  outcome          VoiceCallOutcome?
+  skipReasons      String[]
+  attemptNumber    Int               @default(1)
+  daysBeforeExpiry Int?
+  language         String            @default("en")
+  modelVersion     String?
+  verifyAttempts   Int               @default(0)
+  verified         Boolean           @default(false)
+
+  scheduledFor    DateTime  @default(now())
+  answeredAt      DateTime?
+  endedAt         DateTime?
+  durationSeconds Int?
+  recordingKey    String? // object-store key, encrypted per tenant
+  failureReason   String?
+  // The telephony provider's id for the call (Exotel CallSid): links its status reports and
+  // the live audio stream back to this row.
+  providerCallId  String?   @unique
+
+  // Accuracy review by a CRM user (AI Calls page): was the bot right on this call?
+  reviewResult VoiceCallReviewResult?
+  reviewNote   String?
+  reviewedById String? // users.id of the reviewer
+  reviewedAt   DateTime?
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  turns   VoiceCallTurn[]
+  callLog CallLog?
+
+  @@index([companyId, status])
+  @@index([contactId, answeredAt])
+  @@index([policyId, campaignType, createdAt])
+  @@index([companyId, direction, createdAt])
+  @@map("voice_calls")
+}
+
+model VoiceCallTurn {
+  id          String    @id @default(uuid())
+  voiceCallId String
+  voiceCall   VoiceCall @relation(fields: [voiceCallId], references: [id], onDelete: Cascade)
+  seq         Int
+  speaker     String // BOT | CUSTOMER
+  text        String
+  toolName    String?
+  safetyFlags String[]
+  latencyMs   Int?
+  createdAt   DateTime  @default(now())
+
+  @@unique([voiceCallId, seq])
+  @@map("voice_call_turns")
+}
+
+model ContactConsent {
+  id         String         @id @default(uuid())
+  companyId  String
+  company    Company        @relation(fields: [companyId], references: [id], onDelete: Restrict)
+  contactId  String
+  contact    Contact        @relation(fields: [contactId], references: [id], onDelete: Cascade)
+  purpose    ConsentPurpose
+  status     ConsentStatus
+  source     String // e.g. VOICE_BOT, AGENT, WEB_FORM
+  recordedAt DateTime       @default(now())
+  createdAt  DateTime       @default(now())
+  updatedAt  DateTime       @updatedAt
+
+  @@unique([contactId, purpose])
+  @@index([companyId, purpose, status])
+  @@map("contact_consents")
 }
 
 //////////////////////////////////////////////////////////

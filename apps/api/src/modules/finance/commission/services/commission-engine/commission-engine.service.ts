@@ -395,15 +395,19 @@ export class CommissionEngineService {
     return this.prisma.$transaction(async (tx) => {
       const commission = await tx.commission.findUnique({
         where: { id },
-        include: { user: true, policy: { select: { companyId: true } } },
+        include: { user: true },
       });
 
       if (!commission) {
         throw new NotFoundException('Commission record not found');
       }
 
+      // Commission has no policy relation: read the policy's tenant by its id.
+      const policy = commission.companyId || commission.user?.companyId
+        ? null
+        : await tx.policy.findUnique({ where: { id: commission.policyId }, select: { companyId: true } });
       const recordCompanyId =
-        commission.companyId || commission.user?.companyId || commission.policy?.companyId;
+        commission.companyId || commission.user?.companyId || policy?.companyId;
       if (!recordCompanyId || recordCompanyId !== companyId) {
         throw new ForbiddenException(
           'Commission tenant could not be verified for this organization',

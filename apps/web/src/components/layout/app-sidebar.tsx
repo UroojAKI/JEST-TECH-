@@ -38,6 +38,7 @@ import {
   User,
   PlusCircle,
   Briefcase,
+  Bot,
 } from 'lucide-react';
 import { getRoleNavigation } from '../../lib/navigation/navigation.registry';
 import { usePermissions } from '../providers/permission-provider';
@@ -79,6 +80,7 @@ const ICON_MAP: Record<string, React.ReactNode> = {
   PlusCircle: <PlusCircle className="h-4 w-4" />,
   ShieldAlert: <ShieldAlert className="h-4 w-4" />,
   Briefcase: <Briefcase className="h-4 w-4" />,
+  Bot: <Bot className="h-4 w-4" />,
   Folder: <FileText className="h-4 w-4" />,
 };
 

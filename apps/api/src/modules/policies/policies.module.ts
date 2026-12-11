@@ -2,6 +2,7 @@ import { PosPartnersModule } from '../pos-partners/pos-partners.module';
 import { HealthInsuranceModule } from '../health-insurance/health-insurance.module';
 import { PolicyAddressResolverService } from './services/policy-address-resolver.service';
 import { Module } from '@nestjs/common';
+import { VOICE_DIAL_QUEUE } from '../voice/voice.constants';
 import { LegacyPoliciesController } from './controllers/legacy-policies.controller';
 import { LegacyPoliciesService } from './services/legacy-policies.service';
 
@@ -55,6 +56,7 @@ import { EndorsementModule } from '../endorsements/endorsements.module';
     PosPartnersModule,
     HealthInsuranceModule,
     BullModule.registerQueue({ name: 'renewal-reminders' }),
+    BullModule.registerQueue({ name: VOICE_DIAL_QUEUE }),
   ],
   controllers: [PoliciesController, BackOfficeController, RenewalsController, LegacyPoliciesController],
   providers: [

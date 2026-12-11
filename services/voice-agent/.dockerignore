@@ -1,0 +1,11 @@
+.venv
+.env
+**/.env
+results
+tests
+bench
+asterisk
+deploy
+exotel
+**/__pycache__
+.pytest_cache

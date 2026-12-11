@@ -1,0 +1,32 @@
+; One softphone account for testing. There is no trunk: nothing dialled here reaches a real phone number.
+
+[transport-udp]
+type=transport
+protocol=udp
+bind=0.0.0.0:5060
+; external_* lines are added at start when EXTERNAL_IP is set.
+
+[softphone]
+type=endpoint
+context=voicebot
+disallow=all
+allow=ulaw
+allow=alaw
+auth=softphone-auth
+aors=softphone
+direct_media=no
+rtp_symmetric=yes
+force_rport=yes
+rewrite_contact=yes
+dtmf_mode=rfc4733
+
+[softphone-auth]
+type=auth
+auth_type=userpass
+username=softphone
+password=@SOFTPHONE_PASSWORD@
+
+[softphone]
+type=aor
+max_contacts=2
+remove_existing=yes

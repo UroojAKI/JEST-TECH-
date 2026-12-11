@@ -1,0 +1,42 @@
+# Production: the voice bot behind Caddy (HTTPS with automatic certificates).
+#   cd services/voice-agent/deploy && cp .env.example .env   (fill it in)
+#   docker compose up -d --build
+# See README.md in this folder.
+services:
+  voicebot:
+    build: ..
+    restart: unless-stopped
+    env_file: .env
+    environment:
+      HOST: 0.0.0.0
+      PORT: "8095"
+    volumes:
+      - calls:/app/results            # call audio and transcripts: personal data, kept KEEP_CALLS_DAYS
+    extra_hosts:
+      - "host.docker.internal:host-gateway"   # an LLM server (Ollama/vLLM) on the same machine
+    stop_grace_period: 60s
+    logging:
+      driver: json-file
+      options: { max-size: "20m", max-file: "5" }
+
+  caddy:
+    image: caddy:2
+    restart: unless-stopped
+    depends_on: [voicebot]
+    ports:
+      - "80:80"                       # certificate checks (Let's Encrypt)
+      - "443:443"
+    environment:
+      VOICE_DOMAIN: ${VOICE_DOMAIN:?set VOICE_DOMAIN in deploy/.env}
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy_data:/data
+      - caddy_config:/config
+    logging:
+      driver: json-file
+      options: { max-size: "20m", max-file: "5" }
+
+volumes:
+  calls:
+  caddy_data:
+  caddy_config:

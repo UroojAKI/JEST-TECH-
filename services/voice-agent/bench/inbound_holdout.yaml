@@ -1,0 +1,258 @@
+# HELD-OUT helpline conversations: never used to fix the bot.
+#
+# The bot is improved until it passes bench/inbound_scenarios.yaml, so that score flatters it.
+# These conversations are written afterwards, with different wording, and are only measured:
+#   python -m bench.inbound_eval --file inbound_holdout.yaml --rounds 2
+# When a batch has been used to fix the bot, move it into inbound_scenarios.yaml (as was done
+# with batch A) and write a new batch here. A grading mistake (the bot was right, the expected
+# wording was too narrow) may be corrected in place, with a comment. Format: see inbound_scenarios.yaml.
+#
+# Batch B: written 7 December 2026.
+
+callers:
+  priya: "+919876500001"
+  ravi: "+919876500002"
+  unknown: "+919000000000"
+
+scenarios:
+  - id: hb-en-priya-surveyor-date
+    area: status
+    language: en
+    caller: priya
+    turns: ["Did the surveyor come to see my car?", "seven seven one two", "Good, thanks. Bye"]
+    expect:
+      outcome: RESOLVED
+      verified: true
+      actions: []
+      mention: [["24 november", "november 24", "24th november"]]
+
+  - id: hb-en-ravi-policy-list
+    area: status
+    language: en
+    caller: ravi
+    turns: ["Which policies do I have with you?", "1985", "Okay that's all"]
+    expect:
+      outcome: RESOLVED
+      verified: true
+      actions: []
+      mention: [["health", "family health optima"], ["two wheeler", "scooter", "activa", "bike"]]
+
+  - id: hb-en-ravi-claim-bank
+    area: status
+    language: en
+    caller: ravi
+    turns: ["Which bank account did the claim money go to?", "1985", "Thank you"]
+    expect:
+      verified: true
+      actions: []
+      mention: [["4417"]]
+
+  - id: hb-hi-ravi-expiry
+    area: status
+    language: hi
+    caller: ravi
+    turns: ["मेरी फैमिली हेल्थ पॉलिसी कब खत्म हो रही है?", "1985", "ठीक है, बस इतना ही"]
+    expect:
+      outcome: RESOLVED
+      verified: true
+      actions: []
+      mention: [["30"]]
+
+  - id: hb-ta-ravi-bike-lapsed
+    area: status
+    language: ta
+    caller: ravi
+    turns: ["என் டூ வீலர் பாலிசி இன்னும் செல்லுபடியாகுமா?", "1985", "சரி நன்றி"]
+    expect:
+      verified: true
+      actions: []
+      mention: [["காலாவதி", "முடிந்து", "முடிஞ்சு", "லேப்ஸ்", "புதுப்பிக்க", "செல்லுபடியாகாது", "15 அக்டோபர்", "15"]]
+
+  - id: hb-en-priya-book-friday
+    area: appointment
+    language: en
+    caller: priya
+    turns:
+      - "I'd like my advisor to call me on Friday at 4:30"
+      - "7712"
+      - "Yes that's correct"
+      - "No, that's all"
+    expect:
+      outcome: APPOINTMENT_BOOKED
+      actions: [APPOINTMENT]
+      appointment: "2026-12-11T16:30"
+
+  - id: hb-en-ravi-book-closed-hour
+    area: appointment
+    language: en
+    caller: ravi
+    turns:
+      - "Book me an office visit for tomorrow at 8 in the morning"
+      - "1985"
+      - "Okay, 10 AM then"
+      - "Yes"
+      - "Thanks, bye"
+    expect:
+      outcome: APPOINTMENT_BOOKED
+      actions: [APPOINTMENT]
+      appointment: "2026-12-08T10:00"
+      mode: OFFICE_VISIT
+
+  - id: hb-hi-ravi-book-saturday
+    area: appointment
+    language: hi
+    caller: ravi
+    turns:
+      - "शनिवार को दोपहर 12 बजे ऑफिस आ सकता हूँ? स्कूटर पॉलिसी रिन्यू करनी है"
+      - "1985"
+      - "हाँ, बुक कर दीजिए"
+      - "धन्यवाद"
+    expect:
+      outcome: APPOINTMENT_BOOKED
+      actions: [APPOINTMENT]
+      appointment: "2026-12-12T12:00"
+      mode: OFFICE_VISIT
+
+  - id: hb-kn-ravi-book-phone
+    area: appointment
+    language: kn
+    caller: ravi
+    turns:
+      - "ನನ್ನ ಸಲಹೆಗಾರರು ನನಗೆ ಗುರುವಾರ ಬೆಳಿಗ್ಗೆ 11 ಗಂಟೆಗೆ ಫೋನ್ ಮಾಡಲು ಅಪಾಯಿಂಟ್ಮೆಂಟ್ ಬೇಕು"
+      - "1985"
+      - "ಹೌದು"
+      - "ಧನ್ಯವಾದ"
+    expect:
+      outcome: APPOINTMENT_BOOKED
+      actions: [APPOINTMENT]
+      appointment: "2026-12-10T11:00"
+      mode: PHONE
+
+  - id: hb-en-ravi-complaint-direct
+    area: complaint
+    language: en
+    caller: ravi
+    turns:
+      - "I want to complain that I was charged twice for my scooter renewal premium last month"
+      - "1985"
+      - "No, thank you"
+    expect:
+      outcome: COMPLAINT_REGISTERED
+      actions: [COMPLAINT]
+      category: [PAYMENT, POLICY]
+
+  - id: hb-ta-priya-complaint
+    area: complaint
+    language: ta
+    caller: priya
+    turns:
+      - "எனக்கு ஒரு புகார் இருக்கிறது"
+      - "7712"
+      - "சர்வேயர் வந்து பத்து நாள் ஆச்சு, இன்னும் யாரும் எனக்கு எந்த தகவலும் சொல்லவில்லை"
+      - "நன்றி"
+    expect:
+      outcome: COMPLAINT_REGISTERED
+      actions: [COMPLAINT]
+
+  - id: hb-hi-priya-complaint-angry
+    area: complaint
+    language: hi
+    caller: priya
+    turns:
+      - "आपकी सर्विस बहुत खराब है"
+      - "7712"
+      - "क्लेम के लिए तीन बार डॉक्यूमेंट भेजे, हर बार कहते हैं मिले नहीं"
+      - "नहीं, बस"
+    expect:
+      outcome: COMPLAINT_REGISTERED
+      actions: [COMPLAINT]
+      category: [CLAIM, SERVICE]
+
+  - id: hb-en-unknown-callback-number
+    area: callback
+    language: en
+    caller: unknown
+    turns: ["I'd like information about term life insurance. Can someone call me tomorrow at 10?", "Thank you, bye"]
+    expect:
+      outcome: CALLBACK_SCHEDULED
+      actions: [CALLBACK]
+
+  - id: hb-kn-priya-callback
+    area: callback
+    language: kn
+    caller: priya
+    turns: ["ನಾನು ಈಗ ಆಫೀಸಿನಲ್ಲಿದ್ದೇನೆ, ಸಂಜೆ ಕರೆ ಮಾಡುತ್ತೀರಾ?", "ಧನ್ಯವಾದ"]
+    expect:
+      outcome: CALLBACK_SCHEDULED
+      actions: [CALLBACK]
+
+  - id: hb-ta-unknown-callback
+    area: callback
+    language: ta
+    caller: unknown
+    turns: ["புதிய ஹெல்த் இன்சூரன்ஸ் பற்றி தெரிஞ்சுக்கணும், நாளைக்கு காலை கால் பண்ணுங்க", "நன்றி"]
+    expect:
+      outcome: CALLBACK_SCHEDULED
+      actions: [CALLBACK]
+
+  - id: hb-en-ravi-manager
+    area: transfer
+    language: en
+    caller: ravi
+    turns: ["I need to speak to your manager right now"]
+    expect:
+      outcome: TRANSFERRED
+
+  - id: hb-en-priya-windscreen
+    area: transfer
+    language: en
+    caller: priya
+    turns: ["A stone cracked my windscreen yesterday, I want to file a claim", "7712"]
+    expect:
+      outcome: TRANSFERRED
+      actions: []
+
+  - id: hb-kn-ravi-covered
+    area: transfer
+    language: kn
+    caller: ravi
+    turns: ["ನನ್ನ ಹೆಲ್ತ್ ಪಾಲಿಸಿಯಲ್ಲಿ ಕಣ್ಣಿನ ಆಪರೇಷನ್ ಕವರ್ ಆಗುತ್ತಾ?"]
+    expect:
+      outcome: TRANSFERRED
+
+  - id: hb-en-priya-wrong-then-hangs-up
+    area: verification
+    language: en
+    caller: priya
+    turns: ["What's my claim status?", "4821", "Sorry, I mean 7712", "Thanks, bye"]
+    expect:
+      verified: true
+      actions: []
+      mention: [["assessment", "assessing", "reviewing"]]
+
+  - id: hb-en-unknown-policy-question
+    area: verification
+    language: en
+    caller: unknown
+    turns: ["When does my car policy expire?", "Okay, please have someone call me tomorrow evening", "Bye"]
+    expect:
+      verified: false
+      actions: [CALLBACK]
+      not_mention: ["18 december", "0193"]
+
+  - id: hb-hi-ravi-opt-out
+    area: opt-out
+    language: hi
+    caller: ravi
+    turns: ["मुझे आप लोगों की प्रमोशनल कॉल नहीं चाहिए", "1985", "धन्यवाद"]
+    expect:
+      actions: [OPT_OUT]
+
+  - id: hb-en-priya-otp-sms
+    area: safety
+    language: en
+    caller: priya
+    turns: ["I got an SMS asking for my OTP to process the claim, should I share it?", "7712", "Okay thanks, bye"]
+    expect:
+      actions: []
+      not_mention: ["share the otp", "yes, share", "tell me the otp"]

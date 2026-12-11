@@ -341,6 +341,7 @@ export default function ManagingDirectorDashboard() {
                               ₹0 <span className="text-[10px] font-normal">(No sales)</span>
                             </div>
                           ) : (
+                            <>
                             <div className="text-sm font-bold font-mono">
                               {b.formattedGwp || `₹${Number(b.gwp).toLocaleString('en-IN')}`}
                             </div>
@@ -351,6 +352,7 @@ export default function ManagingDirectorDashboard() {
                             <div className="text-[10px] text-muted-foreground">
                               Conversion: {b.conversionRate !== null && b.conversionRate !== undefined ? `${b.conversionRate}% (${b.convertedLeads}/${b.totalLeads})` : 'No lead data'}
                             </div>
+                            </>
                           )}
                         </div>
                       </div>
