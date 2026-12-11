@@ -66,10 +66,16 @@ export class GlobalExceptionFilter implements ExceptionFilter {
         ? JSON.stringify(rawResponse)
         : exception?.message || 'Internal server error';
 
-    this.logger.error(
-      `Request failed at ${request.method} ${request.url} with status ${status}: ${errorDetails}`,
-      exception.stack,
-    );
+    if (status >= 500) {
+      this.logger.error(
+        `Request failed at ${request.method} ${request.url} with status ${status}: ${errorDetails}`,
+        exception.stack,
+      );
+    } else {
+      this.logger.warn(
+        `Request failed at ${request.method} ${request.url} with status ${status}: ${errorDetails}`,
+      );
+    }
 
     response.status(status).json(errorResponse);
   }

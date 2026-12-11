@@ -48,3 +48,21 @@ export const useAuthStore = create<AuthStore>()(
     },
   ),
 );
+
+if (typeof window !== 'undefined') {
+  window.addEventListener('storage', (event) => {
+    if (event.key !== 'jest-auth-storage') return;
+    if (!event.newValue) {
+      useAuthStore.getState().logout();
+      return;
+    }
+    try {
+      const parsed = JSON.parse(event.newValue);
+      if (parsed?.state && parsed.state.isAuthenticated === false) {
+        useAuthStore.getState().logout();
+      }
+    } catch {
+      // Ignore malformed storage payload
+    }
+  });
+}
