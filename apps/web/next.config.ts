@@ -24,8 +24,11 @@ const securityHeaders = [
 ];
 
 // The AI Calls page embeds the voice bot's test console, which needs the microphone.
-// Allow it on that page only; every other page keeps microphone=(). The page itself ("self")
-// must be in the allowlist too, because a frame can only be given a feature its parent has.
+// The rule must be on every page, not only /crm/ai-calls: the app changes pages without
+// reloading, so the browser keeps the rule of the page that was loaded first (e.g. the
+// dashboard), and the bot would be refused the microphone. Only this site ("self") and the
+// bot's own origin may ask for it (a frame can only be given a feature its parent has);
+// the browser still asks the user before turning the microphone on.
 const voiceBotUrl =
   process.env.NEXT_PUBLIC_VOICE_BOT_URL ||
   (process.env.NODE_ENV === "development" ? "http://localhost:8080" : "");
@@ -42,7 +45,7 @@ const nextConfig: NextConfig = {
       ...(voiceBotOrigin
         ? [
             {
-              source: "/crm/ai-calls",
+              source: "/:path*",
               headers: [
                 {
                   key: "Permissions-Policy",
