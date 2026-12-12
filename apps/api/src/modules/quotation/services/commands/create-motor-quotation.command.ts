@@ -222,7 +222,7 @@ export class CreateMotorQuotationCommand {
 
     // ── 2. Contact Resolution (Tenant-Scoped) ──
     const proposer = dto.proposerDetails || {};
-    let contactId = dto.contactId;
+    let contactId = dto.contactId || renewalPolicy?.contactId || undefined;
     if (contactId) {
       await this.tenantAuthService.assertTenantResource('Contact', contactId, user);
       const rawIncomingName = String(proposer['customerName'] || '').trim();
@@ -502,7 +502,7 @@ export class CreateMotorQuotationCommand {
       }
     }
 
-    let customerId = dto.customerId;
+    let customerId = dto.customerId || renewalPolicy?.customerId || undefined;
     const mobileNumber = String(proposer['mobileNumber'] || '').trim();
     const rawName = String(proposer['customerName'] || '').trim();
     const [firstName, ...rest] = (rawName || 'Provisional Customer').split(/\s+/);
@@ -511,7 +511,7 @@ export class CreateMotorQuotationCommand {
     const panNumber = String(proposer['panNumber'] || '').trim().toUpperCase();
 
     const vehicleDetails = (dto.vehicleDetails || {}) as any;
-    let vehicleId: string | null = dto.vehicleId || null;
+    let vehicleId: string | null = dto.vehicleId || renewalPolicy?.vehicleId || null;
 
     // ── 5. Authoritative Pricing via MotorCalculationService ──
     const policyDetails = (dto.policyDetails || {}) as any;

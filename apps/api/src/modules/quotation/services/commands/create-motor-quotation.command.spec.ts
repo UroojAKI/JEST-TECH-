@@ -1388,6 +1388,54 @@ describe('CreateMotorQuotationCommand (Authoritative Command)', () => {
         }),
       );
     });
+
+    it('falls back to renewalPolicy contactId and vehicleId when omitted on renewal quote (e.g. phone is null)', async () => {
+      prisma.policy = {
+        findFirst: jest.fn().mockResolvedValueOnce({
+          id: 'pol-pratik',
+          companyId: mockUser.companyId,
+          contactId: 'cont-pratik-no-phone',
+          customerId: 'cust-pratik',
+          vehicleId: 'veh-ka23ex1556',
+          vehicle: { id: 'veh-ka23ex1556', registrationNumber: 'KA23EX1556' },
+        }),
+      };
+      prisma.quotation.create.mockResolvedValue({
+        id: 'q-renewal-pratik',
+        quotationCode: 'QTN-2026-000100',
+        totalPremium: 11800,
+        workflowState: 'READY_FOR_PROPOSAL',
+        status: 'DRAFT',
+        createdAt: new Date(),
+      });
+
+      await command.execute(
+        {
+          vehicleCategory: 'BIKE',
+          policyType: 'PACKAGE',
+          insurerName: 'HDFC ERGO',
+          registrationNumber: 'KA23EX1556',
+          renewalOfPolicyId: 'pol-pratik',
+          proposerDetails: {
+            customerName: 'PRATIK MIRJE',
+            mobileNumber: '',
+          },
+        } as any,
+        mockUser,
+      );
+
+      expect(contactsService.create).not.toHaveBeenCalled();
+      expect(vehicleService.upsertVehicle).not.toHaveBeenCalled();
+      expect(prisma.quotation.create).toHaveBeenCalledWith(
+        expect.objectContaining({
+          data: expect.objectContaining({
+            contactId: 'cont-pratik-no-phone',
+            vehicleId: 'veh-ka23ex1556',
+            renewalOfPolicyId: 'pol-pratik',
+          }),
+        }),
+      );
+    });
   });
 });
 

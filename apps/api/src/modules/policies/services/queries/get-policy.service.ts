@@ -56,9 +56,53 @@ export class GetPolicyService {
 
   async executeAll(pagination: PaginationDto, user: ActorContext) {
     const scopedFilter = this.scopeResolver.resolveScopeFilter(user, 'POLICY');
+    const whereFilter: any = { ...scopedFilter };
+    const searchTerm = pagination.search?.trim();
+
+    if (searchTerm) {
+      const searchTokens = searchTerm.split(/\s+/).filter(Boolean);
+      const orClauses: any[] = [
+        { policyNumber: { contains: searchTerm, mode: 'insensitive' } },
+        { actualPolicyNumber: { contains: searchTerm, mode: 'insensitive' } },
+        { vehicle: { registrationNumber: { contains: searchTerm, mode: 'insensitive' } } },
+        { quotation: { registrationNumber: { contains: searchTerm, mode: 'insensitive' } } },
+        { contact: { firstName: { contains: searchTerm, mode: 'insensitive' } } },
+        { contact: { lastName: { contains: searchTerm, mode: 'insensitive' } } },
+        { contact: { phone: { contains: searchTerm, mode: 'insensitive' } } },
+        { customer: { firstName: { contains: searchTerm, mode: 'insensitive' } } },
+        { customer: { lastName: { contains: searchTerm, mode: 'insensitive' } } },
+        { customer: { mobile: { contains: searchTerm, mode: 'insensitive' } } },
+      ];
+
+      // Support multi-word customer name searches such as "PRATIK MIRJE"
+      if (searchTokens.length > 1) {
+        orClauses.push({
+          AND: searchTokens.map((token) => ({
+            OR: [
+              { contact: { firstName: { contains: token, mode: 'insensitive' } } },
+              { contact: { lastName: { contains: token, mode: 'insensitive' } } },
+            ],
+          })),
+        });
+        orClauses.push({
+          AND: searchTokens.map((token) => ({
+            OR: [
+              { customer: { firstName: { contains: token, mode: 'insensitive' } } },
+              { customer: { lastName: { contains: token, mode: 'insensitive' } } },
+            ],
+          })),
+        });
+      }
+
+      whereFilter.AND = [
+        ...(Array.isArray(whereFilter.AND) ? whereFilter.AND : []),
+        { OR: orClauses },
+      ];
+    }
+
     const result = await this.policyRepository.findPaginated(
       pagination,
-      scopedFilter,
+      whereFilter,
     );
     const page = pagination.page || result.meta?.page || 1;
     const limit = pagination.limit || result.meta?.limit || 25;

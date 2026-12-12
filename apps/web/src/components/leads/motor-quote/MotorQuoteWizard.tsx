@@ -472,6 +472,8 @@ export function MotorQuoteWizard({ isOpen, leadId, contactId, customerId, caseId
         setVehicleCategory(cat);
         setVehicleDetails(cloneQuoteData.vehicleDetails || { vehicleStatus: 'EXISTING' });
         setProposer(cloneQuoteData.proposerDetails || emptyProposer(leadContact));
+        setResolvedContactId((cloneQuoteData.proposerDetails as any)?.contactId || contactId || null);
+        setResolvedCustomerId((cloneQuoteData.proposerDetails as any)?.customerId || customerId || null);
 
         if (cloneQuoteData.previousPolicyDetails) {
           setPreviousPolicy((current) => ({
@@ -522,6 +524,8 @@ export function MotorQuoteWizard({ isOpen, leadId, contactId, customerId, caseId
       } else {
         setVehicleDetails({ vehicleStatus: 'EXISTING' });
         setProposer(emptyProposer(leadContact));
+        setResolvedContactId(contactId || null);
+        setResolvedCustomerId(customerId || null);
         setVehicleCategory(initialCategory || null);
         setPreviousPolicy({
           previousPolicyType: 'COMPREHENSIVE',
