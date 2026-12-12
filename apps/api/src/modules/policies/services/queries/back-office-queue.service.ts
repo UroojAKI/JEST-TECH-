@@ -551,17 +551,26 @@ export class BackOfficeQueueService {
           };
         } else {
           const vehicleMetadata = (q.motorMetadata as Record<string, any>) || {};
+          const calcInputs = ((q.calculationSnapshot as Record<string, any>)?.inputs || {}) as Record<string, any>;
           const regNumber =
             (q as any).registrationNumber ||
             vehicleMetadata.registrationNumber ||
             vehicleMetadata.vehicleNumber ||
             (q as any).vehicle?.registrationNumber;
+          const isNewVehicle =
+            (q as any).vehicle?.status === 'NEW' ||
+            vehicleMetadata.vehicleDetails?.vehicleStatus === 'NEW' ||
+            vehicleMetadata.vehicleStatus === 'NEW' ||
+            calcInputs.vehicleStatus === 'NEW';
+          const vehiclePassed = Boolean(regNumber || isNewVehicle);
           vehicleGate = {
-            passed: !!regNumber,
-            status: regNumber ? 'PASSED' : 'FAILED',
+            passed: vehiclePassed,
+            status: vehiclePassed ? 'PASSED' : 'FAILED',
             detail: regNumber
               ? `Vehicle plate ${regNumber} valid`
-              : 'Missing vehicle registration plate',
+              : isNewVehicle
+                ? 'New vehicle (registration plate pending)'
+                : 'Missing vehicle registration plate',
           };
         }
 

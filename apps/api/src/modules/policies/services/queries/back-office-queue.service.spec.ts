@@ -676,4 +676,78 @@ describe('BackOfficeQueueService (G021 Multi-Gate Policy Issuance Queue)', () =>
     expect(issuedRes.data[0].healthDetails?.nomineeName).toBe('Anita Sharma');
     expect(issuedRes.data[0].issuedPolicy?.policyNumber).toBe('HDFC-HLT-999');
   });
+
+  it('passes Vehicle Gate and validates issuance for NEW motor vehicles without a registration plate', async () => {
+    const newVehicleQuote = {
+      ...baseQuote,
+      id: 'quote-new-veh-1',
+      quotationCode: 'QT-2026-12-000677',
+      registrationNumber: null,
+      vehicle: {
+        id: 'veh-new-1',
+        registrationNumber: null,
+        status: 'NEW',
+        makeModel: 'BAJAJ PULSAR NS125',
+      },
+      motorMetadata: {
+        vehicleDetails: {
+          vehicleStatus: 'NEW',
+          makeModel: 'BAJAJ PULSAR NS125',
+        },
+      },
+      calculationSnapshot: {
+        inputs: {
+          vehicleStatus: 'NEW',
+        },
+        outputs: { idv: 115000, summary: { netPremium: 4845, totalGst: 872.1 } },
+      },
+    };
+
+    mockPrisma.quotation.findMany.mockResolvedValue([newVehicleQuote]);
+    mockPrisma.document.findMany.mockResolvedValue([
+      { id: 'doc-1', verificationStatus: DocumentVerificationStatus.VERIFIED },
+    ]);
+
+    const queueRes = await service.getBackOfficeQueue({ quotationId: 'quote-new-veh-1' });
+    expect(queueRes.data[0].gates.vehicle.passed).toBe(true);
+    expect(queueRes.data[0].gates.vehicle.detail).toBe('New vehicle (registration plate pending)');
+
+    const gateRes = await service.validateIssuanceGates('quote-new-veh-1');
+    expect(gateRes.allowed).toBe(true);
+  });
+
+  it('still blocks Vehicle Gate when an EXISTING motor vehicle is missing a registration plate', async () => {
+    const existingMissingPlateQuote = {
+      ...baseQuote,
+      id: 'quote-existing-no-plate',
+      registrationNumber: null,
+      vehicle: {
+        id: 'veh-existing-1',
+        registrationNumber: null,
+        status: 'EXISTING',
+        makeModel: 'Honda Activa',
+      },
+      motorMetadata: {
+        vehicleDetails: {
+          vehicleStatus: 'EXISTING',
+          makeModel: 'Honda Activa',
+        },
+      },
+      calculationSnapshot: {
+        inputs: {
+          vehicleStatus: 'EXISTING',
+        },
+        outputs: { idv: 55000, summary: { netPremium: 2000, totalGst: 360 } },
+      },
+    };
+
+    mockPrisma.quotation.findMany.mockResolvedValue([existingMissingPlateQuote]);
+    mockPrisma.document.findMany.mockResolvedValue([
+      { id: 'doc-1', verificationStatus: DocumentVerificationStatus.VERIFIED },
+    ]);
+
+    await expect(
+      service.validateIssuanceGates('quote-existing-no-plate'),
+    ).rejects.toThrow('Vehicle Gate: Missing vehicle registration plate');
+  });
 });
