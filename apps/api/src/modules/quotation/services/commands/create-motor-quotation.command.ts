@@ -261,6 +261,18 @@ export class CreateMotorQuotationCommand {
         );
       }
     }
+    const rawAlternateMobile = String(
+      proposer['alternateMobileNumber'] || proposer['alternatePhone'] || '',
+    ).trim();
+    const alternateMobileNumber = rawAlternateMobile.replace(/\D/g, '');
+    if (rawAlternateMobile && alternateMobileNumber.length !== 10) {
+      throw new BadRequestException(
+        `Invalid alternative mobile number format: expected 10 digits, received ${alternateMobileNumber}`,
+      );
+    }
+    if (alternateMobileNumber) {
+      proposer['alternateMobileNumber'] = alternateMobileNumber;
+    }
     if (proposer['emailId'] || proposer['email']) {
       const email = String(proposer['emailId'] || proposer['email']).trim();
       const emailRegex = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
@@ -884,6 +896,7 @@ export class CreateMotorQuotationCommand {
               contactId: contactId || undefined,
               customerId: customerId || undefined,
               phone: mobileNumber || undefined,
+              alternatePhone: alternateMobileNumber || undefined,
               email: emailId || undefined,
               firstName: firstName || 'Provisional',
               lastName: lastName,
@@ -905,6 +918,7 @@ export class CreateMotorQuotationCommand {
               lastName: lastName,
               email: emailId || undefined,
               phone: mobileNumber || undefined,
+              alternatePhone: alternateMobileNumber || undefined,
               panNumber: panNumber || undefined,
               type: 'INDIVIDUAL',
             },

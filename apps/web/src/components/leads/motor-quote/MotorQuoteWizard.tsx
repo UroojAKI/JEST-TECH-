@@ -50,6 +50,9 @@ interface Props {
     caseId?: string;
     policyDetails?: any;
     renewalOfPolicyId?: string;
+    agentId?: string;
+    agentCode?: string;
+    agentCodeSystem?: string;
   } | null;
   leadContact?: {
     name?: string;
@@ -78,6 +81,7 @@ function emptyProposer(contact?: Props['leadContact']): ProposerDetails {
     leadSource: '',
     customerName: contact?.name || '',
     mobileNumber: contact?.phone || '',
+    alternateMobileNumber: (contact as any)?.alternatePhone || '',
     emailId: contact?.email || '',
     address: contact?.address || '',
     pincode: (contact as any)?.pincode || '',
@@ -474,6 +478,11 @@ export function MotorQuoteWizard({ isOpen, leadId, contactId, customerId, caseId
         setProposer(cloneQuoteData.proposerDetails || emptyProposer(leadContact));
         setResolvedContactId((cloneQuoteData.proposerDetails as any)?.contactId || contactId || null);
         setResolvedCustomerId((cloneQuoteData.proposerDetails as any)?.customerId || customerId || null);
+        if (cloneQuoteData.agentId) {
+          setSelectedAgentId(cloneQuoteData.agentId);
+          setSelectedAgentCode(cloneQuoteData.agentCode || '');
+          setSelectedAgentCodeSystem(cloneQuoteData.agentCodeSystem || '');
+        }
 
         if (cloneQuoteData.previousPolicyDetails) {
           setPreviousPolicy((current) => ({
@@ -572,6 +581,7 @@ export function MotorQuoteWizard({ isOpen, leadId, contactId, customerId, caseId
                 ...prev,
                 customerName: ctx.contact?.fullName || ctx.title || prev.customerName,
                 mobileNumber: ctx.contact?.phone || prev.mobileNumber,
+                alternateMobileNumber: (ctx.contact as any)?.alternatePhone || prev.alternateMobileNumber || '',
                 emailId: ctx.contact?.email || prev.emailId,
                 panNumber: ctx.contact?.panNumber || prev.panNumber,
                 relationshipManager: ctx.assignedTo ? `${ctx.assignedTo.firstName} ${ctx.assignedTo.lastName}` : prev.relationshipManager,
@@ -662,6 +672,8 @@ export function MotorQuoteWizard({ isOpen, leadId, contactId, customerId, caseId
         if (!name) return false;
         if (!mobile || mobile.length !== 10) return false;
       }
+      const altMobile = (proposer.alternateMobileNumber || '').replace(/\D/g, '').trim();
+      if (altMobile && altMobile.length !== 10) return false;
       // Preference is OFF (or no agent selected yet): allow proceeding
       return true;
     }
@@ -1336,6 +1348,7 @@ export function MotorQuoteWizard({ isOpen, leadId, contactId, customerId, caseId
                           setProposer((prev) => ({
                             ...prev,
                             customerName: `${c.firstName || ''} ${c.lastName || ''}`.trim() || prev.customerName,
+                            alternateMobileNumber: identityMatch.contact?.alternatePhone || prev.alternateMobileNumber || '',
                             address: c.addressLine1 || c.address || prev.address,
                             pincode: c.pincode || prev.pincode,
                             panNumber: c.panNumber || prev.panNumber,
@@ -1417,6 +1430,22 @@ export function MotorQuoteWizard({ isOpen, leadId, contactId, customerId, caseId
                     />
                     {agentCollectsContacts && (proposer.mobileNumber || '').replace(/\D/g,'').length !== 10 && (proposer.mobileNumber || '') !== '' && (
                       <p className="text-[10px] text-red-500">Valid 10-digit mobile number is required</p>
+                    )}
+                  </div>
+                  <div className="space-y-1.5">
+                    <label className="text-xs font-semibold text-muted-foreground">
+                      Alternative Mobile Number <span className="text-muted-foreground/60">(Optional)</span>
+                    </label>
+                    <input
+                      type="tel"
+                      maxLength={10}
+                      value={proposer.alternateMobileNumber || ''}
+                      onChange={(e) => setProposer({...proposer, alternateMobileNumber: e.target.value.replace(/\D/g, '')})}
+                      className={`w-full px-3 py-2 rounded-md border bg-background text-sm focus:outline-none focus:ring-2 focus:ring-primary/50 ${(proposer.alternateMobileNumber || '') !== '' && (proposer.alternateMobileNumber || '').replace(/\D/g,'').length !== 10 ? 'border-red-400' : ''}`}
+                      placeholder="10-digit alternative number"
+                    />
+                    {(proposer.alternateMobileNumber || '') !== '' && (proposer.alternateMobileNumber || '').replace(/\D/g,'').length !== 10 && (
+                      <p className="text-[10px] text-red-500">Alternative number must be 10 digits</p>
                     )}
                   </div>
                   <div className="space-y-1.5">

@@ -1,12 +1,4 @@
-import {
-  Controller,
-  Get,
-  Param,
-  Post,
-  Query,
-  Res,
-  UseGuards,
-} from '@nestjs/common';
+import { Body, Controller, Get, Param, Post, Query, Res, UseGuards } from '@nestjs/common';
 import { ApiBearerAuth, ApiOperation, ApiTags } from '@nestjs/swagger';
 import type { Response } from 'express';
 import { JwtAuthGuard } from '../auth/guards/jwt-auth.guard';
@@ -18,6 +10,7 @@ import { ParseUUIDPipe } from '../../common/utils/parse-uuid.pipe';
 import { ClickToCallService } from './click-to-call.service';
 import { CallHistoryService } from './call-history.service';
 import { IncomingCallService } from './incoming-call.service';
+import { CallQuotationDto } from './dto/call-quotation.dto';
 
 @ApiTags('Telephony')
 @ApiBearerAuth()
@@ -62,6 +55,19 @@ export class TelephonyController {
     @CurrentUser() user: RequestUser,
   ) {
     return this.clickToCall.callCustomer(customerId, user);
+  }
+
+  @Post('quotations/:quotationId/call')
+  @ApiOperation({
+    summary:
+      'Click-to-call from a quotation: connect the logged-in user to the quotation customer (primary/alternate) or assigned agent',
+  })
+  callQuotation(
+    @Param('quotationId', ParseUUIDPipe) quotationId: string,
+    @Body() dto: CallQuotationDto,
+    @CurrentUser() user: RequestUser,
+  ) {
+    return this.clickToCall.callQuotation(quotationId, dto, user);
   }
 
   @Get('leads/:leadId/calls')

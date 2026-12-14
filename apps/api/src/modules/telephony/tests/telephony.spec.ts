@@ -64,6 +64,9 @@ describe('Telephony & Exotel IVR Integration', () => {
         findFirst: jest.fn(),
         findUnique: jest.fn(),
       },
+      quotation: {
+        findFirst: jest.fn(),
+      },
       activity: {
         create: jest.fn(),
       },
@@ -328,6 +331,56 @@ describe('Telephony & Exotel IVR Integration', () => {
           customField: 'call-log-outbound-1',
         }),
       );
+    });
+
+    it('callQuotation dials chosen alternate customer number or assigned agent number', async () => {
+      const mockQuotation = {
+        id: 'quote-uuid-1',
+        leadId: 'lead-uuid-001',
+        contactId: 'contact-uuid-001',
+        agentId: 'agent-profile-1',
+        createdById: 'user-1',
+        motorMetadata: {
+          proposerDetails: {
+            mobileNumber: '9876543210',
+            alternateMobileNumber: '9123456789',
+          },
+        },
+        contact: { id: 'contact-uuid-001', phone: '9876543210', alternatePhone: '9123456789' },
+        agent: { id: 'agent-profile-1', user: { phone: '9988776655' } },
+      };
+
+      prisma.quotation.findFirst.mockResolvedValue(mockQuotation);
+      prisma.user.findUnique.mockResolvedValue({ phone: '+919876500001' });
+      prisma.callLog.create.mockResolvedValue({ id: 'call-log-q-1' });
+      prisma.callLog.update.mockResolvedValue({ id: 'call-log-q-1', providerCallSid: 'EXO-Q-1', callStatus: 'queued' });
+      exotelClient.connectCall.mockResolvedValue({ callSid: 'EXO-Q-1', status: 'queued' });
+
+      await clickToCallService.callQuotation(
+        'quote-uuid-1',
+        { target: 'CUSTOMER', phoneNumber: '9123456789' },
+        { id: 'user-1', userId: 'user-1', companyId: 'comp-1', role: 'BACK_OFFICE' } as any,
+      );
+      expect(exotelClient.connectCall).toHaveBeenCalledWith(
+        expect.objectContaining({ customerNumber: '9123456789' }),
+      );
+
+      await clickToCallService.callQuotation(
+        'quote-uuid-1',
+        { target: 'AGENT', phoneNumber: '9988776655' },
+        { id: 'user-1', userId: 'user-1', companyId: 'comp-1', role: 'BACK_OFFICE' } as any,
+      );
+      expect(exotelClient.connectCall).toHaveBeenCalledWith(
+        expect.objectContaining({ customerNumber: '9988776655' }),
+      );
+
+      await expect(
+        clickToCallService.callQuotation(
+          'quote-uuid-1',
+          { target: 'CUSTOMER', phoneNumber: '9999999999' },
+          { id: 'user-1', userId: 'user-1', companyId: 'comp-1', role: 'BACK_OFFICE' } as any,
+        ),
+      ).rejects.toThrow(BadRequestException);
     });
   });
 });

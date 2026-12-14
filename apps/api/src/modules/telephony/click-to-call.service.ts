@@ -117,6 +117,119 @@ export class ClickToCallService {
     );
   }
 
+  /** Call button on a quotation: supports calling either Customer (with primary/alternate choice) or Assigned Agent */
+  async callQuotation(
+    quotationId: string,
+    dto: { target?: 'CUSTOMER' | 'AGENT'; phoneNumber?: string },
+    user: Caller,
+  ) {
+    const companyId = this.companyOf(user);
+    const quotation = await this.prisma.quotation.findFirst({
+      where: { id: quotationId, companyId, deletedAt: null },
+      select: {
+        id: true,
+        leadId: true,
+        contactId: true,
+        agentId: true,
+        createdById: true,
+        motorMetadata: true,
+        contact: {
+          select: { id: true, phone: true, alternatePhone: true },
+        },
+        agent: {
+          select: {
+            id: true,
+            user: { select: { phone: true } },
+          },
+        },
+        agentExternalCode: {
+          select: {
+            agent: {
+              select: {
+                id: true,
+                user: { select: { phone: true } },
+              },
+            },
+          },
+        },
+      },
+    });
+    if (!quotation) {
+      throw new NotFoundException('Quotation not found');
+    }
+
+    if (!this.seesWholeCompany(user) && quotation.createdById !== user.userId) {
+      const agentId = await this.agentIdOf(user);
+      if (!agentId || quotation.agentId !== agentId) {
+        throw new ForbiddenException('You cannot initiate calls for this quotation');
+      }
+    }
+
+    const motorMeta = (quotation.motorMetadata as Record<string, any>) || {};
+    const proposer = motorMeta.proposerDetails || {};
+    const manualAgent = motorMeta.manualAgent || {};
+
+    const normalizeKey = (val?: string | null) =>
+      String(val || '').replace(/\D/g, '').slice(-10);
+
+    const resolveSelected = (candidates: Array<string | null | undefined>) => {
+      const cleanList = candidates
+        .map((n) => (typeof n === 'string' ? n.trim() : ''))
+        .filter(Boolean);
+      if (dto?.phoneNumber?.trim()) {
+        const requestedKey = normalizeKey(dto.phoneNumber);
+        const matched = cleanList.find((c) => normalizeKey(c) === requestedKey);
+        if (!matched) {
+          throw new BadRequestException(
+            'Selected phone number is not associated with this quotation',
+          );
+        }
+        return matched;
+      }
+      return cleanList[0];
+    };
+
+    const target = dto?.target === 'AGENT' ? 'AGENT' : 'CUSTOMER';
+    if (target === 'AGENT') {
+      const agentPhone = resolveSelected([
+        quotation.agent?.user?.phone,
+        (quotation as any).agentExternalCode?.agent?.user?.phone,
+        manualAgent.contact,
+        manualAgent.phone,
+      ]);
+      if (!agentPhone) {
+        throw new BadRequestException('Assigned agent has no phone number on file');
+      }
+      return this.startCall(
+        {
+          customerNumber: agentPhone,
+          leadId: quotation.leadId,
+          contactId: null,
+        },
+        user,
+      );
+    }
+
+    const customerPhone = resolveSelected([
+      proposer.mobileNumber,
+      quotation.contact?.phone,
+      proposer.alternateMobileNumber,
+      proposer.alternatePhone,
+      quotation.contact?.alternatePhone,
+    ]);
+    if (!customerPhone) {
+      throw new BadRequestException('This customer has no phone number');
+    }
+    return this.startCall(
+      {
+        customerNumber: customerPhone,
+        leadId: quotation.leadId,
+        contactId: quotation.contactId,
+      },
+      user,
+    );
+  }
+
   /** Rings the agent's phone, then connects the customer, and logs the call */
   private async startCall(target: CallTarget, user: Caller) {
     const customerNumber = target.customerNumber?.trim();

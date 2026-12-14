@@ -56,6 +56,7 @@ export const lifeQuotationRepository = {
     firstName: string;
     lastName?: string;
     phone: string;
+    alternatePhone?: string;
     email?: string;
     panNumber?: string;
     aadhaarNumber?: string;
@@ -63,6 +64,7 @@ export const lifeQuotationRepository = {
     gender?: string;
   }): Promise<string> {
     const cleanPhone = (proposer.phone || '').replace(/\D/g, '');
+    const cleanAltPhone = (proposer.alternatePhone || '').replace(/\D/g, '');
     const cleanPan = (proposer.panNumber || '').trim().toUpperCase();
     const cleanAadhaar = (proposer.aadhaarNumber || '').replace(/\D/g, '');
 
@@ -95,6 +97,9 @@ export const lifeQuotationRepository = {
     };
     if (cleanPhone && cleanPhone.length === 10 && /^[6-9]/.test(cleanPhone)) {
       payload.phone = cleanPhone;
+    }
+    if (cleanAltPhone && cleanAltPhone.length === 10 && cleanAltPhone !== cleanPhone) {
+      payload.alternatePhone = cleanAltPhone;
     }
     if (proposer.email?.trim() && proposer.email.includes('@')) {
       payload.email = proposer.email.trim();

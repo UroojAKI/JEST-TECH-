@@ -34,19 +34,21 @@ export class QuotationMapper {
     dto.leadId = q.leadId;
     dto.contactId = q.contactId;
     dto.accountId = q.accountId;
-    dto.agentId = q.agentId ?? null;
-    dto.agent = (q as any).agent
+    const resolvedAgent =
+      (q as any).agent ?? (q as any).agentExternalCode?.agent ?? null;
+    dto.agentId = q.agentId ?? resolvedAgent?.id ?? null;
+    dto.agent = resolvedAgent
       ? {
-          id: (q as any).agent.id,
-          agentCode: (q as any).agent.agentCode,
-          user: (q as any).agent.user
+          id: resolvedAgent.id,
+          agentCode: resolvedAgent.agentCode,
+          user: resolvedAgent.user
             ? {
-                id: (q as any).agent.user.id,
-                employeeCode: (q as any).agent.user.employeeCode ?? null,
-                firstName: (q as any).agent.user.firstName,
-                lastName: (q as any).agent.user.lastName,
-                email: (q as any).agent.user.email,
-                phone: (q as any).agent.user.phone,
+                id: resolvedAgent.user.id,
+                employeeCode: resolvedAgent.user.employeeCode ?? null,
+                firstName: resolvedAgent.user.firstName,
+                lastName: resolvedAgent.user.lastName,
+                email: resolvedAgent.user.email,
+                phone: resolvedAgent.user.phone,
               }
             : null,
         }
@@ -215,6 +217,11 @@ export class QuotationMapper {
         lastName: c.lastName,
         email: c.email,
         phone: c.phone,
+        alternatePhone:
+          c.alternatePhone ??
+          proposer.alternateMobileNumber ??
+          proposer.alternatePhone ??
+          null,
         dateOfBirth: c.dateOfBirth ?? null,
         panNumber: EncryptionUtil.maskPan(c.panNumber),
         aadhaarNumber: EncryptionUtil.maskAadhaar(c.aadhaarNumber),

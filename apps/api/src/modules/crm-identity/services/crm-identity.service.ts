@@ -623,6 +623,7 @@ export class CrmIdentityService {
     let customer = match.customer;
 
     const normPhone = match.normalizedPhone || this.normalizePhone(params.phone);
+    const normAltPhone = this.normalizePhone(params.alternatePhone);
     const normEmail = match.normalizedEmail || this.normalizeEmail(params.email);
 
     // 1. Ensure Contact exists
@@ -638,6 +639,8 @@ export class CrmIdentityService {
               firstName: params.firstName.trim(),
               lastName: (params.lastName || '').trim(),
               phone: normPhone,
+              alternatePhone:
+                normAltPhone && normAltPhone !== normPhone ? normAltPhone : null,
               email: normEmail,
               panNumber: params.panNumber ? params.panNumber.trim().toUpperCase() : null,
               aadhaarNumber: params.aadhaarNumber || null,
@@ -657,6 +660,18 @@ export class CrmIdentityService {
           throw err;
         }
       }
+    } else if (
+      normAltPhone &&
+      normAltPhone !== this.normalizePhone(contact.phone) &&
+      normAltPhone !== this.normalizePhone(contact.alternatePhone)
+    ) {
+      contact = await tx.contact.update({
+        where: { id: contact.id },
+        data: {
+          alternatePhone: normAltPhone,
+          updatedById: params.createdById || undefined,
+        },
+      });
     }
 
     // 2. Ensure Customer exists if requested or already matched

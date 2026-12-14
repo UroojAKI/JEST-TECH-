@@ -50,6 +50,23 @@ export const quotationWithRelations =
           id: true,
           externalCode: true,
           codeSystem: true,
+          agent: {
+            select: {
+              id: true,
+              agentCode: true,
+              userId: true,
+              user: {
+                select: {
+                  id: true,
+                  employeeCode: true,
+                  firstName: true,
+                  lastName: true,
+                  email: true,
+                  phone: true,
+                },
+              },
+            },
+          },
         },
       },
       lead: true,
@@ -123,6 +140,7 @@ export const quotationSummaryRelations =
           lastName: true,
           email: true,
           phone: true,
+          alternatePhone: true,
           dateOfBirth: true,
           panNumber: true,
           aadhaarNumber: true,
@@ -161,6 +179,23 @@ export const quotationSummaryRelations =
           id: true,
           externalCode: true,
           codeSystem: true,
+          agent: {
+            select: {
+              id: true,
+              agentCode: true,
+              userId: true,
+              user: {
+                select: {
+                  id: true,
+                  employeeCode: true,
+                  firstName: true,
+                  lastName: true,
+                  email: true,
+                  phone: true,
+                },
+              },
+            },
+          },
         },
       },
       lead: { select: { id: true, leadCode: true, status: true } },

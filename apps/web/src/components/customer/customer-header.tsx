@@ -98,6 +98,12 @@ export function CustomerHeader({ customer, onLaunchWizard, callContactId }: Cust
             <Phone className="h-3.5 w-3.5 text-primary" />
             <span>{customer?.phone || '—'}</span>
           </div>
+          {customer?.alternatePhone && customer.alternatePhone !== customer?.phone && (
+            <div className="flex items-center space-x-1.5 text-xs text-muted-foreground font-medium">
+              <Phone className="h-3 w-3 text-primary/70" />
+              <span>Alt: {customer.alternatePhone}</span>
+            </div>
+          )}
         </div>
 
         <div className="space-y-0.5">

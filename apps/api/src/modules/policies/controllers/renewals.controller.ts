@@ -165,6 +165,7 @@ export class RenewalsController {
       lastName: mergedEndorsementChanges.lastName ?? (policy.contact?.lastName || policy.customer?.lastName || ''),
       email: mergedEndorsementChanges.email || policy.contact?.email || policy.customer?.email || '',
       phone: mergedEndorsementChanges.phone || policy.contact?.phone || policy.customer?.mobile || '',
+      alternatePhone: mergedEndorsementChanges.alternatePhone || policy.contact?.alternatePhone || '',
       address: mergedEndorsementChanges.address || policy.customer?.addressLine1 || '',
       city: mergedEndorsementChanges.city || policy.customer?.city || '',
       state: mergedEndorsementChanges.state || policy.customer?.state || '',

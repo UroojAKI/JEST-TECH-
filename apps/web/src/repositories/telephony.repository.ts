@@ -80,6 +80,15 @@ export const telephonyRepository = {
     return response.data;
   },
 
+  /** Call either the quotation customer (optionally choosing primary/alternate) or assigned agent */
+  async callQuotation(
+    quotationId: string,
+    params: { target: 'CUSTOMER' | 'AGENT'; phoneNumber?: string },
+  ): Promise<ClickToCallResult> {
+    const response = await apiClient.post(`/telephony/quotations/${quotationId}/call`, params);
+    return response.data;
+  },
+
   /** All calls for a lead, newest first */
   async listLeadCalls(leadId: string): Promise<CallHistoryItem[]> {
     const response = await apiClient.get(`/telephony/leads/${leadId}/calls`);

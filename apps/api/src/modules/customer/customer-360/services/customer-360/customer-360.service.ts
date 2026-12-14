@@ -783,6 +783,7 @@ export class Customer360Service {
         lastName: contact.lastName,
         email: contact.email,
         phone: contact.phone,
+        alternatePhone: contact.alternatePhone ?? null,
         type: contact.type,
         panNumber: contact.panNumber
           ? isPrivileged

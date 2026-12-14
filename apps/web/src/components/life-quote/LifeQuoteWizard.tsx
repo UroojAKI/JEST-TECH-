@@ -74,6 +74,7 @@ export function LifeQuoteWizard({
     firstName: '',
     lastName: '',
     phone: '',
+    alternatePhone: '',
     email: '',
     panNumber: '',
     aadhaarNumber: '',
@@ -158,6 +159,7 @@ export function LifeQuoteWizard({
         firstName: contactData.firstName || prev.firstName,
         lastName: contactData.lastName || prev.lastName,
         phone: contactData.phone || prev.phone,
+        alternatePhone: contactData.alternatePhone || prev.alternatePhone,
         email: contactData.email || prev.email,
         panNumber: contactData.panNumber || prev.panNumber,
         aadhaarNumber: contactData.aadhaarNumber || prev.aadhaarNumber,
@@ -389,6 +391,7 @@ export function LifeQuoteWizard({
           firstName: proposer.firstName,
           lastName: proposer.lastName,
           phone: proposer.phone,
+          alternatePhone: proposer.alternatePhone?.replace(/\D/g, '') || undefined,
           email: proposer.email,
           panNumber: proposer.panNumber,
           aadhaarNumber: proposer.aadhaarNumber,
@@ -634,6 +637,16 @@ export function LifeQuoteWizard({
                   maxLength={10}
                   value={proposer.phone}
                   onChange={(e) => setProposer({ ...proposer, phone: e.target.value.replace(/\D/g, '') })}
+                />
+              </FieldLabel>
+
+              <FieldLabel label="Alternative Mobile Number" hint="Optional second mobile number">
+                <input
+                  className={inputCls}
+                  placeholder="10-digit alternative number"
+                  maxLength={10}
+                  value={proposer.alternatePhone}
+                  onChange={(e) => setProposer({ ...proposer, alternatePhone: e.target.value.replace(/\D/g, '') })}
                 />
               </FieldLabel>
 

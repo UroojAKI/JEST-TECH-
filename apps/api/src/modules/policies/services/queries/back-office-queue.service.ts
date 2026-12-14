@@ -454,8 +454,11 @@ export class BackOfficeQueueService {
           !!healthKyc.firstName;
         const hasContactDetails = !!(
           q.contact?.phone ||
+          q.contact?.alternatePhone ||
           q.contact?.email ||
           (q.motorMetadata as any)?.proposerDetails?.mobileNumber ||
+          (q.motorMetadata as any)?.proposerDetails?.alternateMobileNumber ||
+          (q.motorMetadata as any)?.proposerDetails?.alternatePhone ||
           (q.motorMetadata as any)?.proposerDetails?.emailId ||
           (q.motorMetadata as any)?.proposerDetails?.email ||
           (q.case as any)?.customerSnapshot?.mobileNumber ||

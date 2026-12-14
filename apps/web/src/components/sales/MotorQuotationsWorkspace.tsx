@@ -17,6 +17,7 @@ import { QuotationManagementDialog } from './QuotationManagementDialog';
 import type { VehicleCategory, SavedMotorQuote } from '../leads/motor-quote/motorFormTypes';
 import { MotorProductCards } from '../workspaces/sales/MotorProductCards';
 import { AgentCodeBadge, matchesAgentSearch } from '../agents/AgentCodeBadge';
+import { QuotationContactActions } from './QuotationContactActions';
 import { useAuthStore } from '../../store/auth-store';
 import { policiesRepository } from '../../repositories/policies.repository';
 import {
@@ -122,6 +123,7 @@ export function MotorQuotationsWorkspace() {
             proposerDetails: {
               customerName: `${prefill.customer?.firstName || ''} ${prefill.customer?.lastName || ''}`.trim(),
               mobileNumber: prefill.customer?.phone || '',
+              alternateMobileNumber: prefill.customer?.alternatePhone || '',
               emailId: prefill.customer?.email || '',
               address: prefill.customer?.address || '',
               pincode: prefill.customer?.pincode || '',
@@ -342,6 +344,7 @@ export function MotorQuotationsWorkspace() {
           policyStartDate: item.motorMetadata?.policyDetails?.policyStartDate,
           policyEndDate: item.motorMetadata?.policyDetails?.policyEndDate,
           proposerDetails: item.motorMetadata?.proposerDetails,
+          contact: item.contact || null,
           vehicleDetails: item.motorMetadata?.vehicleDetails,
           policyDetails: item.motorMetadata?.policyDetails,
           leadId: item.leadId,
@@ -657,7 +660,11 @@ export function MotorQuotationsWorkspace() {
             .map(([groupId, quotes]) => {
             const first = quotes[0];
             const customerName = first?.proposerDetails?.customerName || 'Customer';
-            const mobile = first?.proposerDetails?.mobileNumber || '';
+            const mobile = first?.proposerDetails?.mobileNumber || first?.contact?.phone || '';
+            const altMobile =
+              first?.proposerDetails?.alternateMobileNumber ||
+              first?.contact?.alternatePhone ||
+              '';
             const vehicle = first?.registrationNumber || 'New Vehicle';
             const editableQuote = quotes.find((q) => !isTerminalQuoteStatusValue(q));
             return (
@@ -669,8 +676,12 @@ export function MotorQuotationsWorkspace() {
                       <span className="text-muted-foreground">|</span>
                       <span>{vehicle}</span>
                       <AgentCodeBadge record={first} size="xs" />
+                      <QuotationContactActions quote={first} />
                     </div>
-                    <div className="text-xs text-muted-foreground mt-0.5">{mobile} · {quotes.length} version{quotes.length === 1 ? '' : 's'}</div>
+                    <div className="text-xs text-muted-foreground mt-0.5">
+                      {mobile}
+                      {altMobile && altMobile !== mobile ? ` / ${altMobile}` : ''} · {quotes.length} version{quotes.length === 1 ? '' : 's'}
+                    </div>
                   </div>
                   <div className="flex flex-wrap items-center gap-2">
                     {editableQuote && (
@@ -697,6 +708,9 @@ export function MotorQuotationsWorkspace() {
                         previousPolicyDetails: (first as any)?.previousPolicyDetails,
                         caseId: (first as any)?.caseId,
                         renewalOfPolicyId: (first as any)?.renewalOfPolicyId || (first as any)?.policyId,
+                        agentId: first?.agentId || first?.agent?.id || undefined,
+                        agentCode: first?.agent?.agentCode || first?.agentExternalCode?.externalCode || undefined,
+                        agentCodeSystem: first?.agentExternalCode?.codeSystem || undefined,
                       })}
                       className="cursor-pointer px-3 py-1.5 rounded-md border bg-background hover:bg-muted active:scale-[0.98] transition-all text-xs font-semibold"
                     >
@@ -759,6 +773,9 @@ export function MotorQuotationsWorkspace() {
                                     previousPolicyDetails: (quote as any).previousPolicyDetails,
                                     caseId: (quote as any).caseId,
                                     renewalOfPolicyId: (quote as any).renewalOfPolicyId,
+                                    agentId: quote.agentId || quote.agent?.id || first?.agentId || first?.agent?.id || undefined,
+                                    agentCode: quote.agent?.agentCode || quote.agentExternalCode?.externalCode || first?.agent?.agentCode || undefined,
+                                    agentCodeSystem: quote.agentExternalCode?.codeSystem || first?.agentExternalCode?.codeSystem || undefined,
                                   })}
                                   className="cursor-pointer rounded border px-2 py-1 transition-all hover:bg-muted active:scale-[0.97] disabled:cursor-not-allowed disabled:opacity-50"
                                   disabled={submitted || isTerminalQuoteStatus || submittingQuoteId === quote.id}

@@ -33,6 +33,8 @@ export function MotorProposalWizard({ isOpen, quote, onClose, onSuccess }: Props
   const [isSaving, setIsSaving] = useState(false);
   const [uploadedDocs, setUploadedDocs] = useState<UploadedDoc[]>([]);
   const [quoteFile, setQuoteFile] = useState<File | null>(null);
+  const [quoteFileKey, setQuoteFileKey] = useState<string | null>(null);
+  const [isUploadingDocs, setIsUploadingDocs] = useState(false);
   const [paymentRecord, setPaymentRecord] = useState<PaymentRecord>(
     quote?.paymentRecord || { status: 'NOT_DONE' },
   );
@@ -95,10 +97,75 @@ export function MotorProposalWizard({ isOpen, quote, onClose, onSuccess }: Props
     return true;
   };
 
-  const handleNext = () => setStep((s) => Math.min(s + 1, 2));
+  const uploadPendingDocuments = async (): Promise<boolean> => {
+    if (!currentQuote.id || currentQuote.id.startsWith('temp-')) return true;
+    const pendingChecklist = uploadedDocs.filter((d) => d.file && !d.fileKey);
+    const hasPendingQuote = Boolean(quoteFile && !quoteFileKey);
+    if (!pendingChecklist.length && !hasPendingQuote) return true;
+
+    setIsUploadingDocs(true);
+    try {
+      const updatedDocs = [...uploadedDocs];
+      for (const doc of pendingChecklist) {
+        if (!doc.file) continue;
+        const formData = new FormData();
+        formData.append('file', doc.file);
+        formData.append('name', `${doc.docType} — ${doc.file.name}`);
+        formData.append('entityType', 'QUOTATION');
+        formData.append('entityId', currentQuote.id);
+        formData.append('category', 'MOTOR_PROPOSAL_DOCUMENT');
+        formData.append('tags', `motor,proposal,${doc.docType.toLowerCase().replace(/[^a-z0-9]+/g, '_')}`);
+
+        const uploadRes = await apiClient.post('/documents/upload', formData, {
+          headers: { 'Content-Type': 'multipart/form-data' },
+        });
+        const storageKey = uploadRes.data?.storageKey;
+        if (storageKey) {
+          const idx = updatedDocs.findIndex((d) => d.docType === doc.docType);
+          if (idx >= 0) {
+            updatedDocs[idx] = { ...updatedDocs[idx], fileKey: storageKey };
+          }
+        }
+      }
+      setUploadedDocs(updatedDocs);
+
+      if (quoteFile && !quoteFileKey) {
+        const formData = new FormData();
+        formData.append('file', quoteFile);
+        formData.append('name', `Insurer Quote — ${quoteFile.name}`);
+        formData.append('entityType', 'QUOTATION');
+        formData.append('entityId', currentQuote.id);
+        formData.append('category', 'MOTOR_INSURER_QUOTE');
+        formData.append('tags', 'motor,proposal,insurer_quote');
+
+        const uploadRes = await apiClient.post('/documents/upload', formData, {
+          headers: { 'Content-Type': 'multipart/form-data' },
+        });
+        if (uploadRes.data?.storageKey) {
+          setQuoteFileKey(uploadRes.data.storageKey);
+        }
+      }
+      toast.success('Uploaded proposal documents saved.');
+      return true;
+    } catch (e: any) {
+      const errMsg = e.response?.data?.message || e.message || 'Failed to upload documents';
+      toast.error(Array.isArray(errMsg) ? errMsg.join(' | ') : errMsg);
+      return false;
+    } finally {
+      setIsUploadingDocs(false);
+    }
+  };
+
+  const handleNext = async () => {
+    const ok = await uploadPendingDocuments();
+    if (!ok) return;
+    setStep((s) => Math.min(s + 1, 2));
+  };
   const handleBack = () => setStep((s) => Math.max(s - 1, 1));
 
   const handleComplete = async () => {
+    const docsOk = await uploadPendingDocuments();
+    if (!docsOk) return;
     setIsSaving(true);
     try {
       if (currentQuote.id && !currentQuote.id.startsWith('temp-')) {
@@ -197,7 +264,11 @@ export function MotorProposalWizard({ isOpen, quote, onClose, onSuccess }: Props
                   uploadedDocs={uploadedDocs}
                   onDocChange={setUploadedDocs}
                   quoteFile={quoteFile}
-                  onQuoteFileChange={setQuoteFile}
+                  onQuoteFileChange={(file) => {
+                    setQuoteFile(file);
+                    setQuoteFileKey(null);
+                  }}
+                  quoteFileKey={quoteFileKey}
                 />
               </div>
             )}
@@ -244,11 +315,20 @@ export function MotorProposalWizard({ isOpen, quote, onClose, onSuccess }: Props
             <button
               type="button"
               onClick={handleNext}
-              disabled={!canProceed()}
+              disabled={isUploadingDocs || !canProceed()}
               className="flex items-center gap-2 px-5 py-2 rounded-md bg-foreground text-background font-medium text-sm hover:bg-foreground/90 disabled:opacity-50 transition-colors focus:outline-none focus:ring-2 focus:ring-foreground/50"
             >
-              Continue
-              <ChevronRight className="h-4 w-4" />
+              {isUploadingDocs ? (
+                <>
+                  <Loader2 className="h-4 w-4 animate-spin" />
+                  <span>Uploading...</span>
+                </>
+              ) : (
+                <>
+                  <span>Continue</span>
+                  <ChevronRight className="h-4 w-4" />
+                </>
+              )}
             </button>
           ) : (
             <button
