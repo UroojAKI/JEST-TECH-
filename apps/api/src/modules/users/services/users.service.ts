@@ -304,6 +304,9 @@ export class UsersService {
 
     const defaultCompanyId = await this.getPrimaryOrganizationId();
     const targetCompanyId = actorCompanyId || dto.companyId || defaultCompanyId;
+    if (dto.phone !== undefined) {
+      dto.phone = (await this.checkedPhone('', dto.phone, targetCompanyId)) ?? undefined;
+    }
     let companyConnect: any = undefined;
     if (targetCompanyId) {
       companyConnect = { connect: { id: targetCompanyId } };
@@ -1343,7 +1346,9 @@ export class UsersService {
     const updateData: any = {};
     if (dto.firstName) updateData.firstName = dto.firstName;
     if (dto.lastName) updateData.lastName = dto.lastName;
-    if (dto.phone) updateData.phone = dto.phone;
+    if (dto.phone !== undefined) {
+      updateData.phone = await this.checkedPhone(id, dto.phone, actor?.companyId);
+    }
     if (dto.email) updateData.email = dto.email;
     if (dto.status) updateData.status = dto.status;
     if (dto.collectContacts !== undefined) {
@@ -1365,6 +1370,41 @@ export class UsersService {
     }
     const updated = await this.userRepository.update(id, updateData);
     return UserMapper.toResponse(updated);
+  }
+
+  /**
+   * A user's phone number, cleaned: digits with an optional leading +,
+   * 10 to 13 digits. Empty removes it. Calls are matched to agents by the last
+   * 10 digits (click-to-call rings this number; Call Logs shows the agent's
+   * name), so two active users of a company may not share a number.
+   */
+  private async checkedPhone(
+    userId: string,
+    raw: unknown,
+    companyId?: string | null,
+  ): Promise<string | null> {
+    if (raw === null || (typeof raw === 'string' && raw.trim() === '')) return null;
+    if (typeof raw !== 'string') throw new BadRequestException('Phone number must be text');
+    const cleaned = raw.trim().replace(/[\s()-]/g, '');
+    const digits = cleaned.replace(/^\+/, '');
+    if (!/^\d{10,13}$/.test(digits)) {
+      throw new BadRequestException('Phone number must have 10 to 13 digits, e.g. 9876543210');
+    }
+
+    const clash = await this.prisma.user.findFirst({
+      where: {
+        id: { not: userId },
+        deletedAt: null,
+        phone: { endsWith: digits.slice(-10) },
+        ...(companyId ? { companyId } : {}),
+      },
+      select: { firstName: true, lastName: true },
+    });
+    if (clash) {
+      const name = `${clash.firstName ?? ''} ${clash.lastName ?? ''}`.trim() || 'another user';
+      throw new BadRequestException(`This phone number already belongs to ${name}`);
+    }
+    return cleaned;
   }
 
   async delete(id: string, actor?: any) {

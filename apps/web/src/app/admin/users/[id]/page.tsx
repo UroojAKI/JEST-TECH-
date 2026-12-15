@@ -8,7 +8,7 @@ import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { AppShell } from '../../../../components/layout/app-shell';
 import { StatusBadge } from '../../../../components/ui/status-badge';
 import { adminRepository, UserWorkspaceData } from '../../../../repositories/admin.repository';
-import { apiClient } from '../../../../lib/api-client';
+import { apiClient, getApiErrorMessage } from '../../../../lib/api-client';
 import { toast } from 'sonner';
 import { useAuthStore } from '../../../../store/auth-store';
 import {
@@ -601,10 +601,8 @@ export default function User360Page() {
                   <span className="text-muted-foreground">Email Address</span>
                   <span className="font-mono">{profile.email}</span>
                 </div>
-                <div className="py-2.5 flex justify-between">
-                  <span className="text-muted-foreground">Mobile Phone</span>
-                  <span className="font-mono">{profile.phone || 'N/A'}</span>
-                </div>
+                <PhoneEditor userId={userId} phone={profile.phone || ''} onSaved={() => refetch()} />
+
                 <div className="py-2.5 flex justify-between">
                   <span className="text-muted-foreground">Designation</span>
                   <span>{profile.designation || 'Staff'}</span>
@@ -1889,5 +1887,93 @@ export default function User360Page() {
         )}
       </div>
     </AppShell>
+  );
+}
+
+/**
+ * The user's mobile number, editable by the admin. Click-to-call rings this
+ * number first, and Call Logs shows the user's name for calls on it.
+ */
+function PhoneEditor({ userId, phone, onSaved }: { userId: string; phone: string; onSaved: () => void }) {
+  const queryClient = useQueryClient();
+  const [editing, setEditing] = useState(false);
+  const [value, setValue] = useState(phone);
+
+  const save = useMutation({
+    mutationFn: (next: string) => adminRepository.updateUser(userId, { phone: next.trim() }),
+    onSuccess: (_, next) => {
+      toast.success(next.trim() ? 'Phone number saved' : 'Phone number removed');
+      setEditing(false);
+      queryClient.invalidateQueries({ queryKey: ['admin', 'users'] });
+      queryClient.invalidateQueries({ queryKey: ['call-logs'] });
+      onSaved();
+    },
+    onError: (err: unknown) => {
+      // Shows the real reason, e.g. "This phone number already belongs to …"
+      toast.error(getApiErrorMessage(err, 'Could not save the phone number'));
+    },
+  });
+
+  if (!editing) {
+    return (
+      <div className="py-2.5 flex justify-between items-center gap-3">
+        <span className="text-muted-foreground">Mobile Phone</span>
+        <span className="flex items-center gap-2">
+          <span className="font-mono">{phone || 'N/A'}</span>
+          <button
+            type="button"
+            onClick={() => {
+              setValue(phone);
+              setEditing(true);
+            }}
+            className="px-2 py-0.5 rounded-md border text-xs font-semibold hover:bg-accent"
+          >
+            {phone ? 'Edit' : 'Add'}
+          </button>
+        </span>
+      </div>
+    );
+  }
+
+  return (
+    <form
+      className="py-2.5 space-y-2"
+      onSubmit={(e) => {
+        e.preventDefault();
+        save.mutate(value);
+      }}
+    >
+      <label className="flex justify-between items-center gap-3">
+        <span className="text-muted-foreground">Mobile Phone</span>
+        <input
+          autoFocus
+          value={value}
+          onChange={(e) => setValue(e.target.value)}
+          inputMode="tel"
+          maxLength={20}
+          placeholder="e.g. 9876543210"
+          className="w-44 px-2 py-1 rounded-md border bg-background font-mono text-sm"
+        />
+      </label>
+      <p className="text-[11px] text-muted-foreground">
+        Click-to-call rings this number first, and Call Logs shows this user&apos;s name for calls on it. Leave empty to remove.
+      </p>
+      <div className="flex justify-end gap-2">
+        <button
+          type="button"
+          onClick={() => setEditing(false)}
+          className="px-3 py-1 rounded-md border text-xs font-semibold"
+        >
+          Cancel
+        </button>
+        <button
+          type="submit"
+          disabled={save.isPending}
+          className="px-3 py-1 rounded-md bg-primary text-primary-foreground text-xs font-semibold disabled:opacity-50"
+        >
+          {save.isPending ? 'Saving…' : 'Save'}
+        </button>
+      </div>
+    </form>
   );
 }

@@ -9,6 +9,7 @@ import { TelephonyController } from './telephony.controller';
 import { ExotelWebhookService } from './exotel-webhook.service';
 import { ExotelWebhookController } from './exotel-webhook.controller';
 import { CallReconcileService } from './call-reconcile.service';
+import { ExotelCallSyncService } from './exotel-call-sync.service';
 
 @Module({
   // DocumentsModule provides the shared file storage (MinIO / S3 / local)
@@ -22,6 +23,7 @@ import { CallReconcileService } from './call-reconcile.service';
     IncomingCallService,
     ExotelWebhookService,
     CallReconcileService,
+    ExotelCallSyncService,
   ],
   exports: [ExotelClient],
 })

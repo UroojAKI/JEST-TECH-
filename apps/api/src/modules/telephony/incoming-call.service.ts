@@ -193,7 +193,7 @@ export class IncomingCallService {
   }
 
   /** Matches the caller's number to a contact and their latest lead */
-  private async findCaller(number: string) {
+  async findCaller(number: string) {
     const last10 = this.last10(number);
     if (!last10) return null;
     const companyId = this.config.get<string>('EXOTEL_COMPANY_ID');
@@ -220,16 +220,23 @@ export class IncomingCallService {
     return { contactId: contact.id, leadId: lead?.id ?? null };
   }
 
-  private async findUserByPhone(number: string) {
+  /** The CRM user (agent) with this phone number, in the company that owns Exotel */
+  async findUserByPhone(number: string) {
     const last10 = this.last10(number);
     if (!last10) return null;
+    const companyId = this.config.get<string>('EXOTEL_COMPANY_ID');
     return this.prisma.user.findFirst({
-      where: { phone: { endsWith: last10 }, deletedAt: null },
+      where: {
+        phone: { endsWith: last10 },
+        deletedAt: null,
+        ...(companyId ? { companyId } : {}),
+      },
       select: { id: true },
     });
   }
 
-  private async createCallbackTask(leadId: string, callerNumber?: string) {
+  /** "Call back" task for the lead's owner after a missed incoming call */
+  async createCallbackTask(leadId: string, callerNumber?: string) {
     const lead = await this.prisma.lead.findUnique({
       where: { id: leadId },
       select: { assignedToId: true, createdById: true },
