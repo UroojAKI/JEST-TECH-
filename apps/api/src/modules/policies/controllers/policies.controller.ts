@@ -295,6 +295,7 @@ export class PoliciesController {
     @Query('productType') productType?: string,
     @Query('page') page?: string,
     @Query('limit') limit?: string,
+    @Query('maxDays') maxDays?: string,
     @CurrentUser() user?: RequestUser,
   ) {
     if (!user) throw new BadRequestException('Authenticated user is required');
@@ -304,6 +305,10 @@ export class PoliciesController {
       productType,
       page: page ? parseInt(page) : undefined,
       limit: limit ? parseInt(limit) : undefined,
+      maxDays:
+        maxDays !== undefined && maxDays !== '' && !isNaN(Number(maxDays))
+          ? Number(maxDays)
+          : undefined,
     });
   }
 

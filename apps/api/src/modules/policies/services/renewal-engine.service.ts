@@ -379,12 +379,23 @@ export class RenewalEngineService {
       productType?: string;
       page?: number;
       limit?: number;
+      maxDays?: number;
     },
   ) {
     const effectiveActor = this.toActorContext(actor);
     const page = Math.max(1, Number(params?.page) || 1);
     const limit = Math.min(100, Math.max(1, Number(params?.limit) || 20));
     const skip = (page - 1) * limit;
+    const maxDays =
+      params?.maxDays !== undefined &&
+      params?.maxDays !== null &&
+      Number.isFinite(Number(params.maxDays))
+        ? Math.max(0, Number(params.maxDays))
+        : undefined;
+    const now = Date.now();
+    // 1-day cushion in SQL prevents sub-day ceiling edge misses; exact check runs in-loop
+    const cutoffDate =
+      maxDays !== undefined ? new Date(now + (maxDays + 1) * 86400000) : undefined;
     const scope = await this.buildPolicyScope(effectiveActor);
 
     const policies = await this.prisma.policy.findMany({
@@ -399,6 +410,18 @@ export class RenewalEngineService {
           ],
         },
         deletedAt: null,
+        ...(cutoffDate
+          ? {
+              AND: [
+                {
+                  OR: [
+                    { expiryDate: { lte: cutoffDate } },
+                    { odExpiryDate: { lte: cutoffDate } },
+                  ],
+                },
+              ],
+            }
+          : {}),
       },
       include: {
         contact: true,
@@ -411,7 +434,6 @@ export class RenewalEngineService {
       orderBy: { expiryDate: 'asc' },
     });
 
-    const now = Date.now();
     const nowDate = new Date(now);
     const items: any[] = [];
     const normalizedProductType = String(params?.productType || '').trim().toUpperCase();
@@ -429,6 +451,9 @@ export class RenewalEngineService {
       const daysRemaining = Math.ceil(
         (new Date(effectiveExpiry).getTime() - now) / 86400000,
       );
+      if (maxDays !== undefined && daysRemaining > maxDays) {
+        continue;
+      }
       const expDate = new Date(effectiveExpiry);
       const isDueToday =
         daysRemaining === 0 ||

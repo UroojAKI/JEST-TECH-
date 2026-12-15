@@ -111,9 +111,9 @@ export default function RenewalsWorkspacePage() {
     return false;
   };
 
-  // Fetch Authoritative Renewal Queue (paginated with full backend counts)
+  // Fetch Authoritative Renewal Queue (open renewals only: overdue + <= 45 days)
   const { data: queueResponse = { data: [], meta: { page: 1, limit: 25, total: 0, totalPages: 1 }, summary: {} }, isLoading: isQueueLoading, isError: isQueueError, refetch } = useQuery({
-    queryKey: ['renewals-queue', urgencyFilter, productFilter, debouncedSearch, page],
+    queryKey: ['renewals-queue', urgencyFilter, productFilter, debouncedSearch, page, 45],
     queryFn: () =>
       policiesRepository.getRenewalQueue({
         urgency: urgencyFilter,
@@ -121,6 +121,7 @@ export default function RenewalsWorkspacePage() {
         search: debouncedSearch,
         page,
         limit: pageSize,
+        maxDays: 45,
       }),
     placeholderData: (prev) => prev,
   });
