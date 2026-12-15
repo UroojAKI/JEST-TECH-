@@ -195,7 +195,9 @@ export class AgentsService {
         { licenseNumber: { contains: search, mode: 'insensitive' } },
         { user: { firstName: { contains: search, mode: 'insensitive' } } },
         { user: { lastName: { contains: search, mode: 'insensitive' } } },
+        { user: { employeeCode: { contains: search, mode: 'insensitive' } } },
         { user: { email: { contains: search, mode: 'insensitive' } } },
+        { user: { phone: { contains: search, mode: 'insensitive' } } },
       ];
     }
 
@@ -209,10 +211,13 @@ export class AgentsService {
           user: {
             select: {
               id: true,
+              employeeCode: true,
               email: true,
               firstName: true,
               lastName: true,
               phone: true,
+              status: true,
+              branch: { select: { id: true, name: true, code: true } },
             },
           },
           _count: {
@@ -238,8 +243,76 @@ export class AgentsService {
       this.prisma.agent.count({ where }),
     ]);
 
+    const enrichedAgents = await Promise.all(
+      agents.map(async (agent: any) => {
+        const userId = agent.userId || agent.user?.id;
+        let leadsCount = agent._count?.leads ?? 0;
+        let quotationsCount = agent._count?.quotations ?? 0;
+
+        if (typeof this.prisma?.lead?.count === 'function' && userId) {
+          const liveLeads = await this.prisma.lead.count({
+            where: {
+              companyId,
+              deletedAt: null,
+              OR: [
+                { assignedToId: userId },
+                { agentId: agent.id },
+                { createdById: userId },
+              ],
+            },
+          });
+          if (typeof liveLeads === 'number') {
+            leadsCount = liveLeads;
+          }
+        }
+
+        if (typeof this.prisma?.quotation?.count === 'function') {
+          const liveQuotes = await this.prisma.quotation.count({
+            where: {
+              companyId,
+              deletedAt: null,
+              OR: [
+                { agentId: agent.id },
+                ...(userId ? [{ agentId: userId }, { createdById: userId }] : []),
+                {
+                  contact: {
+                    OR: [
+                      ...(userId ? [{ createdById: userId }] : []),
+                      { assignedAgentId: agent.id },
+                    ],
+                  },
+                },
+                {
+                  lead: {
+                    OR: [
+                      ...(userId ? [{ assignedToId: userId }, { createdById: userId }] : []),
+                      { agentId: agent.id },
+                    ],
+                  },
+                },
+                { healthCase: { agentId: agent.id } },
+                { lifeCase: { agentId: agent.id } },
+              ],
+            },
+          });
+          if (typeof liveQuotes === 'number') {
+            quotationsCount = liveQuotes;
+          }
+        }
+
+        return toClientIdentity({
+          ...agent,
+          _count: {
+            ...agent._count,
+            leads: leadsCount,
+            quotations: quotationsCount,
+          },
+        });
+      }),
+    );
+
     return {
-      data: agents.map(toClientIdentity),
+      data: enrichedAgents,
       meta: {
         page,
         limit,

@@ -173,6 +173,7 @@ export interface LoanApplicationCase {
     firstName: string;
     lastName?: string | null;
     phone: string;
+    alternatePhone?: string | null;
     email?: string | null;
     panNumber?: string | null;
   };
@@ -182,6 +183,8 @@ export interface LoanApplicationCase {
     user?: {
       firstName: string;
       lastName?: string | null;
+      phone?: string | null;
+      employeeCode?: string | null;
     };
   };
   parties: LoanParty[];

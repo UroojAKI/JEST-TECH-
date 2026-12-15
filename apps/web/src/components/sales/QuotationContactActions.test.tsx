@@ -7,6 +7,9 @@ import { toast } from 'sonner';
 vi.mock('../../repositories/telephony.repository', () => ({
   telephonyRepository: {
     callQuotation: vi.fn().mockResolvedValue({ id: 'call-1', providerCallSid: 'SID-1', callStatus: 'queued' }),
+    callHealthCase: vi.fn().mockResolvedValue({ id: 'call-2', providerCallSid: 'SID-2', callStatus: 'queued' }),
+    callLifeCase: vi.fn().mockResolvedValue({ id: 'call-3', providerCallSid: 'SID-3', callStatus: 'queued' }),
+    callLoanCase: vi.fn().mockResolvedValue({ id: 'call-4', providerCallSid: 'SID-4', callStatus: 'queued' }),
   },
 }));
 
@@ -78,6 +81,32 @@ describe('QuotationContactActions', () => {
       expect(telephonyRepository.callQuotation).toHaveBeenCalledWith('quote-1', {
         target: 'CUSTOMER',
         phoneNumber: '9876543210',
+      });
+    });
+  });
+
+  it('supports Health, Life, and Loan cases with contact alternatePhone picker and agent phone', async () => {
+    const healthCase = {
+      id: 'hc-1',
+      contact: { phone: '9800000001', alternatePhone: '9800000002' },
+      agent: { user: { phone: '9911223344' } },
+    };
+    render(<QuotationContactActions record={healthCase} resourceType="HEALTH_CASE" />);
+
+    fireEvent.click(screen.getByRole('button', { name: /call agent/i }));
+    await waitFor(() => {
+      expect(telephonyRepository.callHealthCase).toHaveBeenCalledWith('hc-1', {
+        target: 'AGENT',
+        phoneNumber: '9911223344',
+      });
+    });
+
+    fireEvent.click(screen.getByRole('button', { name: /call customer/i }));
+    fireEvent.click(screen.getByText('9800000002'));
+    await waitFor(() => {
+      expect(telephonyRepository.callHealthCase).toHaveBeenCalledWith('hc-1', {
+        target: 'CUSTOMER',
+        phoneNumber: '9800000002',
       });
     });
   });

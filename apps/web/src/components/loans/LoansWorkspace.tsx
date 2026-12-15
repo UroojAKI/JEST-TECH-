@@ -33,6 +33,7 @@ import {
 import { LOAN_CATEGORIES, STATUS_CONFIG } from './loanFormConfig';
 import { LoanApplicationWizard } from './LoanApplicationWizard';
 import { LoanCaseWorkspace } from './LoanCaseWorkspace';
+import { QuotationContactActions } from '../sales/QuotationContactActions';
 
 export function LoansWorkspace() {
   const searchParams = useSearchParams();
@@ -407,6 +408,7 @@ export function LoansWorkspace() {
                     ? `${c.contact.firstName} ${c.contact.lastName || ''}`.trim()
                     : c.customerSnapshot?.fullName || 'Borrower';
                   const borrowerPhone = c.contact?.phone || c.customerSnapshot?.phone || '—';
+                  const borrowerAltPhone = c.contact?.alternatePhone || (c.customerSnapshot as any)?.alternatePhone || '';
                   const borrowerPan = c.contact?.panNumber || c.customerSnapshot?.panNumber || '';
                   const reqAmount = Number(
                     primaryFacility?.requestedAmount ||
@@ -437,6 +439,7 @@ export function LoansWorkspace() {
                         </div>
                         <div className="text-[11px] text-muted-foreground font-mono">
                           {borrowerPhone}
+                          {borrowerAltPhone && borrowerAltPhone !== borrowerPhone ? ` / ${borrowerAltPhone}` : ''}
                           {borrowerPan && ` • ${borrowerPan}`}
                         </div>
                       </td>
@@ -493,18 +496,21 @@ export function LoansWorkspace() {
                         )}
                       </td>
 
-                      <td className="py-3.5 px-4 text-right">
-                        <button
-                          type="button"
-                          onClick={(e) => {
-                            e.stopPropagation();
-                            setActiveWorkspaceCaseId(c.id);
-                          }}
-                          className="px-3 py-1 text-xs font-semibold rounded-md border border-border group-hover:bg-primary group-hover:text-primary-foreground group-hover:border-primary transition-all inline-flex items-center gap-1"
-                        >
-                          Workspace
-                          <ArrowRight className="h-3 w-3" />
-                        </button>
+                      <td className="py-3.5 px-4 text-right" onClick={(e) => e.stopPropagation()}>
+                        <div className="inline-flex items-center justify-end gap-2">
+                          <QuotationContactActions record={c} resourceType="LOAN_CASE" />
+                          <button
+                            type="button"
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              setActiveWorkspaceCaseId(c.id);
+                            }}
+                            className="px-3 py-1 text-xs font-semibold rounded-md border border-border group-hover:bg-primary group-hover:text-primary-foreground group-hover:border-primary transition-all inline-flex items-center gap-1"
+                          >
+                            Workspace
+                            <ArrowRight className="h-3 w-3" />
+                          </button>
+                        </div>
                       </td>
                     </tr>
                   );

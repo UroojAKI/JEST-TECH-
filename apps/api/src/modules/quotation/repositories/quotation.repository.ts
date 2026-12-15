@@ -33,6 +33,11 @@ export const quotationWithRelations =
           id: true,
           agentCode: true,
           userId: true,
+          externalCodes: {
+            where: { status: 'ACTIVE', verificationStatus: 'VERIFIED' },
+            orderBy: [{ isPrimary: 'desc' }, { codeSystem: 'asc' }],
+            select: { externalCode: true, codeSystem: true, isPrimary: true },
+          },
           user: {
             select: {
               id: true,
@@ -162,6 +167,11 @@ export const quotationSummaryRelations =
           id: true,
           agentCode: true,
           userId: true,
+          externalCodes: {
+            where: { status: 'ACTIVE', verificationStatus: 'VERIFIED' },
+            orderBy: [{ isPrimary: 'desc' }, { codeSystem: 'asc' }],
+            select: { externalCode: true, codeSystem: true, isPrimary: true },
+          },
           user: {
             select: {
               id: true,

@@ -89,6 +89,37 @@ export const telephonyRepository = {
     return response.data;
   },
 
+  /** Call either customer (primary/alternate) or assigned agent for Health, Life, or Loan cases */
+  async callHealthCase(
+    caseId: string,
+    params: { target: 'CUSTOMER' | 'AGENT'; phoneNumber?: string },
+  ): Promise<ClickToCallResult> {
+    const response = await apiClient.post(`/telephony/health-cases/${caseId}/call`, params);
+    return response.data;
+  },
+
+  async callLifeCase(
+    caseId: string,
+    params: { target: 'CUSTOMER' | 'AGENT'; phoneNumber?: string },
+  ): Promise<ClickToCallResult> {
+    const response = await apiClient.post(`/telephony/life-cases/${caseId}/call`, params);
+    return response.data;
+  },
+
+  async callLoanCase(
+    caseId: string,
+    params: { target: 'CUSTOMER' | 'AGENT'; phoneNumber?: string },
+  ): Promise<ClickToCallResult> {
+    const response = await apiClient.post(`/telephony/loan-cases/${caseId}/call`, params);
+    return response.data;
+  },
+
+  /** Call an agent from Back Office / Admin User Management */
+  async callAgent(agentId: string): Promise<ClickToCallResult> {
+    const response = await apiClient.post(`/telephony/agents/${agentId}/call`);
+    return response.data;
+  },
+
   /** All calls for a lead, newest first */
   async listLeadCalls(leadId: string): Promise<CallHistoryItem[]> {
     const response = await apiClient.get(`/telephony/leads/${leadId}/calls`);

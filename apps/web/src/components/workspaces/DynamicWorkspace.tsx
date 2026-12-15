@@ -24,6 +24,7 @@ import { PolicyCompletionDialog } from '../leads/motor-quote/PolicyCompletionDia
 import type { VehicleCategory, SavedMotorQuote } from '../leads/motor-quote/motorFormTypes';
 import { useAuthStore } from '../../store/auth-store';
 import { buildRenewalUrl, buildHealthRenewalUrl, buildLifeRenewalUrl } from '../../lib/renewal-url';
+import { formatAgentDisplayLabel, pickPreferredAgentCode } from '../agents/AgentCodeBadge';
 
 interface DynamicWorkspaceProps {
   roleLabel: string;
@@ -609,15 +610,52 @@ export function DynamicWorkspace({ roleLabel, roleIcon, fallbackRole, customCont
                           </div>
                         </div>
                         <div className="text-right shrink-0">
-                          {contact.agentCode ? (
-                            <span className="inline-flex items-center px-2 py-0.5 rounded-md text-[10px] font-mono font-black bg-primary/10 text-primary border border-primary/20">
-                              {contact.agentCode}
-                            </span>
-                          ) : (
-                            <span className="inline-flex items-center px-1.5 py-0.5 rounded text-[9px] font-semibold text-muted-foreground bg-muted/40">
-                              Direct
-                            </span>
-                          )}
+                          {(() => {
+                            const picked = pickPreferredAgentCode({
+                              agentCode: contact.agentCode,
+                              externalCodes: contact.agent?.externalCodes,
+                              employeeCode: contact.agent?.user?.employeeCode,
+                            });
+                            const agentName = contact.agent?.user
+                              ? `${contact.agent.user.firstName || ''} ${contact.agent.user.lastName || ''}`.trim()
+                              : contact.agentName || '';
+                            const label = formatAgentDisplayLabel(agentName, picked.code);
+                            if (label) {
+                              const cleanName = agentName.trim();
+                              const cleanCode = (picked.code || '').trim();
+                              const stacked =
+                                cleanName &&
+                                cleanCode &&
+                                !cleanName.toLowerCase().includes(cleanCode.toLowerCase());
+                              return (
+                                <span
+                                  className="inline-flex flex-col items-end px-2 py-0.5 rounded-md text-[10px] font-semibold bg-primary/10 text-primary border border-primary/20 max-w-[175px] leading-tight"
+                                  title={label}
+                                >
+                                  {stacked ? (
+                                    <>
+                                      <span className="break-words text-right">{cleanName}</span>
+                                      <span className="font-mono text-[9px] opacity-85">{cleanCode}</span>
+                                    </>
+                                  ) : (
+                                    <span className="break-words text-right">{label}</span>
+                                  )}
+                                </span>
+                              );
+                            }
+                            if (contact.agentCode || contact.agent) {
+                              return (
+                                <span className="inline-flex items-center px-2 py-0.5 rounded-md text-[10px] font-semibold bg-primary/10 text-primary border border-primary/20">
+                                  Assigned Agent
+                                </span>
+                              );
+                            }
+                            return (
+                              <span className="inline-flex items-center px-1.5 py-0.5 rounded text-[9px] font-semibold text-muted-foreground bg-muted/40">
+                                Direct
+                              </span>
+                            );
+                          })()}
                         </div>
                       </Link>
                     );

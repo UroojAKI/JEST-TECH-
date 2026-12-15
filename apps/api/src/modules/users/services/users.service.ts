@@ -635,6 +635,7 @@ export class UsersService {
         { contact: { OR: [ { createdById: id }, ...(agentId ? [{ assignedAgentId: agentId }] : []) ] } },
         { lead: { OR: [ { assignedToId: id }, ...(agentId ? [{ agentId }] : []), { createdById: id } ] } },
         ...(agentId ? [{ healthCase: { agentId } }] : []),
+        ...(agentId ? [{ lifeCase: { agentId } }] : []),
       ],
       deletedAt: null,
       ...(companyId ? { companyId } : {}),
@@ -1142,7 +1143,24 @@ export class UsersService {
       };
     });
 
-    const mergedActivities = [...auditActivities, ...operationalActivities]
+    const actorRoles: string[] = [
+      ...(Array.isArray(actor?.roles) ? actor.roles : []),
+      actor?.role,
+    ]
+      .filter(Boolean)
+      .map((r: string) => String(r).toUpperCase());
+    const isAdminViewer =
+      !actor ||
+      actorRoles.length === 0 ||
+      actorRoles.some((r) =>
+        ['ADMIN', 'SUPER_ADMIN', 'SYSTEM_ADMINISTRATOR'].includes(r),
+      );
+
+    const visibleActivities = isAdminViewer
+      ? [...auditActivities, ...operationalActivities]
+      : operationalActivities;
+
+    const mergedActivities = visibleActivities
       .sort(
         (a, b) =>
           new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime(),
@@ -1173,14 +1191,15 @@ export class UsersService {
               code: user.role.code,
               type: user.role.type,
               description: user.role.description,
-              permissions:
-                user.role.permissions?.map((rp: any) => ({
-                  id: rp.permission?.id,
-                  code: rp.permission?.code,
-                  name: rp.permission?.name,
-                  category: rp.permission?.category,
-                  scope: rp.scope,
-                })) || [],
+              permissions: isAdminViewer
+                ? user.role.permissions?.map((rp: any) => ({
+                    id: rp.permission?.id,
+                    code: rp.permission?.code,
+                    name: rp.permission?.name,
+                    category: rp.permission?.category,
+                    scope: rp.scope,
+                  })) || []
+                : [],
             }
           : null,
         branch: user.branch

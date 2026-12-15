@@ -1,9 +1,11 @@
 import { Body, Controller, Get, Param, Post, Query, Res, UseGuards } from '@nestjs/common';
 import { ApiBearerAuth, ApiOperation, ApiTags } from '@nestjs/swagger';
 import type { Response } from 'express';
+import { RoleType } from '@prisma/client';
 import { JwtAuthGuard } from '../auth/guards/jwt-auth.guard';
 import { RolesGuard } from '../auth/guards/roles.guard';
 import { AnyAuthenticatedRole } from '../auth/decorators/any-authenticated.decorator';
+import { Roles } from '../auth/decorators/roles.decorator';
 import { CurrentUser } from '../auth/decorators/current-user.decorator';
 import type { RequestUser } from '../auth/decorators/current-user.decorator';
 import { ParseUUIDPipe } from '../../common/utils/parse-uuid.pipe';
@@ -68,6 +70,58 @@ export class TelephonyController {
     @CurrentUser() user: RequestUser,
   ) {
     return this.clickToCall.callQuotation(quotationId, dto, user);
+  }
+
+  @Post('health-cases/:caseId/call')
+  @ApiOperation({
+    summary:
+      'Click-to-call from a health proposal case: connect to customer (primary/alternate) or assigned agent',
+  })
+  callHealthCase(
+    @Param('caseId', ParseUUIDPipe) caseId: string,
+    @Body() dto: CallQuotationDto,
+    @CurrentUser() user: RequestUser,
+  ) {
+    return this.clickToCall.callModuleCase('HEALTH', caseId, dto, user);
+  }
+
+  @Post('life-cases/:caseId/call')
+  @ApiOperation({
+    summary:
+      'Click-to-call from a life proposal case: connect to customer (primary/alternate) or assigned agent',
+  })
+  callLifeCase(
+    @Param('caseId', ParseUUIDPipe) caseId: string,
+    @Body() dto: CallQuotationDto,
+    @CurrentUser() user: RequestUser,
+  ) {
+    return this.clickToCall.callModuleCase('LIFE', caseId, dto, user);
+  }
+
+  @Post('loan-cases/:caseId/call')
+  @ApiOperation({
+    summary:
+      'Click-to-call from a loan application case: connect to customer (primary/alternate) or assigned agent',
+  })
+  callLoanCase(
+    @Param('caseId', ParseUUIDPipe) caseId: string,
+    @Body() dto: CallQuotationDto,
+    @CurrentUser() user: RequestUser,
+  ) {
+    return this.clickToCall.callModuleCase('LOAN', caseId, dto, user);
+  }
+
+  @Post('agents/:agentId/call')
+  @Roles(RoleType.ADMIN, RoleType.BACK_OFFICE)
+  @ApiOperation({
+    summary:
+      'Click-to-call an agent: connect the logged-in Back Office/Admin user to an agent via Exotel',
+  })
+  callAgent(
+    @Param('agentId', ParseUUIDPipe) agentId: string,
+    @CurrentUser() user: RequestUser,
+  ) {
+    return this.clickToCall.callAgent(agentId, user);
   }
 
   @Get('leads/:leadId/calls')

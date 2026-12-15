@@ -2,6 +2,8 @@
 
 import React, { useState, useMemo } from 'react';
 import { useQuery } from '@tanstack/react-query';
+import { formatAgentDisplayLabel, resolveAgentBadgeInfo } from '../agents/AgentCodeBadge';
+import { QuotationContactActions } from '../sales/QuotationContactActions';
 import {
   Building,
   User,
@@ -816,13 +818,16 @@ export function LoanCaseWorkspace({
                   <>
                     <span>•</span>
                     <span>
-                      Agent:{' '}
-                      {(caseData.agent as any).user
-                        ? `${(caseData.agent as any).user.firstName} ${(caseData.agent as any).user.lastName} (${caseData.agent.agentCode || 'Direct'})`
-                        : caseData.agent.agentCode || 'Assigned'}
+                      {(() => {
+                        const info = resolveAgentBadgeInfo({ agent: caseData.agent as any });
+                        return `Agent: ${formatAgentDisplayLabel(info.agentName, info.code) || 'Assigned'}`;
+                      })()}
                     </span>
                   </>
                 )}
+              </div>
+              <div className="mt-2">
+                <QuotationContactActions record={caseData} resourceType="LOAN_CASE" />
               </div>
             </div>
           </div>

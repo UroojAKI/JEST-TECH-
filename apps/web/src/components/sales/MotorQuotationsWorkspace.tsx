@@ -16,7 +16,7 @@ import { QuotationCompletionView } from '../leads/motor-quote/QuotationCompletio
 import { QuotationManagementDialog } from './QuotationManagementDialog';
 import type { VehicleCategory, SavedMotorQuote } from '../leads/motor-quote/motorFormTypes';
 import { MotorProductCards } from '../workspaces/sales/MotorProductCards';
-import { AgentCodeBadge, matchesAgentSearch } from '../agents/AgentCodeBadge';
+import { AgentCodeBadge, matchesAgentSearch, pickPreferredAgentCode } from '../agents/AgentCodeBadge';
 import { QuotationContactActions } from './QuotationContactActions';
 import { useAuthStore } from '../../store/auth-store';
 import { policiesRepository } from '../../repositories/policies.repository';
@@ -670,20 +670,22 @@ export function MotorQuotationsWorkspace() {
             return (
               <div key={groupId} className="rounded-xl border bg-card p-5 space-y-4">
                 <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between pb-3 border-b gap-3">
-                  <div>
+                  <div className="min-w-0 flex-1">
                     <div className="flex flex-wrap items-center gap-2 text-sm font-bold">
-                      <span>{customerName}</span>
+                      <span className="truncate max-w-[200px]">{customerName}</span>
                       <span className="text-muted-foreground">|</span>
-                      <span>{vehicle}</span>
-                      <AgentCodeBadge record={first} size="xs" />
-                      <QuotationContactActions quote={first} />
+                      <span className="shrink-0">{vehicle}</span>
+                      <div className="inline-flex items-center gap-2 shrink-0 whitespace-nowrap">
+                        <AgentCodeBadge record={first} size="xs" />
+                        <QuotationContactActions quote={first} />
+                      </div>
                     </div>
                     <div className="text-xs text-muted-foreground mt-0.5">
                       {mobile}
                       {altMobile && altMobile !== mobile ? ` / ${altMobile}` : ''} · {quotes.length} version{quotes.length === 1 ? '' : 's'}
                     </div>
                   </div>
-                  <div className="flex flex-wrap items-center gap-2">
+                  <div className="flex flex-wrap items-center gap-2 shrink-0">
                     {editableQuote && (
                       <button
                         type="button"
@@ -709,7 +711,12 @@ export function MotorQuotationsWorkspace() {
                         caseId: (first as any)?.caseId,
                         renewalOfPolicyId: (first as any)?.renewalOfPolicyId || (first as any)?.policyId,
                         agentId: first?.agentId || first?.agent?.id || undefined,
-                        agentCode: first?.agent?.agentCode || first?.agentExternalCode?.externalCode || undefined,
+                        agentCode:
+                          pickPreferredAgentCode({
+                            externalCode: first?.agentExternalCode?.externalCode,
+                            agentCode: first?.agent?.agentCode,
+                            employeeCode: first?.agent?.user?.employeeCode,
+                          }).code || undefined,
                         agentCodeSystem: first?.agentExternalCode?.codeSystem || undefined,
                       })}
                       className="cursor-pointer px-3 py-1.5 rounded-md border bg-background hover:bg-muted active:scale-[0.98] transition-all text-xs font-semibold"
@@ -774,7 +781,16 @@ export function MotorQuotationsWorkspace() {
                                     caseId: (quote as any).caseId,
                                     renewalOfPolicyId: (quote as any).renewalOfPolicyId,
                                     agentId: quote.agentId || quote.agent?.id || first?.agentId || first?.agent?.id || undefined,
-                                    agentCode: quote.agent?.agentCode || quote.agentExternalCode?.externalCode || first?.agent?.agentCode || undefined,
+                                    agentCode:
+                                      pickPreferredAgentCode({
+                                        externalCode:
+                                          quote.agentExternalCode?.externalCode ||
+                                          first?.agentExternalCode?.externalCode,
+                                        agentCode: quote.agent?.agentCode || first?.agent?.agentCode,
+                                        employeeCode:
+                                          quote.agent?.user?.employeeCode ||
+                                          first?.agent?.user?.employeeCode,
+                                      }).code || undefined,
                                     agentCodeSystem: quote.agentExternalCode?.codeSystem || first?.agentExternalCode?.codeSystem || undefined,
                                   })}
                                   className="cursor-pointer rounded border px-2 py-1 transition-all hover:bg-muted active:scale-[0.97] disabled:cursor-not-allowed disabled:opacity-50"

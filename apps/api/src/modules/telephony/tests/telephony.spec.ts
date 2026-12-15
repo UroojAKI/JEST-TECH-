@@ -7,7 +7,7 @@ import { ClickToCallService } from '../click-to-call.service';
 import { ExotelClient } from '../exotel.client';
 import { ExotelWebhookService } from '../exotel-webhook.service';
 import { CallHistoryService } from '../call-history.service';
-import { BadRequestException } from '@nestjs/common';
+import { BadRequestException, ForbiddenException } from '@nestjs/common';
 
 describe('Telephony & Exotel IVR Integration', () => {
   let incomingCallService: IncomingCallService;
@@ -65,6 +65,18 @@ describe('Telephony & Exotel IVR Integration', () => {
         findUnique: jest.fn(),
       },
       quotation: {
+        findFirst: jest.fn(),
+      },
+      healthQuotationCase: {
+        findFirst: jest.fn(),
+      },
+      lifeQuotationCase: {
+        findFirst: jest.fn(),
+      },
+      loanApplicationCase: {
+        findFirst: jest.fn(),
+      },
+      agent: {
         findFirst: jest.fn(),
       },
       activity: {
@@ -381,6 +393,89 @@ describe('Telephony & Exotel IVR Integration', () => {
           { id: 'user-1', userId: 'user-1', companyId: 'comp-1', role: 'BACK_OFFICE' } as any,
         ),
       ).rejects.toThrow(BadRequestException);
+    });
+
+    it('callModuleCase dials Health, Life, or Loan customer (including alternatePhone) or assigned agent', async () => {
+      prisma.user.findUnique.mockResolvedValue({ phone: '+919876500001' });
+      prisma.callLog.create.mockResolvedValue({ id: 'call-log-case-1' });
+      prisma.callLog.update.mockResolvedValue({ id: 'call-log-case-1', providerCallSid: 'EXO-C-1', callStatus: 'queued' });
+      exotelClient.connectCall.mockResolvedValue({ callSid: 'EXO-C-1', status: 'queued' });
+
+      prisma.healthQuotationCase.findFirst.mockResolvedValue({
+        id: 'hc-1',
+        leadId: 'lead-h-1',
+        contactId: 'c-h-1',
+        agentId: 'ag-1',
+        createdById: 'user-1',
+        customerSnapshot: { phone: '9800000001' },
+        contact: { id: 'c-h-1', phone: '9800000001', alternatePhone: '9800000002' },
+        agent: { id: 'ag-1', user: { phone: '9988776600' } },
+      });
+
+      await clickToCallService.callModuleCase(
+        'HEALTH',
+        'hc-1',
+        { target: 'CUSTOMER', phoneNumber: '9800000002' },
+        { id: 'user-1', userId: 'user-1', companyId: 'comp-1', role: 'BACK_OFFICE' } as any,
+      );
+      expect(exotelClient.connectCall).toHaveBeenCalledWith(
+        expect.objectContaining({ customerNumber: '9800000002' }),
+      );
+
+      prisma.lifeQuotationCase.findFirst.mockResolvedValue({
+        id: 'lc-1',
+        leadId: null,
+        contactId: 'c-l-1',
+        agentId: 'ag-2',
+        createdById: 'user-1',
+        customerSnapshot: {},
+        contact: { id: 'c-l-1', phone: '9700000001', alternatePhone: null },
+        agent: { id: 'ag-2', user: { phone: '9988776611' } },
+      });
+
+      await clickToCallService.callModuleCase(
+        'LIFE',
+        'lc-1',
+        { target: 'AGENT' },
+        { id: 'user-1', userId: 'user-1', companyId: 'comp-1', role: 'BACK_OFFICE' } as any,
+      );
+      expect(exotelClient.connectCall).toHaveBeenCalledWith(
+        expect.objectContaining({ customerNumber: '9988776611' }),
+      );
+    });
+
+    it('callAgent dials registered agent phone for Back Office and forbids regular agents', async () => {
+      prisma.agent.findFirst.mockResolvedValue({
+        id: 'agent-profile-1',
+        user: { id: 'u-agent', phone: '9886343333' },
+      });
+      prisma.user.findUnique.mockResolvedValue({ phone: '+919876500001' });
+      prisma.callLog.create.mockResolvedValue({ id: 'call-log-a-1' });
+      prisma.callLog.update.mockResolvedValue({ id: 'call-log-a-1', providerCallSid: 'EXO-A-1', callStatus: 'queued' });
+      exotelClient.connectCall.mockResolvedValue({ callSid: 'EXO-A-1', status: 'queued' });
+
+      await clickToCallService.callAgent('agent-profile-1', {
+        id: 'user-bo',
+        userId: 'user-bo',
+        companyId: 'comp-1',
+        role: 'BACK_OFFICE',
+      } as any);
+
+      expect(exotelClient.connectCall).toHaveBeenCalledWith(
+        expect.objectContaining({
+          agentNumber: '+919876500001',
+          customerNumber: '9886343333',
+        }),
+      );
+
+      await expect(
+        clickToCallService.callAgent('agent-profile-1', {
+          id: 'user-agent',
+          userId: 'user-agent',
+          companyId: 'comp-1',
+          role: 'AGENT',
+        } as any),
+      ).rejects.toThrow(ForbiddenException);
     });
   });
 });

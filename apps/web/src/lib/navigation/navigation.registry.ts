@@ -96,6 +96,12 @@ export const BACK_OFFICE_NAVIGATION: NavigationItem[] = [
     ],
   },
   {
+    id: 'bo-user-management',
+    title: 'User Management',
+    href: '/workspace/operations/users',
+    icon: 'UserCheck',
+  },
+  {
     id: 'bo-customers',
     title: 'Customers',
     href: '/crm/customers',

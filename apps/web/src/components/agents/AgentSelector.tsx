@@ -3,6 +3,7 @@
 import React, { useState, useEffect, useRef, useMemo } from 'react';
 import { UserCheck, Shield, AlertCircle, Loader2, Search, X, ChevronDown, Check } from 'lucide-react';
 import { apiClient } from '../../lib/api-client';
+import { pickPreferredAgentCode } from './AgentCodeBadge';
 
 export interface AgentOption {
   id: string;
@@ -17,6 +18,7 @@ export interface AgentOption {
   isActive: boolean;
   user?: {
     id: string;
+    employeeCode?: string | null;
     firstName: string;
     lastName: string;
     email: string;
@@ -24,6 +26,25 @@ export interface AgentOption {
     collectContacts?: boolean;
   };
   collectContacts?: boolean;
+}
+
+function resolveOptionIdentity(agent?: AgentOption | null) {
+  const name = agent?.user
+    ? `${agent.user.firstName || ''} ${agent.user.lastName || ''}`.trim() || 'Agent'
+    : 'Direct / System Assigned';
+  if (!agent) {
+    return { name, code: null, codeSystem: null, badgeText: null };
+  }
+  const picked = pickPreferredAgentCode({
+    externalCodes: agent.externalCodes,
+    agentCode: agent.agentCode,
+    employeeCode: agent.user?.employeeCode,
+  });
+  const codeSystem = agent.agentCodeSystem || picked.codeSystem || null;
+  const badgeText = picked.code
+    ? `${codeSystem ? `${codeSystem}:` : ''}${picked.code}`
+    : null;
+  return { name, code: picked.code, codeSystem, badgeText };
 }
 
 interface Props {
@@ -142,6 +163,7 @@ export function AgentSelector({
         ? `${agent.user.firstName || ''} ${agent.user.lastName || ''}`.trim().toLowerCase()
         : '';
       const code = String(agent.agentCode || '').toLowerCase();
+      const employeeCode = String(agent.user?.employeeCode || '').toLowerCase();
       const codeSystem = String(agent.agentCodeSystem || '').toLowerCase();
       const phone = String(agent.user?.phone || '').toLowerCase();
       const email = String(agent.user?.email || '').toLowerCase();
@@ -151,6 +173,7 @@ export function AgentSelector({
       return (
         fullName.includes(term) ||
         code.includes(term) ||
+        employeeCode.includes(term) ||
         codeSystem.includes(term) ||
         phone.includes(term) ||
         email.includes(term) ||
@@ -160,6 +183,7 @@ export function AgentSelector({
   }, [activeAgents, searchQuery]);
 
   const selectedAgent = agents.find((a) => a.id === value);
+  const selectedIdentity = resolveOptionIdentity(selectedAgent);
 
   if (readOnly) {
     return (
@@ -171,13 +195,11 @@ export function AgentSelector({
         )}
         <div className="flex items-center gap-2 px-3 py-2 rounded-lg border border-border bg-muted/30 text-sm">
           <Shield className="h-4 w-4 text-primary shrink-0" />
-          <span className="font-mono font-bold text-xs bg-primary/10 text-primary px-2 py-0.5 rounded">
-            {selectedAgent?.agentCode || 'Client code not registered'}
+          <span className="font-mono font-bold text-xs bg-primary/10 text-primary px-2 py-0.5 rounded shrink-0">
+            {selectedIdentity.code || 'No code'}
           </span>
           <span className="text-foreground font-medium truncate">
-            {selectedAgent?.user
-              ? `${selectedAgent.user.firstName} ${selectedAgent.user.lastName}`
-              : 'Direct / System Assigned'}
+            {selectedIdentity.name}
           </span>
         </div>
       </div>
@@ -192,10 +214,8 @@ export function AgentSelector({
             {label} {required && <span className="text-rose-500">*</span>}
           </span>
           {selectedAgent && (
-            <span className="text-[10px] font-mono text-muted-foreground">
-              Client code: {selectedAgent.agentCode
-                ? `${selectedAgent.agentCodeSystem ? `${selectedAgent.agentCodeSystem}:` : ''}${selectedAgent.agentCode}`
-                : 'not registered'}
+            <span className="text-[10px] font-mono text-muted-foreground max-w-[180px] truncate">
+              {selectedIdentity.badgeText ? `Code: ${selectedIdentity.badgeText}` : selectedIdentity.name}
             </span>
           )}
         </label>
@@ -257,7 +277,7 @@ export function AgentSelector({
                     isDropdownOpen
                       ? searchQuery
                       : selectedAgent
-                        ? `[${selectedAgent.agentCodeSystem ? `${selectedAgent.agentCodeSystem}:` : ''}${selectedAgent.agentCode || 'No code'}] ${selectedAgent.user ? `${selectedAgent.user.firstName} ${selectedAgent.user.lastName}` : 'Agent'}${selectedAgent.user?.phone ? ` • ${selectedAgent.user.phone}` : ''}`
+                        ? `${selectedIdentity.badgeText ? `[${selectedIdentity.badgeText}] ` : ''}${selectedIdentity.name}${selectedAgent.user?.phone ? ` • ${selectedAgent.user.phone}` : ''}`
                         : searchQuery
                   }
                   onFocus={() => setIsDropdownOpen(true)}
@@ -325,11 +345,7 @@ export function AgentSelector({
                     </div>
                   ) : (
                     filteredAgents.map((agent) => {
-                      const name = agent.user
-                        ? `${agent.user.firstName} ${agent.user.lastName}`.trim()
-                        : 'Agent';
-                      const code = agent.agentCode || 'Client code not registered';
-                      const codeSystem = agent.agentCodeSystem;
+                      const identity = resolveOptionIdentity(agent);
                       const isSelected = agent.id === value;
                       return (
                         <button
@@ -338,8 +354,8 @@ export function AgentSelector({
                           onClick={() => {
                             onChange?.(
                               agent.id,
-                              agent.agentCode || '',
-                              agent.agentCodeSystem || undefined,
+                              identity.code || agent.agentCode || '',
+                              identity.codeSystem || undefined,
                             );
                             setSearchQuery('');
                             setIsDropdownOpen(false);
@@ -350,10 +366,12 @@ export function AgentSelector({
                         >
                           <div className="flex items-center gap-2 min-w-0">
                             <UserCheck className="h-3.5 w-3.5 shrink-0 text-muted-foreground" />
-                            <span className="font-mono text-[10px] px-1.5 py-0.5 rounded bg-muted text-muted-foreground shrink-0">
-                              {codeSystem ? `${codeSystem}:${code}` : code}
-                            </span>
-                            <span className="truncate">{name}</span>
+                            {identity.badgeText && (
+                              <span className="font-mono text-[10px] px-1.5 py-0.5 rounded bg-muted text-muted-foreground shrink-0">
+                                {identity.badgeText}
+                              </span>
+                            )}
+                            <span className="truncate">{identity.name}</span>
                             {agent.user?.phone && (
                               <span className="text-[11px] text-muted-foreground shrink-0">
                                 • {agent.user.phone}

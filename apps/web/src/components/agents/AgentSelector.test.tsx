@@ -64,4 +64,43 @@ describe('AgentSelector search filter', () => {
       expect(onChange).toHaveBeenCalledWith('agent-2', 'AG-202', 'POS');
     });
   });
+
+  it('displays employeeCode instead of missing client code when agentCode is null', async () => {
+    (apiClient.get as any).mockResolvedValue({
+      data: {
+        data: [
+          {
+            id: 'agent-3',
+            agentCode: null,
+            isActive: true,
+            user: {
+              id: 'u-3',
+              employeeCode: 'EMP-000016',
+              firstName: 'IGSK112',
+              lastName: 'RAHUL MALAGE',
+              email: 'rahul@example.com',
+              phone: '9880000000',
+            },
+          },
+        ],
+        meta: { total: 1 },
+      },
+    });
+
+    const onChange = vi.fn();
+    render(<AgentSelector value="" onChange={onChange} />);
+
+    const searchInput = await screen.findByLabelText('Search and select agent');
+    fireEvent.focus(searchInput);
+
+    expect(screen.getByText('EMP-000016')).toBeInTheDocument();
+    expect(screen.queryByText('Client code not registered')).not.toBeInTheDocument();
+
+    fireEvent.change(searchInput, { target: { value: 'EMP-000016' } });
+    fireEvent.click(screen.getByText('IGSK112 RAHUL MALAGE'));
+
+    await waitFor(() => {
+      expect(onChange).toHaveBeenCalledWith('agent-3', 'EMP-000016', undefined);
+    });
+  });
 });

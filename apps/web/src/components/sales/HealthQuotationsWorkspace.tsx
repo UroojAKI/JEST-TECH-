@@ -8,6 +8,7 @@ import { apiClient } from '../../lib/api-client';
 import { HeartPulse, Plus, Search, RefreshCw, Users, FileText, CheckCircle2, AlertCircle, X, Loader2, Car, Shield, Landmark, Building2, ChevronRight } from 'lucide-react';
 import { labelOf, PLAN_CATEGORIES, POLICY_FORMS } from '../health-quote/healthFormConfig';
 import { AgentCodeBadge, matchesAgentSearch } from '../agents/AgentCodeBadge';
+import { QuotationContactActions } from './QuotationContactActions';
 
 export function HealthQuotationsWorkspace() {
   const router = useRouter();
@@ -174,26 +175,30 @@ export function HealthQuotationsWorkspace() {
         <div className="space-y-6">
           {filteredCases.map((hc: any) => {
             const customerName = `${(hc.customerSnapshot as any)?.firstName || hc.contact?.firstName || ''} ${(hc.customerSnapshot as any)?.lastName ?? hc.contact?.lastName ?? ''}`.trim() || 'Prospect Customer';
-            const mobile = (hc.customerSnapshot as any)?.phone || hc.contact?.phone || 'No phone';
+            const mobile = (hc.customerSnapshot as any)?.phone || (hc.customerSnapshot as any)?.mobileNumber || hc.contact?.phone || 'No phone';
+            const altMobile = (hc.customerSnapshot as any)?.alternatePhone || (hc.customerSnapshot as any)?.alternateMobileNumber || hc.contact?.alternatePhone || '';
             const quotes = hc.quotations || [];
             return (
               <div key={hc.id} className="rounded-xl border bg-card p-5 space-y-4">
                 {/* Header matching Motor */}
                 <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between pb-3 border-b gap-3">
-                  <div>
+                  <div className="min-w-0 flex-1">
                     <div className="text-sm font-bold text-foreground flex items-center gap-2 flex-wrap">
-                      <span>{customerName}</span>
+                      <span className="truncate max-w-[200px]">{customerName}</span>
                       <span className="text-muted-foreground">|</span>
-                      <span className="font-mono text-xs font-black text-primary">{hc.caseCode}</span>
+                      <span className="font-mono text-xs font-black text-primary shrink-0">{hc.caseCode}</span>
                       <span className="text-muted-foreground">|</span>
-                      <span className="text-xs font-semibold text-muted-foreground">{labelOf(PLAN_CATEGORIES, hc.planCategory)}</span>
-                      <AgentCodeBadge record={hc} size="xs" />
+                      <span className="text-xs font-semibold text-muted-foreground shrink-0">{labelOf(PLAN_CATEGORIES, hc.planCategory)}</span>
+                      <div className="inline-flex items-center gap-2 shrink-0 whitespace-nowrap">
+                        <AgentCodeBadge record={hc} size="xs" />
+                        <QuotationContactActions record={hc} resourceType="HEALTH_CASE" />
+                      </div>
                     </div>
                     <div className="text-xs text-muted-foreground mt-0.5">
-                      {mobile} · {labelOf(POLICY_FORMS, hc.policyForm)} · {hc.members?.length || 0} member{(hc.members?.length || 0) === 1 ? '' : 's'} · {quotes.length} quote{quotes.length === 1 ? '' : 's'}
+                      {mobile}{altMobile && altMobile !== mobile ? ` / ${altMobile}` : ''} · {labelOf(POLICY_FORMS, hc.policyForm)} · {hc.members?.length || 0} member{(hc.members?.length || 0) === 1 ? '' : 's'} · {quotes.length} quote{quotes.length === 1 ? '' : 's'}
                     </div>
                   </div>
-                  <div className="flex flex-wrap items-center gap-2">
+                  <div className="flex flex-wrap items-center gap-2 shrink-0">
                     <button
                       type="button"
                       onClick={() => router.push(`/sales/health-quotations/${hc.id}`)}

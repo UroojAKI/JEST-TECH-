@@ -30,6 +30,8 @@ import { useInsurers } from '../../hooks/useInsurers';
 import { usePincodeLookup } from '../../hooks/usePincodeLookup';
 import { healthApiError, healthQuotationRepository } from '../../repositories/health-quotation.repository';
 import { AgentSelector } from '../agents/AgentSelector';
+import { formatAgentDisplayLabel, resolveAgentBadgeInfo } from '../agents/AgentCodeBadge';
+import { QuotationContactActions } from '../sales/QuotationContactActions';
 import {
   INDEMNITY_TYPE_OPTIONS,
   NOMINEE_RELATIONS,
@@ -252,8 +254,16 @@ export function HealthCaseWorkspace({ caseId }: { caseId: string }) {
             <p className="text-xs text-muted-foreground">
               {labelOf(PLAN_CATEGORIES, hc.planCategory)} • {labelOf(POLICY_FORMS, hc.policyForm)} • {`${(hc.customerSnapshot as any)?.firstName || hc.contact?.firstName || ''} ${(hc.customerSnapshot as any)?.lastName ?? hc.contact?.lastName ?? ''}`.trim()}
               {hc.lead ? ` • ${hc.lead.leadCode}` : ''}
-              {hc.agent ? ` • Agent: ${hc.agent?.user ? `${hc.agent.user.firstName} ${hc.agent.user.lastName}` : hc.agent?.agentCode || 'Assigned'}` : ''}
+              {hc.agent
+                ? ` • Agent: ${(() => {
+                    const info = resolveAgentBadgeInfo({ agent: hc.agent as any });
+                    return formatAgentDisplayLabel(info.agentName, info.code) || 'Assigned';
+                  })()}`
+                : ''}
             </p>
+            <div className="mt-2">
+              <QuotationContactActions record={hc} resourceType="HEALTH_CASE" />
+            </div>
           </div>
         </div>
         <div className="flex items-center gap-2">
@@ -405,7 +415,10 @@ export function HealthCaseWorkspace({ caseId }: { caseId: string }) {
               {hc.contact?.email && <span>✉️ {hc.contact.email}</span>}
               {hc.agent && (
                 <span className="font-semibold text-primary">
-                  👤 Agent: {hc.agent?.user ? `${hc.agent.user.firstName} ${hc.agent.user.lastName}` : hc.agent?.agentCode || 'Assigned'}
+                  👤 Agent: {(() => {
+                    const info = resolveAgentBadgeInfo({ agent: hc.agent as any });
+                    return formatAgentDisplayLabel(info.agentName, info.code) || 'Assigned';
+                  })()}
                 </span>
               )}
             </div>

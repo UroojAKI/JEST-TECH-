@@ -62,6 +62,9 @@ describe('AgentsService', () => {
       motorQuotation: {
         findMany: jest.fn(),
       },
+      quotation: {
+        count: jest.fn(),
+      },
     };
 
     const module: TestingModule = await Test.createTestingModule({
@@ -129,6 +132,21 @@ describe('AgentsService', () => {
           }),
         }),
       );
+    });
+
+    it('returns live Quotation and Lead counts instead of legacy 0 MotorQuotation count', async () => {
+      prisma.agent.findMany.mockResolvedValue([{ ...mockAgent, _count: { leads: 0, quotations: 0 } }]);
+      prisma.agent.count.mockResolvedValue(1);
+      prisma.lead.count.mockResolvedValueOnce(14);
+      prisma.quotation.count.mockResolvedValueOnce(27);
+
+      const result = await service.findAll({ page: 1, limit: 10 }, {
+        id: 'bo-1',
+        role: RoleType.BACK_OFFICE,
+      } as any);
+
+      expect(result.data[0]._count.leads).toBe(14);
+      expect(result.data[0]._count.quotations).toBe(27);
     });
   });
 
