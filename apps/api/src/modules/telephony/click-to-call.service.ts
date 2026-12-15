@@ -399,6 +399,31 @@ export class ClickToCallService {
     );
   }
 
+  /**
+   * Call button on a team member (Team & Users page): rings the caller's own
+   * phone, then the team member's. Admin and back office only, same company.
+   */
+  async callUser(targetUserId: string, user: Caller) {
+    if (!this.seesWholeCompany(user)) {
+      throw new ForbiddenException('Only admin or back office can call team members');
+    }
+    if (targetUserId === user.id) {
+      throw new BadRequestException('You cannot call yourself');
+    }
+    const companyId = this.companyOf(user);
+    const target = await this.prisma.user.findFirst({
+      where: { id: targetUserId, companyId, deletedAt: null },
+      select: { phone: true },
+    });
+    if (!target) {
+      throw new NotFoundException('User not found');
+    }
+    if (!target.phone?.trim()) {
+      throw new BadRequestException('This team member has no phone number yet');
+    }
+    return this.startCall({ customerNumber: target.phone }, user);
+  }
+
   /** Rings the agent's phone, then connects the customer, and logs the call */
   private async startCall(target: CallTarget, user: Caller) {
     const customerNumber = target.customerNumber?.trim();

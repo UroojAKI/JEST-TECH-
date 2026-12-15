@@ -112,6 +112,20 @@ export function CallHistoryPanel({ leadId }: { leadId: string }) {
   );
 }
 
+/** A person on a call: their name with the number beside it, or just the number */
+function Person({ name, number, fallback }: { name: string | null; number: string | null; fallback: string }) {
+  if (name) {
+    return (
+      <>
+        <span className="font-semibold text-foreground">{name}</span>
+        {number && <span className="text-muted-foreground"> ({number})</span>}
+      </>
+    );
+  }
+  if (number) return <span className="font-semibold text-foreground">{number}</span>;
+  return <span className="italic">{fallback}</span>;
+}
+
 /** IVR menu keys, as the caller hears them */
 const IVR_KEY_LABELS: Record<string, string> = {
   '1': 'Renewal',
@@ -160,20 +174,29 @@ export function CallRow({ call, lead }: { call: CallHistoryItem; lead?: CallLogL
               <span className="text-xs text-muted-foreground">· {formatDuration(call.durationSeconds)}</span>
             )}
           </div>
-          <p className="text-[11px] text-muted-foreground truncate">
+          {/* Who called whom: "Hanumant → Urooj" (caller first) */}
+          <p className="text-xs text-muted-foreground">
             {isIncoming ? (
               <>
-                From {call.fromNumber || 'unknown number'}
-                {call.agentName !== 'No agent' ? ` → ${call.agentName}` : ''}
-                {call.ivrOption ? ` · pressed ${call.ivrOption}${ivrLabel ? ` (${ivrLabel})` : ''}` : ''}
+                <Person name={call.customerName} number={call.customerNumber} fallback="Unknown number" />
+                {' → '}
+                <Person
+                  name={call.agentName}
+                  number={call.agentNumber}
+                  fallback={call.callOutcome === 'CONNECTED' ? 'Agent' : 'Nobody answered'}
+                />
               </>
             ) : (
               <>
-                {call.agentName}
-                {call.toNumber ? ` → ${call.toNumber}` : ''}
+                <Person name={call.agentName} number={call.agentNumber} fallback="Agent" />
+                {' → '}
+                <Person name={call.customerName} number={call.customerNumber} fallback="Unknown number" />
               </>
             )}
-            {call.provider === 'EXOTEL' ? ' · via Exotel' : ' · logged manually'}
+          </p>
+          <p className="text-[11px] text-muted-foreground truncate">
+            {call.ivrOption ? `Pressed ${call.ivrOption}${ivrLabel ? ` (${ivrLabel}) · ` : ' · '}` : ''}
+            {call.provider === 'EXOTEL' ? 'via Exotel' : 'logged manually'}
           </p>
           {lead !== undefined && (
             <p className="text-[11px]">

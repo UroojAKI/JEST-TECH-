@@ -5,6 +5,7 @@ import Link from 'next/link';
 import { AppShell } from '../../../components/layout/app-shell';
 import { Users, Plus, Key, Lock, Unlock, Search, Loader2, CheckCircle2, Copy, Eye, Phone, ChevronLeft, ChevronRight } from 'lucide-react';
 import { StatusBadge } from '../../../components/ui/status-badge';
+import { ClickToCallButton } from '../../../components/telephony/ClickToCallButton';
 import { toast } from 'sonner';
 import { useAdminUsers } from '../../../hooks/useAdmin';
 import { adminRepository } from '../../../repositories/admin.repository';
@@ -379,6 +380,22 @@ export default function UserManagementPage() {
                   onChange={(e) => setNewEmail(e.target.value)}
                   className="w-full p-2.5 rounded-lg border bg-background text-foreground text-xs focus:ring-1 focus:ring-primary"
                 />
+                {!invitationMode && (
+                  <>
+                    <label className="font-bold text-muted-foreground block mb-1 mt-3">
+                      Mobile Phone <span className="font-normal text-[10px] text-muted-foreground/80">(click-to-call rings this number)</span>
+                    </label>
+                    <input
+                      type="tel"
+                      inputMode="tel"
+                      maxLength={20}
+                      placeholder="e.g. 9876543210"
+                      value={newPhone}
+                      onChange={(e) => setNewPhone(e.target.value)}
+                      className="w-full p-2.5 rounded-lg border bg-background text-foreground text-xs focus:ring-1 focus:ring-primary"
+                    />
+                  </>
+                )}
               </div>
               <div>
                 <label className="font-bold text-muted-foreground block mb-1">
@@ -600,6 +617,17 @@ export default function UserManagementPage() {
                 <td className="p-3 text-muted-foreground font-mono text-[11px]">{u.lastLoginAt || 'Never'}</td>
                 <td className="p-3 text-right">
                   <div className="flex items-center justify-end space-x-1">
+                    {/* Call this team member: your phone rings first (needs both phone numbers) */}
+                    {(u as { phone?: string | null }).phone ? (
+                      <ClickToCallButton target="user" id={u.id} compact />
+                    ) : (
+                      <span
+                        className="px-2 py-1 text-[10px] text-muted-foreground"
+                        title="Add a mobile number on this user's page (eye icon) to call them"
+                      >
+                        No phone
+                      </span>
+                    )}
                     <Link
                       href={`/admin/users/${u.id}`}
                       className="p-1.5 rounded border bg-background hover:bg-accent text-foreground"

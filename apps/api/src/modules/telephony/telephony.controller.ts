@@ -1,4 +1,14 @@
-import { Body, Controller, Get, Param, Post, Query, Res, UseGuards } from '@nestjs/common';
+import {
+  Body,
+  Controller,
+  ForbiddenException,
+  Get,
+  Param,
+  Post,
+  Query,
+  Res,
+  UseGuards,
+} from '@nestjs/common';
 import { ApiBearerAuth, ApiOperation, ApiTags } from '@nestjs/swagger';
 import type { Response } from 'express';
 import { RoleType } from '@prisma/client';
@@ -13,6 +23,10 @@ import { ClickToCallService } from './click-to-call.service';
 import { CallHistoryService } from './call-history.service';
 import { IncomingCallService } from './incoming-call.service';
 import { CallQuotationDto } from './dto/call-quotation.dto';
+import { ExotelCallSyncService } from './exotel-call-sync.service';
+
+/** "Sync from Exotel" copies the last 7 days */
+const MANUAL_SYNC_MS = 7 * 24 * 60 * 60 * 1000;
 
 @ApiTags('Telephony')
 @ApiBearerAuth()
@@ -24,6 +38,7 @@ export class TelephonyController {
     private readonly clickToCall: ClickToCallService,
     private readonly callHistory: CallHistoryService,
     private readonly incoming: IncomingCallService,
+    private readonly exotelSync: ExotelCallSyncService,
   ) {}
 
   @Post('leads/:leadId/call')
@@ -124,6 +139,17 @@ export class TelephonyController {
     return this.clickToCall.callAgent(agentId, user);
   }
 
+  @Post('users/:userId/call')
+  @ApiOperation({
+    summary: 'Click-to-call a team member (admin / back office, same company)',
+  })
+  callUser(
+    @Param('userId', ParseUUIDPipe) userId: string,
+    @CurrentUser() user: RequestUser,
+  ) {
+    return this.clickToCall.callUser(userId, user);
+  }
+
   @Get('leads/:leadId/calls')
   @ApiOperation({ summary: 'Call history for a lead, newest first' })
   listLeadCalls(
@@ -138,19 +164,49 @@ export class TelephonyController {
     summary:
       'Call Logs: all calls the user may see (admin/back office: whole company; agent: own)',
   })
-  listCalls(
+  async listCalls(
     @CurrentUser() user: RequestUser,
     @Query('type') type?: string,
     @Query('result') result?: string,
     @Query('phone') phone?: string,
     @Query('page') page?: string,
+    @Query('from') from?: string,
+    @Query('to') to?: string,
+    @Query('agentId') agentId?: string,
+    @Query('caller') caller?: string,
   ) {
-    return this.callHistory.listCalls(user, {
+    const list = await this.callHistory.listCalls(user, {
       type,
       result,
       phone,
+      from,
+      to,
+      agentId,
+      caller,
       page: page ? Number(page) : 1,
     });
+    return { ...list, lastSyncedAt: this.exotelSync.getLastSyncedAt() };
+  }
+
+  @Get('calls/agents')
+  @ApiOperation({ summary: 'Team members for the Call Logs "Agent" filter' })
+  listCallAgents(@CurrentUser() user: RequestUser) {
+    return this.callHistory.listCallAgents(user);
+  }
+
+  @Post('calls/sync')
+  @ApiOperation({
+    summary:
+      'Copy the last 7 days of calls from Exotel into Call Logs (admin / back office)',
+  })
+  async syncCalls(@CurrentUser() user: RequestUser) {
+    // The class allows any role, so the role is checked here
+    const roles = user.roles?.length ? user.roles : [user.role];
+    if (!roles.includes(RoleType.ADMIN) && !roles.includes(RoleType.BACK_OFFICE)) {
+      throw new ForbiddenException('Only admin or back office can sync calls from Exotel');
+    }
+    const result = await this.exotelSync.sync(MANUAL_SYNC_MS);
+    return { ...result, lastSyncedAt: this.exotelSync.getLastSyncedAt() };
   }
 
   @Get('incoming/active')
