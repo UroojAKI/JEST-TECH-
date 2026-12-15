@@ -23,6 +23,8 @@ import {
   ShieldCheck,
   Shield,
   Layers,
+  ChevronLeft,
+  ChevronRight,
 } from 'lucide-react';
 import Link from 'next/link';
 import { policiesRepository } from '../../repositories/policies.repository';
@@ -35,6 +37,8 @@ export default function RenewalsWorkspacePage() {
     'ALL' | 'DUE_TODAY' | '7_DAYS' | '15_DAYS' | '30_DAYS' | 'GT_30' | 'OVERDUE' | 'ESCALATED' | 'CRITICAL' | 'HIGH' | 'MEDIUM' | 'LOW'
   >('ALL');
   const [productFilter, setProductFilter] = useState<'ALL' | 'MOTOR' | 'HEALTH' | 'LIFE'>('ALL');
+  const [page, setPage] = useState(1);
+  const pageSize = 25;
   const [search, setSearch] = useState('');
   const [debouncedSearch, setDebouncedSearch] = useState('');
   const [remindingId, setRemindingId] = useState<string | null>(null);
@@ -44,6 +48,10 @@ export default function RenewalsWorkspacePage() {
     const timer = setTimeout(() => setDebouncedSearch(search), 300);
     return () => clearTimeout(timer);
   }, [search]);
+
+  useEffect(() => {
+    setPage(1);
+  }, [urgencyFilter, productFilter, debouncedSearch]);
 
   // Fetch Live Telemetry KPIs
   const { data: kpis = {}, isLoading: isKpisLoading } = useQuery({
@@ -104,15 +112,18 @@ export default function RenewalsWorkspacePage() {
     return false;
   };
 
-  // Fetch Authoritative Renewal Queue
-  const { data: queueResponse = { data: [], summary: {} }, isLoading: isQueueLoading, isError: isQueueError, refetch } = useQuery({
-    queryKey: ['renewals-queue', urgencyFilter, debouncedSearch],
+  // Fetch Authoritative Renewal Queue (paginated with full backend counts)
+  const { data: queueResponse = { data: [], meta: { page: 1, limit: 25, total: 0, totalPages: 1 }, summary: {} }, isLoading: isQueueLoading, isError: isQueueError, refetch } = useQuery({
+    queryKey: ['renewals-queue', urgencyFilter, productFilter, debouncedSearch, page],
     queryFn: () =>
       policiesRepository.getRenewalQueue({
         urgency: urgencyFilter,
+        productType: productFilter,
         search: debouncedSearch,
-        limit: 100,
+        page,
+        limit: pageSize,
       }),
+    placeholderData: (prev) => prev,
   });
 
   const queueItems = useMemo(() => {
@@ -158,9 +169,22 @@ export default function RenewalsWorkspacePage() {
   }, [queueItems, motorQueueItems, healthQueueItems, lifeQueueItems, productFilter]);
 
   const summary = queueResponse.summary || {};
+  const meta = queueResponse.meta || {
+    page,
+    limit: pageSize,
+    total: displayedItems.length,
+    totalPages: 1,
+  };
+  const currentPage = Number(meta.page) || page;
+  const totalPages = Math.max(1, Number(meta.totalPages) || 1);
+  const activeTabTotal = Number(meta.total ?? displayedItems.length);
+  const allRenewalsCount = Number(summary.totalExpiring ?? meta.total ?? queueItems.length);
+  const motorRenewalsCount = Number(summary.motorCount ?? motorQueueItems.length);
+  const healthRenewalsCount = Number(summary.healthCount ?? healthQueueItems.length);
+  const lifeRenewalsCount = Number(summary.lifeCount ?? lifeQueueItems.length);
 
   const dueTodayTotal = useMemo(() => {
-    if (urgencyFilter === 'DUE_TODAY') return queueItems.length;
+    if (urgencyFilter === 'DUE_TODAY') return Number(meta.total ?? queueItems.length);
     const rawList = queueResponse.data || [];
     const fromList = rawList.filter((item: any) => {
       const days = item.daysRemaining ?? 0;
@@ -329,7 +353,7 @@ export default function RenewalsWorkspacePage() {
               }`}
             >
               <Layers className="h-3.5 w-3.5" />
-              <span>All Renewals ({queueItems.length})</span>
+              <span>All Renewals ({allRenewalsCount})</span>
             </button>
             <button
               onClick={() => setProductFilter('MOTOR')}
@@ -340,7 +364,7 @@ export default function RenewalsWorkspacePage() {
               }`}
             >
               <Car className="h-3.5 w-3.5" />
-              <span>Motor Renewals ({motorQueueItems.length})</span>
+              <span>Motor Renewals ({motorRenewalsCount})</span>
             </button>
             <button
               onClick={() => setProductFilter('HEALTH')}
@@ -351,7 +375,7 @@ export default function RenewalsWorkspacePage() {
               }`}
             >
               <HeartPulse className="h-3.5 w-3.5" />
-              <span>Health Renewals ({healthQueueItems.length})</span>
+              <span>Health Renewals ({healthRenewalsCount})</span>
             </button>
             <button
               onClick={() => setProductFilter('LIFE')}
@@ -362,10 +386,10 @@ export default function RenewalsWorkspacePage() {
               }`}
             >
               <Shield className="h-3.5 w-3.5" />
-              <span>Life Renewals ({lifeQueueItems.length})</span>
+              <span>Life Renewals ({lifeRenewalsCount})</span>
             </button>
           </div>
-          <span className="text-xs font-bold text-muted-foreground">{displayedItems.length} Policies</span>
+          <span className="text-xs font-bold text-muted-foreground">{activeTabTotal} Policies</span>
         </div>
 
         {/* Renewal Worklist Table */}
@@ -380,7 +404,7 @@ export default function RenewalsWorkspacePage() {
                     ? 'Expiring Health Policies Queue (Portability & Waiting Period Continuity)'
                     : 'Expiring Policies Queue (Multi-line Motor, Health & Life)'}
             </span>
-            <span className="text-[11px] text-muted-foreground font-semibold">{displayedItems.length} Policies</span>
+            <span className="text-[11px] text-muted-foreground font-semibold">{activeTabTotal} Policies</span>
           </div>
 
           <div className="overflow-x-auto">
@@ -431,7 +455,7 @@ export default function RenewalsWorkspacePage() {
                     const isLife = isLifeItem(item);
                     const isHealth = isHealthItem(item);
                     const matchedPolicy = policyMap.get(item.id) || policyMap.get(item.policyNumber);
-                    const membersCount = matchedPolicy?.members?.length || 1;
+                    const membersCount = item.membersCount ?? matchedPolicy?.members?.length ?? 1;
 
                     return (
                       <tr key={item.id} className="hover:bg-muted/20 transition">
@@ -634,6 +658,38 @@ export default function RenewalsWorkspacePage() {
               </tbody>
             </table>
           </div>
+
+          {activeTabTotal > 0 && (
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-t px-5 py-3 text-xs text-muted-foreground bg-muted/10">
+              <div>
+                Showing {(currentPage - 1) * pageSize + 1} to{' '}
+                {Math.min(currentPage * pageSize, activeTabTotal)} of {activeTabTotal} policies
+              </div>
+              <div className="flex items-center gap-1.5">
+                <button
+                  type="button"
+                  disabled={currentPage <= 1 || isQueueLoading}
+                  onClick={() => setPage((p) => Math.max(1, p - 1))}
+                  className="inline-flex items-center gap-1 rounded-md border px-2.5 py-1 bg-card hover:bg-muted disabled:opacity-40 cursor-pointer"
+                >
+                  <ChevronLeft className="h-3.5 w-3.5" />
+                  <span>Prev</span>
+                </button>
+                <span className="px-2 font-semibold text-foreground">
+                  Page {currentPage} of {totalPages}
+                </span>
+                <button
+                  type="button"
+                  disabled={currentPage >= totalPages || isQueueLoading}
+                  onClick={() => setPage((p) => Math.min(totalPages, p + 1))}
+                  className="inline-flex items-center gap-1 rounded-md border px-2.5 py-1 bg-card hover:bg-muted disabled:opacity-40 cursor-pointer"
+                >
+                  <span>Next</span>
+                  <ChevronRight className="h-3.5 w-3.5" />
+                </button>
+              </div>
+            </div>
+          )}
         </div>
       </div>
     </AppShell>

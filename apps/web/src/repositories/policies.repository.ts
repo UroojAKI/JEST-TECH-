@@ -146,7 +146,7 @@ export const policiesRepository = {
     return response.data;
   },
 
-  async getRenewalQueue(params?: { search?: string; urgency?: string; page?: number; limit?: number }): Promise<any> {
+  async getRenewalQueue(params?: { search?: string; urgency?: string; productType?: 'ALL' | 'MOTOR' | 'HEALTH' | 'LIFE'; page?: number; limit?: number }): Promise<any> {
     const response = await apiClient.get('/policies/renewals/queue', { params });
     return response.data;
   },

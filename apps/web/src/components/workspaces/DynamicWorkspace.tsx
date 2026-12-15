@@ -12,7 +12,7 @@ import {
   RefreshCw, AlertTriangle, BarChart3,
   Clock, CheckCircle, Phone, Target, Activity, UserCheck,
   Plus, Copy, Car, ShieldCheck, AlertCircle, FileCheck,
-  Layers, ChevronRight, Eye, Calendar, Sparkles,
+  Layers, ChevronLeft, ChevronRight, Eye, Calendar, Sparkles,
   HeartPulse, Search, ArrowRight
 } from 'lucide-react';
 
@@ -98,7 +98,13 @@ export function DynamicWorkspace({ roleLabel, roleIcon, fallbackRole, customCont
   const [renewalProductFilter, setRenewalProductFilter] = useState<'ALL' | 'MOTOR' | 'HEALTH' | 'LIFE'>('ALL');
   const [renewalSearch, setRenewalSearch] = useState('');
   const [renewalUrgencyFilter, setRenewalUrgencyFilter] = useState<'ALL' | '7_DAYS' | '15_DAYS' | '30_DAYS' | 'EXPIRED'>('ALL');
+  const [renewalPage, setRenewalPage] = useState(1);
+  const renewalPageSize = 50;
   const [overviewPolicyFilter, setOverviewPolicyFilter] = useState<'ALL' | 'MOTOR' | 'HEALTH' | 'LIFE'>('ALL');
+
+  React.useEffect(() => {
+    setRenewalPage(1);
+  }, [renewalProductFilter, renewalUrgencyFilter, renewalSearch]);
 
   // Modals state
   const [isWizardOpen, setIsWizardOpen] = useState(false);
@@ -217,16 +223,32 @@ export function DynamicWorkspace({ roleLabel, roleIcon, fallbackRole, customCont
   });
   const quotations: SavedMotorQuote[] = Array.isArray(quotationsData) ? quotationsData : [];
 
-  // 6. Renewals (Multi-line Motor & Health Queue)
-  const { data: renewalsData = [] } = useQuery({
-    queryKey: ['workspace-renewals-queue'],
+  // 6. Renewals (Multi-line Motor, Health & Life Queue — paginated)
+  const { data: renewalsResponse = { items: [], meta: { page: 1, limit: 50, total: 0, totalPages: 1 }, summary: {} }, isLoading: renewalsLoading } = useQuery({
+    queryKey: ['workspace-renewals-queue', renewalPage, renewalProductFilter, renewalUrgencyFilter, renewalSearch],
     queryFn: async () => {
-      const res = await apiClient.get('/policies/renewals/queue', { params: { limit: 100 } });
+      const res = await apiClient.get('/policies/renewals/queue', {
+        params: {
+          page: renewalPage,
+          limit: renewalPageSize,
+          ...(renewalProductFilter !== 'ALL' ? { productType: renewalProductFilter } : {}),
+          ...(renewalUrgencyFilter !== 'ALL' ? { urgency: renewalUrgencyFilter } : {}),
+          ...(renewalSearch.trim() ? { search: renewalSearch.trim() } : {}),
+        },
+      });
       const items = res.data?.data || res.data?.items || (Array.isArray(res.data) ? res.data : []);
-      return Array.isArray(items) ? items : [];
+      return {
+        items: Array.isArray(items) ? items : [],
+        meta: res.data?.meta || { page: renewalPage, limit: renewalPageSize, total: Array.isArray(items) ? items.length : 0, totalPages: 1 },
+        summary: res.data?.summary || {},
+      };
     },
     staleTime: 60 * 1000,
+    placeholderData: (prev) => prev,
   });
+  const renewalsData = renewalsResponse.items;
+  const renewalMeta = renewalsResponse.meta;
+  const renewalSummary = renewalsResponse.summary;
   const renewals = useMemo(() => {
     const list = Array.isArray(renewalsData) ? [...renewalsData] : [];
     return list.sort((a: any, b: any) => (a.daysRemaining ?? 0) - (b.daysRemaining ?? 0));
@@ -1272,6 +1294,39 @@ export function DynamicWorkspace({ roleLabel, roleIcon, fallbackRole, customCont
               </div>
             </div>
           )}
+
+          {Number(renewalMeta?.total ?? 0) > 0 && (
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 rounded-2xl border bg-card px-5 py-3 text-xs text-muted-foreground">
+              <div>
+                Showing {((Number(renewalMeta?.page) || renewalPage) - 1) * renewalPageSize + 1} to{' '}
+                {Math.min((Number(renewalMeta?.page) || renewalPage) * renewalPageSize, Number(renewalMeta?.total ?? 0))} of{' '}
+                {Number(renewalMeta?.total ?? 0)} policies
+              </div>
+              <div className="flex items-center gap-1.5">
+                <button
+                  type="button"
+                  disabled={renewalPage <= 1 || renewalsLoading}
+                  onClick={() => setRenewalPage((p) => Math.max(1, p - 1))}
+                  className="inline-flex items-center gap-1 rounded-md border px-2.5 py-1 bg-background hover:bg-muted disabled:opacity-40 cursor-pointer"
+                >
+                  <ChevronLeft className="h-3.5 w-3.5" />
+                  <span>Prev</span>
+                </button>
+                <span className="px-2 font-semibold text-foreground">
+                  Page {Number(renewalMeta?.page) || renewalPage} of {Math.max(1, Number(renewalMeta?.totalPages) || 1)}
+                </span>
+                <button
+                  type="button"
+                  disabled={renewalPage >= Math.max(1, Number(renewalMeta?.totalPages) || 1) || renewalsLoading}
+                  onClick={() => setRenewalPage((p) => Math.min(Math.max(1, Number(renewalMeta?.totalPages) || 1), p + 1))}
+                  className="inline-flex items-center gap-1 rounded-md border px-2.5 py-1 bg-background hover:bg-muted disabled:opacity-40 cursor-pointer"
+                >
+                  <span>Next</span>
+                  <ChevronRight className="h-3.5 w-3.5" />
+                </button>
+              </div>
+            </div>
+          )}
         </div>
       )}
 
@@ -1317,7 +1372,7 @@ export function DynamicWorkspace({ roleLabel, roleIcon, fallbackRole, customCont
                   }`}
                 >
                   <Layers className="h-3.5 w-3.5" />
-                  <span>All Renewals ({renewals.length})</span>
+                  <span>All Renewals ({renewalSummary?.totalExpiring ?? renewalMeta?.total ?? renewals.length})</span>
                 </button>
                 <button
                   onClick={() => setRenewalProductFilter('MOTOR')}
@@ -1328,7 +1383,7 @@ export function DynamicWorkspace({ roleLabel, roleIcon, fallbackRole, customCont
                   }`}
                 >
                   <Car className="h-3.5 w-3.5" />
-                  <span>Motor Renewals ({motorRenewals.length})</span>
+                  <span>Motor Renewals ({renewalSummary?.motorCount ?? motorRenewals.length})</span>
                 </button>
                 <button
                   onClick={() => setRenewalProductFilter('HEALTH')}
@@ -1339,7 +1394,7 @@ export function DynamicWorkspace({ roleLabel, roleIcon, fallbackRole, customCont
                   }`}
                 >
                   <HeartPulse className="h-3.5 w-3.5" />
-                  <span>Health Renewals ({healthRenewals.length})</span>
+                  <span>Health Renewals ({renewalSummary?.healthCount ?? healthRenewals.length})</span>
                 </button>
                 <button
                   onClick={() => setRenewalProductFilter('LIFE')}
@@ -1350,7 +1405,7 @@ export function DynamicWorkspace({ roleLabel, roleIcon, fallbackRole, customCont
                   }`}
                 >
                   <Shield className="h-3.5 w-3.5" />
-                  <span>Life Renewals ({lifeRenewals.length})</span>
+                  <span>Life Renewals ({renewalSummary?.lifeCount ?? lifeRenewals.length})</span>
                 </button>
               </div>
 
@@ -1402,7 +1457,7 @@ export function DynamicWorkspace({ roleLabel, roleIcon, fallbackRole, customCont
                 </div>
                 <div>
                   <div className="text-[10px] uppercase font-bold text-muted-foreground">Motor Retention Desk</div>
-                  <div className="text-lg font-black text-foreground mt-0.5">{motorRenewals.length} Expiring Motor Policies</div>
+                  <div className="text-lg font-black text-foreground mt-0.5">{renewalSummary?.motorCount ?? motorRenewals.length} Expiring Motor Policies</div>
                   <div className="text-xs text-muted-foreground font-medium">
                     Est. GWP: ₹{totalMotorRenewalPremium.toLocaleString('en-IN')} • NCB Roll-over Pipeline
                   </div>
@@ -1426,7 +1481,7 @@ export function DynamicWorkspace({ roleLabel, roleIcon, fallbackRole, customCont
                 </div>
                 <div>
                   <div className="text-[10px] uppercase font-bold text-muted-foreground">Health Retention & Portability</div>
-                  <div className="text-lg font-black text-foreground mt-0.5">{healthRenewals.length} Expiring Health Policies</div>
+                  <div className="text-lg font-black text-foreground mt-0.5">{renewalSummary?.healthCount ?? healthRenewals.length} Expiring Health Policies</div>
                   <div className="text-xs text-muted-foreground font-medium">
                     Est. GWP: ₹{totalHealthRenewalPremium.toLocaleString('en-IN')} • Waiting Period Continuity
                   </div>
@@ -1450,7 +1505,7 @@ export function DynamicWorkspace({ roleLabel, roleIcon, fallbackRole, customCont
                 </div>
                 <div>
                   <div className="text-[10px] uppercase font-bold text-muted-foreground">Life Renewal & Continuity</div>
-                  <div className="text-lg font-black text-foreground mt-0.5">{lifeRenewals.length} Expiring Life Policies</div>
+                  <div className="text-lg font-black text-foreground mt-0.5">{renewalSummary?.lifeCount ?? lifeRenewals.length} Expiring Life Policies</div>
                   <div className="text-xs text-muted-foreground font-medium">
                     Est. GWP: ₹{totalLifeRenewalPremium.toLocaleString('en-IN')} • 30-Day Grace Protection
                   </div>
@@ -1773,6 +1828,39 @@ export function DynamicWorkspace({ roleLabel, roleIcon, fallbackRole, customCont
                     </tbody>
                   </table>
                 </div>
+              </div>
+            </div>
+          )}
+
+          {Number(renewalMeta?.total ?? 0) > 0 && (
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 rounded-2xl border bg-card px-5 py-3 text-xs text-muted-foreground">
+              <div>
+                Showing {((Number(renewalMeta?.page) || renewalPage) - 1) * renewalPageSize + 1} to{' '}
+                {Math.min((Number(renewalMeta?.page) || renewalPage) * renewalPageSize, Number(renewalMeta?.total ?? 0))} of{' '}
+                {Number(renewalMeta?.total ?? 0)} policies
+              </div>
+              <div className="flex items-center gap-1.5">
+                <button
+                  type="button"
+                  disabled={renewalPage <= 1 || renewalsLoading}
+                  onClick={() => setRenewalPage((p) => Math.max(1, p - 1))}
+                  className="inline-flex items-center gap-1 rounded-md border px-2.5 py-1 bg-background hover:bg-muted disabled:opacity-40 cursor-pointer"
+                >
+                  <ChevronLeft className="h-3.5 w-3.5" />
+                  <span>Prev</span>
+                </button>
+                <span className="px-2 font-semibold text-foreground">
+                  Page {Number(renewalMeta?.page) || renewalPage} of {Math.max(1, Number(renewalMeta?.totalPages) || 1)}
+                </span>
+                <button
+                  type="button"
+                  disabled={renewalPage >= Math.max(1, Number(renewalMeta?.totalPages) || 1) || renewalsLoading}
+                  onClick={() => setRenewalPage((p) => Math.min(Math.max(1, Number(renewalMeta?.totalPages) || 1), p + 1))}
+                  className="inline-flex items-center gap-1 rounded-md border px-2.5 py-1 bg-background hover:bg-muted disabled:opacity-40 cursor-pointer"
+                >
+                  <span>Next</span>
+                  <ChevronRight className="h-3.5 w-3.5" />
+                </button>
               </div>
             </div>
           )}

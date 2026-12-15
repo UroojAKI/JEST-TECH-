@@ -292,6 +292,7 @@ export class PoliciesController {
   async getRenewalQueue(
     @Query('search') search?: string,
     @Query('urgency') urgency?: string,
+    @Query('productType') productType?: string,
     @Query('page') page?: string,
     @Query('limit') limit?: string,
     @CurrentUser() user?: RequestUser,
@@ -300,6 +301,7 @@ export class PoliciesController {
     return this.renewalEngineService.getRenewalQueue(user, {
       search,
       urgency,
+      productType,
       page: page ? parseInt(page) : undefined,
       limit: limit ? parseInt(limit) : undefined,
     });
