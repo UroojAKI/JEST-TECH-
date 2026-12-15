@@ -13,7 +13,6 @@ import {
   AlertTriangle,
   Clock,
   ArrowRight,
-  Send,
   ShieldAlert,
   Loader2,
   TrendingUp,
@@ -30,6 +29,7 @@ import Link from 'next/link';
 import { policiesRepository } from '../../repositories/policies.repository';
 import { apiClient } from '../../lib/api-client';
 import { buildRenewalUrl, buildHealthRenewalUrl, buildLifeRenewalUrl } from '../../lib/renewal-url';
+import { QuotationContactActions } from '../../components/sales/QuotationContactActions';
 
 export default function RenewalsWorkspacePage() {
   const queryClient = useQueryClient();
@@ -41,7 +41,6 @@ export default function RenewalsWorkspacePage() {
   const pageSize = 25;
   const [search, setSearch] = useState('');
   const [debouncedSearch, setDebouncedSearch] = useState('');
-  const [remindingId, setRemindingId] = useState<string | null>(null);
   const [escalatingId, setEscalatingId] = useState<string | null>(null);
 
   useEffect(() => {
@@ -202,18 +201,6 @@ export default function RenewalsWorkspacePage() {
     }).length;
     return fromList || summary.dueTodayCount || kpis.dueToday || 0;
   }, [queueResponse.data, queueItems.length, urgencyFilter, summary.dueTodayCount, kpis.dueToday]);
-
-  const handleSendReminder = async (policyId: string) => {
-    setRemindingId(policyId);
-    try {
-      const res = await policiesRepository.sendRenewalReminder(policyId);
-      toast.success(res.message || 'Renewal reminder dispatched!');
-    } catch (error: any) {
-      toast.error(error.response?.data?.message || 'Failed to dispatch reminder');
-    } finally {
-      setRemindingId(null);
-    }
-  };
 
   const handleEscalate = async (policyId: string) => {
     setEscalatingId(policyId);
@@ -568,30 +555,18 @@ export default function RenewalsWorkspacePage() {
                             ₹{item.lastPremium.toLocaleString('en-IN')}
                           </div>
                         </td>
-                        <td className="px-5 py-3.5 text-right space-x-1.5">
-                          {/* REQ-5: Remind restricted to <= 90 days */}
-                          <button
-                            onClick={() => handleSendReminder(item.id)}
-                            disabled={remindingId === item.id || item.daysRemaining > 90}
-                            title={
-                              item.daysRemaining > 90
-                                ? `Renewal reminders open within 90 days before expiry (${item.daysRemaining} days remaining)`
-                                : 'Dispatch instant reminder SMS/Email'
-                            }
-                            aria-label={`Send reminder to ${item.customerName}`}
-                            className={`inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg border text-xs font-semibold shadow-xs transition ${
-                              item.daysRemaining > 90
-                                ? 'opacity-40 bg-muted text-muted-foreground border-border cursor-not-allowed'
-                                : 'bg-card hover:bg-accent text-foreground'
-                            }`}
-                          >
-                            {remindingId === item.id ? (
-                              <Loader2 className="h-3.5 w-3.5 animate-spin" />
-                            ) : (
-                              <Send className="h-3.5 w-3.5 text-primary" />
-                            )}
-                            <span>Remind</span>
-                          </button>
+                        <td className="px-5 py-3.5 text-right">
+                          <div className="inline-flex items-center justify-end gap-1.5">
+                            <QuotationContactActions
+                              record={{
+                                ...item,
+                                contact: matchedPolicy?.contact || undefined,
+                                motorMetadata: matchedPolicy?.motorMetadata || undefined,
+                              }}
+                              resourceType="POLICY"
+                              showCallAgent={false}
+                              alignPicker="right"
+                            />
 
                           {!item.escalated && item.urgency === 'CRITICAL' && (
                             <button
@@ -650,6 +625,7 @@ export default function RenewalsWorkspacePage() {
                               <ArrowRight className="h-3 w-3" />
                             </Link>
                           )}
+                          </div>
                         </td>
                       </tr>
                     );

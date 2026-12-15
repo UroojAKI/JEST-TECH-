@@ -10,6 +10,7 @@ vi.mock('../../repositories/telephony.repository', () => ({
     callHealthCase: vi.fn().mockResolvedValue({ id: 'call-2', providerCallSid: 'SID-2', callStatus: 'queued' }),
     callLifeCase: vi.fn().mockResolvedValue({ id: 'call-3', providerCallSid: 'SID-3', callStatus: 'queued' }),
     callLoanCase: vi.fn().mockResolvedValue({ id: 'call-4', providerCallSid: 'SID-4', callStatus: 'queued' }),
+    callPolicy: vi.fn().mockResolvedValue({ id: 'call-5', providerCallSid: 'SID-5', callStatus: 'queued' }),
   },
 }));
 
@@ -109,5 +110,36 @@ describe('QuotationContactActions', () => {
         phoneNumber: '9800000002',
       });
     });
+  });
+
+  it('supports Policy customer-only call and WhatsApp mode for Renewal Hub', async () => {
+    const renewalItem = {
+      id: 'pol-99',
+      customerPhone: '9811111111',
+      customerAlternatePhone: '9822222222',
+    };
+    render(
+      <QuotationContactActions
+        record={renewalItem}
+        resourceType="POLICY"
+        showCallAgent={false}
+        alignPicker="right"
+      />,
+    );
+
+    expect(screen.queryByRole('button', { name: /call agent/i })).not.toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /^call$/i })).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('button', { name: /^call$/i }));
+    fireEvent.click(screen.getByText('9822222222'));
+    await waitFor(() => {
+      expect(telephonyRepository.callPolicy).toHaveBeenCalledWith('pol-99', {
+        target: 'CUSTOMER',
+        phoneNumber: '9822222222',
+      });
+    });
+
+    fireEvent.click(screen.getByRole('button', { name: /whatsapp/i }));
+    expect(toast.info).toHaveBeenCalledWith('WhatsApp integration will be enabled soon.');
   });
 });

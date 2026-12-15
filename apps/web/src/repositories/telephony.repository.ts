@@ -144,6 +144,14 @@ export const telephonyRepository = {
     return response.data;
   },
 
+  async callPolicy(
+    policyId: string,
+    params: { target: 'CUSTOMER' | 'AGENT'; phoneNumber?: string },
+  ): Promise<ClickToCallResult> {
+    const response = await apiClient.post(`/telephony/policies/${policyId}/call`, params);
+    return response.data;
+  },
+
   /** Call an agent from Back Office / Admin User Management */
   async callAgent(agentId: string): Promise<ClickToCallResult> {
     const response = await apiClient.post(`/telephony/agents/${agentId}/call`);

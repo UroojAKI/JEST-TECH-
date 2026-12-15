@@ -126,6 +126,19 @@ export class TelephonyController {
     return this.clickToCall.callModuleCase('LOAN', caseId, dto, user);
   }
 
+  @Post('policies/:policyId/call')
+  @ApiOperation({
+    summary:
+      'Click-to-call from a policy / renewal hub: connect to customer (primary/alternate) or assigned agent',
+  })
+  callPolicy(
+    @Param('policyId', ParseUUIDPipe) policyId: string,
+    @Body() dto: CallQuotationDto,
+    @CurrentUser() user: RequestUser,
+  ) {
+    return this.clickToCall.callPolicy(policyId, dto, user);
+  }
+
   @Post('agents/:agentId/call')
   @Roles(RoleType.ADMIN, RoleType.BACK_OFFICE)
   @ApiOperation({

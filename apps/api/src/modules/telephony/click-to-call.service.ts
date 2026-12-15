@@ -305,6 +305,84 @@ export class ClickToCallService {
     });
   }
 
+  /** Call customer (primary/alternate) or assigned agent directly from a renewal/issued Policy */
+  async callPolicy(
+    policyId: string,
+    dto: { target?: 'CUSTOMER' | 'AGENT'; phoneNumber?: string },
+    user: Caller,
+  ) {
+    const companyId = this.companyOf(user);
+    const policy = await this.prisma.policy.findFirst({
+      where: { id: policyId, companyId, deletedAt: null },
+      select: {
+        id: true,
+        contactId: true,
+        agentId: true,
+        createdById: true,
+        motorMetadata: true,
+        contact: { select: { id: true, phone: true, alternatePhone: true } },
+        agent: { select: { id: true, user: { select: { phone: true } } } },
+        quotation: {
+          select: {
+            leadId: true,
+            motorMetadata: true,
+            healthCase: { select: { leadId: true, customerSnapshot: true } },
+            lifeCase: { select: { leadId: true, customerSnapshot: true } },
+          },
+        },
+      },
+    });
+    if (!policy) {
+      throw new NotFoundException('Policy not found');
+    }
+
+    const policyMeta = (policy.motorMetadata as Record<string, any>) || {};
+    const quoteMeta = (policy.quotation?.motorMetadata as Record<string, any>) || {};
+    const policyProposer = policyMeta.proposerDetails || {};
+    const quoteProposer = quoteMeta.proposerDetails || {};
+    const hcSnap = ((policy.quotation as any)?.healthCase?.customerSnapshot as Record<string, any>) || {};
+    const lcSnap = ((policy.quotation as any)?.lifeCase?.customerSnapshot as Record<string, any>) || {};
+    const manualAgent = policyMeta.manualAgent || quoteMeta.manualAgent || {};
+
+    return this.dispatchEntityCall({
+      dto,
+      user,
+      createdById: policy.createdById,
+      agentId: policy.agentId,
+      leadId:
+        policy.quotation?.leadId ||
+        (policy.quotation as any)?.healthCase?.leadId ||
+        (policy.quotation as any)?.lifeCase?.leadId ||
+        null,
+      contactId: policy.contactId,
+      forbiddenMessage: 'You cannot initiate calls for this policy',
+      invalidPhoneMessage: 'Selected phone number is not associated with this policy',
+      agentPhones: [
+        policy.agent?.user?.phone,
+        manualAgent.contact,
+        manualAgent.phone,
+      ],
+      customerPhones: [
+        policyProposer.mobileNumber,
+        quoteProposer.mobileNumber,
+        hcSnap.phone,
+        hcSnap.mobileNumber,
+        lcSnap.phone,
+        lcSnap.mobileNumber,
+        policy.contact?.phone,
+        policyProposer.alternateMobileNumber,
+        policyProposer.alternatePhone,
+        quoteProposer.alternateMobileNumber,
+        quoteProposer.alternatePhone,
+        hcSnap.alternatePhone,
+        hcSnap.alternateMobileNumber,
+        lcSnap.alternatePhone,
+        lcSnap.alternateMobileNumber,
+        policy.contact?.alternatePhone,
+      ],
+    });
+  }
+
   private async dispatchEntityCall(params: {
     dto: { target?: 'CUSTOMER' | 'AGENT'; phoneNumber?: string };
     user: Caller;

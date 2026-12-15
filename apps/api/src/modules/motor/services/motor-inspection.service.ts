@@ -742,9 +742,7 @@ export class MotorInspectionService {
       });
 
       if (caseId) {
-        const canSubmitQuotedCase =
-          inspection.quotation?.workflowState === 'INSPECTION_REQUIRED';
-        const caseTransition = await tx.motorQuotationCase.updateMany({
+        let caseTransition = await tx.motorQuotationCase.updateMany({
           where: {
             id: caseId,
             companyId: inspection.companyId,
@@ -752,12 +750,33 @@ export class MotorInspectionService {
               in: [
                 MotorCaseStatus.INSPECTION_REQUIRED,
                 MotorCaseStatus.REWORK_REQUIRED,
-                ...(canSubmitQuotedCase ? [MotorCaseStatus.QUOTED] : []),
               ],
             },
           },
           data: { status: MotorCaseStatus.INSPECTION_SUBMITTED },
         });
+        if (caseTransition.count !== 1) {
+          // Existing cases created via rule-engine or already selected/quoted remain
+          // in pre-inspection statuses until photos are submitted for review.
+          caseTransition = await tx.motorQuotationCase.updateMany({
+            where: {
+              id: caseId,
+              companyId: inspection.companyId,
+              status: {
+                in: [
+                  MotorCaseStatus.QUOTED,
+                  MotorCaseStatus.QUOTE_GENERATED,
+                  MotorCaseStatus.PROPOSAL_READY,
+                  MotorCaseStatus.SELECTED,
+                  MotorCaseStatus.SUBMITTED_FOR_REVIEW,
+                  MotorCaseStatus.BACK_OFFICE_REVIEW,
+                  MotorCaseStatus.RESUBMITTED,
+                ],
+              },
+            },
+            data: { status: MotorCaseStatus.INSPECTION_SUBMITTED },
+          });
+        }
         if (caseTransition.count !== 1) {
           throw new ConflictException(
             'The linked motor case is not in INSPECTION_REQUIRED status',

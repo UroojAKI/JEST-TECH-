@@ -3,7 +3,7 @@
 import React, { useState, useEffect } from 'react';
 import { X, Loader2, Camera, ShieldCheck, CheckCircle2, AlertTriangle, XCircle, FileCheck } from 'lucide-react';
 import { toast } from 'sonner';
-import { apiClient } from '../../../lib/api-client';
+import { apiClient, getApiErrorMessage } from '../../../lib/api-client';
 import { InspectionForm } from './InspectionForm';
 import type { InspectionDetails, InspectionPhotoType } from './motorFormTypes';
 import { useAuth } from '../../../hooks/useAuth';
@@ -209,7 +209,7 @@ export function InspectionDialog({
       onSuccess();
     } catch (err: any) {
       console.warn('Inspection submit error:', err);
-      toast.error(err?.response?.data?.message || 'Failed to submit inspection for review');
+      toast.error(getApiErrorMessage(err, 'Failed to submit inspection for review'));
     } finally {
       setIsSaving(false);
     }

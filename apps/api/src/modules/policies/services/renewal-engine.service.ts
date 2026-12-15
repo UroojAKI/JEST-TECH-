@@ -462,6 +462,7 @@ export class RenewalEngineService {
       );
       const vehicleMeta = (p.motorMetadata as Record<string, any>) || {};
       const vehicleMetaDetails = (vehicleMeta.vehicleDetails as Record<string, any>) || {};
+      const quotationMeta = (p.quotation?.motorMetadata as Record<string, any>) || {};
       const productType = this.resolveRenewalProductType(p);
       const item = {
         id: p.id,
@@ -473,7 +474,16 @@ export class RenewalEngineService {
         customerName: p.contact
           ? `${p.contact.firstName} ${p.contact.lastName || ''}`.trim()
           : 'Customer',
-        customerPhone: p.contact?.phone || undefined,
+        customerPhone:
+          vehicleMeta.proposerDetails?.mobileNumber ||
+          quotationMeta.proposerDetails?.mobileNumber ||
+          p.contact?.phone ||
+          undefined,
+        customerAlternatePhone:
+          vehicleMeta.proposerDetails?.alternateMobileNumber ||
+          quotationMeta.proposerDetails?.alternateMobileNumber ||
+          (p.contact as any)?.alternatePhone ||
+          undefined,
         customerEmail: p.contact?.email || undefined,
         expiryDate: effectiveExpiry.toISOString(),
         daysRemaining,

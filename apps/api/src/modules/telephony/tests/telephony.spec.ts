@@ -76,6 +76,9 @@ describe('Telephony & Exotel IVR Integration', () => {
       loanApplicationCase: {
         findFirst: jest.fn(),
       },
+      policy: {
+        findFirst: jest.fn(),
+      },
       agent: {
         findFirst: jest.fn(),
       },
@@ -441,6 +444,34 @@ describe('Telephony & Exotel IVR Integration', () => {
       );
       expect(exotelClient.connectCall).toHaveBeenCalledWith(
         expect.objectContaining({ customerNumber: '9988776611' }),
+      );
+    });
+
+    it('callPolicy dials renewal policy customer (primary or alternatePhone)', async () => {
+      prisma.user.findUnique.mockResolvedValue({ phone: '+919876500001' });
+      prisma.callLog.create.mockResolvedValue({ id: 'call-log-pol-1' });
+      prisma.callLog.update.mockResolvedValue({ id: 'call-log-pol-1', providerCallSid: 'EXO-P-1', callStatus: 'queued' });
+      exotelClient.connectCall.mockResolvedValue({ callSid: 'EXO-P-1', status: 'queued' });
+
+      prisma.policy.findFirst.mockResolvedValue({
+        id: 'pol-1',
+        leadId: null,
+        contactId: 'c-p-1',
+        agentId: 'ag-1',
+        createdById: 'user-1',
+        motorMetadata: {},
+        contact: { id: 'c-p-1', phone: '9811111111', alternatePhone: '9822222222' },
+        agent: { id: 'ag-1', user: { phone: '9988776600' } },
+        quotation: { leadId: 'lead-p-1', motorMetadata: {} },
+      });
+
+      await clickToCallService.callPolicy(
+        'pol-1',
+        { target: 'CUSTOMER', phoneNumber: '9822222222' },
+        { id: 'user-1', userId: 'user-1', companyId: 'comp-1', role: 'BACK_OFFICE' } as any,
+      );
+      expect(exotelClient.connectCall).toHaveBeenCalledWith(
+        expect.objectContaining({ customerNumber: '9822222222' }),
       );
     });
 
