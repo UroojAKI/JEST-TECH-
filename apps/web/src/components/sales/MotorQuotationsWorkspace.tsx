@@ -16,7 +16,7 @@ import { QuotationCompletionView } from '../leads/motor-quote/QuotationCompletio
 import { QuotationManagementDialog } from './QuotationManagementDialog';
 import type { VehicleCategory, SavedMotorQuote } from '../leads/motor-quote/motorFormTypes';
 import { MotorProductCards } from '../workspaces/sales/MotorProductCards';
-import { AgentCodeBadge, matchesAgentSearch, pickPreferredAgentCode } from '../agents/AgentCodeBadge';
+import { AgentCodeBadge, matchesAgentSearch } from '../agents/AgentCodeBadge';
 import { QuotationContactActions } from './QuotationContactActions';
 import { useAuthStore } from '../../store/auth-store';
 import { policiesRepository } from '../../repositories/policies.repository';
@@ -712,12 +712,15 @@ export function MotorQuotationsWorkspace() {
                         renewalOfPolicyId: (first as any)?.renewalOfPolicyId || (first as any)?.policyId,
                         agentId: first?.agentId || first?.agent?.id || undefined,
                         agentCode:
-                          pickPreferredAgentCode({
-                            externalCode: first?.agentExternalCode?.externalCode,
-                            agentCode: first?.agent?.agentCode,
-                            employeeCode: first?.agent?.user?.employeeCode,
-                          }).code || undefined,
-                        agentCodeSystem: first?.agentExternalCode?.codeSystem || undefined,
+                          first?.agentExternalCode?.externalCode &&
+                          first?.agentExternalCode?.codeSystem
+                            ? first.agentExternalCode.externalCode
+                            : undefined,
+                        agentCodeSystem:
+                          first?.agentExternalCode?.externalCode &&
+                          first?.agentExternalCode?.codeSystem
+                            ? first.agentExternalCode.codeSystem
+                            : undefined,
                       })}
                       className="cursor-pointer px-3 py-1.5 rounded-md border bg-background hover:bg-muted active:scale-[0.98] transition-all text-xs font-semibold"
                     >
@@ -781,17 +784,22 @@ export function MotorQuotationsWorkspace() {
                                     caseId: (quote as any).caseId,
                                     renewalOfPolicyId: (quote as any).renewalOfPolicyId,
                                     agentId: quote.agentId || quote.agent?.id || first?.agentId || first?.agent?.id || undefined,
-                                    agentCode:
-                                      pickPreferredAgentCode({
-                                        externalCode:
-                                          quote.agentExternalCode?.externalCode ||
-                                          first?.agentExternalCode?.externalCode,
-                                        agentCode: quote.agent?.agentCode || first?.agent?.agentCode,
-                                        employeeCode:
-                                          quote.agent?.user?.employeeCode ||
-                                          first?.agent?.user?.employeeCode,
-                                      }).code || undefined,
-                                    agentCodeSystem: quote.agentExternalCode?.codeSystem || first?.agentExternalCode?.codeSystem || undefined,
+                                    agentCode: (() => {
+                                      const ext = quote.agentExternalCode?.externalCode
+                                        ? quote.agentExternalCode
+                                        : first?.agentExternalCode;
+                                      return ext?.externalCode && ext?.codeSystem
+                                        ? ext.externalCode
+                                        : undefined;
+                                    })(),
+                                    agentCodeSystem: (() => {
+                                      const ext = quote.agentExternalCode?.externalCode
+                                        ? quote.agentExternalCode
+                                        : first?.agentExternalCode;
+                                      return ext?.externalCode && ext?.codeSystem
+                                        ? ext.codeSystem
+                                        : undefined;
+                                    })(),
                                   })}
                                   className="cursor-pointer rounded border px-2 py-1 transition-all hover:bg-muted active:scale-[0.97] disabled:cursor-not-allowed disabled:opacity-50"
                                   disabled={submitted || isTerminalQuoteStatus || submittingQuoteId === quote.id}

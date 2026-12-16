@@ -100,7 +100,8 @@ describe('AgentSelector search filter', () => {
     fireEvent.click(screen.getByText('IGSK112 RAHUL MALAGE'));
 
     await waitFor(() => {
-      expect(onChange).toHaveBeenCalledWith('agent-3', 'EMP-000016', undefined);
+      // Displays employeeCode in the UI without forwarding it as an externalAgentCode
+      expect(onChange).toHaveBeenCalledWith('agent-3', '', undefined);
     });
   });
 });

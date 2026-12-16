@@ -464,6 +464,7 @@ export function MotorQuoteWizard({ isOpen, leadId, contactId, customerId, caseId
       setSavedQuotationId(null);
       setSelectedAgentId('');
       setSelectedAgentCode('');
+      setSelectedAgentCodeSystem('');
       setIsManualAgent(false);
       setManualAgentDetails(null);
       setJourneyId(null);
@@ -479,9 +480,14 @@ export function MotorQuoteWizard({ isOpen, leadId, contactId, customerId, caseId
         setResolvedContactId((cloneQuoteData.proposerDetails as any)?.contactId || contactId || null);
         setResolvedCustomerId((cloneQuoteData.proposerDetails as any)?.customerId || customerId || null);
         if (cloneQuoteData.agentId) {
+          const hasCompleteExternalPair = Boolean(
+            cloneQuoteData.agentCode?.trim() && cloneQuoteData.agentCodeSystem?.trim(),
+          );
           setSelectedAgentId(cloneQuoteData.agentId);
-          setSelectedAgentCode(cloneQuoteData.agentCode || '');
-          setSelectedAgentCodeSystem(cloneQuoteData.agentCodeSystem || '');
+          setSelectedAgentCode(hasCompleteExternalPair ? cloneQuoteData.agentCode!.trim() : '');
+          setSelectedAgentCodeSystem(
+            hasCompleteExternalPair ? cloneQuoteData.agentCodeSystem!.trim() : '',
+          );
         }
 
         if (cloneQuoteData.previousPolicyDetails) {
@@ -1099,8 +1105,14 @@ export function MotorQuoteWizard({ isOpen, leadId, contactId, customerId, caseId
         customerId: resolvedCustomerId || customerId || undefined,
         vehicleId: selectedVehicleId || undefined,
         agentId: isManualAgent ? undefined : (selectedAgentId || undefined),
-        externalAgentCode: !isManualAgent ? selectedAgentCode || undefined : undefined,
-        agentCodeSystem: !isManualAgent ? selectedAgentCodeSystem || undefined : undefined,
+        externalAgentCode:
+          !isManualAgent && selectedAgentCode?.trim() && selectedAgentCodeSystem?.trim()
+            ? selectedAgentCode.trim()
+            : undefined,
+        agentCodeSystem:
+          !isManualAgent && selectedAgentCode?.trim() && selectedAgentCodeSystem?.trim()
+            ? selectedAgentCodeSystem.trim()
+            : undefined,
         manualAgent: isManualAgent ? {
           isManual: true,
           name: manualAgentDetails?.name,
