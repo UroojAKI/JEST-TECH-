@@ -11,6 +11,7 @@ import {
   UseGuards,
   ParseUUIDPipe,
   BadRequestException,
+  ForbiddenException,
   NotFoundException,
 } from '@nestjs/common';
 import { ApiBearerAuth, ApiTags, ApiOperation } from '@nestjs/swagger';
@@ -416,7 +417,16 @@ export class PoliciesController {
       };
     }
 
-    // For DRAFT policies, direct updates are permitted (drafts are non-official)
+    // For DRAFT policies, only Admin may apply direct updates without an approval request
+    if (
+      user.role !== RoleType.ADMIN &&
+      String(user.role || '').toUpperCase() !== 'ADMIN'
+    ) {
+      throw new ForbiddenException(
+        'Direct policy updates are restricted to Admin. Please submit an Edit Request for approval.',
+      );
+    }
+
     const updated = await this.policyRepository.update(
       id,
       dto as any,

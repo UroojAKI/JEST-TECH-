@@ -42,6 +42,8 @@ import { StatusBadge } from '../../ui/status-badge';
 import { UnifiedChart } from '../../charts/unified-chart';
 import { useCustomerWorkspace } from '../../../hooks/useCustomer360';
 import { customerRepository } from '../../../repositories/customer.repository';
+import { customerEditRequestsRepository } from '../../../repositories/customer-edit-requests.repository';
+import { useAuthStore } from '../../../store/auth-store';
 import { documentsRepository } from '../../../repositories/documents.repository';
 import { useMutation } from '@tanstack/react-query';
 import { toast } from 'sonner';
@@ -1531,13 +1533,25 @@ function VehicleCardsView({
     });
   };
 
+  const authUser = useAuthStore((s) => s.user);
+  const isAdminUser = ['ADMIN', 'SUPER_ADMIN', 'SYSTEM_ADMINISTRATOR'].includes(
+    String(authUser?.role || '').toUpperCase(),
+  );
+
   const handleUpdateVehicle = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!editingVehicle) return;
     setIsSubmitting(true);
     try {
-      await apiClient.patch(`/customers/${customerId}/vehicles/${editingVehicle.id}`, editForm);
-      toast.success('Vehicle specifications updated');
+      if (isAdminUser) {
+        await apiClient.patch(`/customers/${customerId}/vehicles/${editingVehicle.id}`, editForm);
+        toast.success('Vehicle specifications updated');
+      } else {
+        await customerEditRequestsRepository.submitEditRequest(customerId, {
+          vehicles: [{ vehicleId: editingVehicle.id, ...editForm }],
+        });
+        toast.success('Vehicle edit request submitted for Admin approval');
+      }
       setEditingVehicle(null);
       if (refetch) refetch();
     } catch (err: any) {
@@ -1891,7 +1905,15 @@ function VehicleCardsView({
                   className="px-4 py-2 rounded-lg bg-primary text-primary-foreground font-bold flex items-center gap-1.5"
                 >
                   {isSubmitting && <Loader2 className="h-3.5 w-3.5 animate-spin" />}
-                  <span>{isSubmitting ? 'Saving…' : 'Save Changes'}</span>
+                  <span>
+                    {isSubmitting
+                      ? isAdminUser
+                        ? 'Saving…'
+                        : 'Submitting…'
+                      : isAdminUser
+                        ? 'Save Changes'
+                        : 'Submit for Approval'}
+                  </span>
                 </button>
               </div>
             </form>

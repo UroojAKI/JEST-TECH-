@@ -438,6 +438,8 @@ model User {
   assignedClaims          Claim[]          @relation("ClaimBackOfficeAssignee")
 
   customersCreated               Customer[]             @relation("CustomerCreatedBy")
+  customerEditRequestsSubmitted  CustomerEditRequest[]  @relation("CustomerEditRequestRequestedBy")
+  customerEditRequestsReviewed   CustomerEditRequest[]  @relation("CustomerEditRequestReviewedBy")
   customerAgentHistoriesAssigned CustomerAgentHistory[] @relation("CustomerAgentHistoryAssignedBy")
   tasksCreated                   Task[]                 @relation("TaskCreatedBy")
   backOfficeTasksCreated         BackOfficeTask[]       @relation("BackOfficeTaskCreatedBy")
@@ -3253,6 +3255,7 @@ model Company {
   settlements              Settlement[]               @relation("CompanySettlements")
   posPartners              PosPartner[]               @relation("CompanyPosPartners")
   commissionPlans          CommissionPlan[]           @relation("CompanyCommissionPlans")
+  customerEditRequests     CustomerEditRequest[]      @relation("CompanyCustomerEditRequests")
 
   @@index([taxId])
 }
@@ -4740,6 +4743,7 @@ model Customer {
   claims     Claim[]          @relation("CustomerClaims")
   tasks      Task[]           @relation("CustomerTasks")
   alerts     CustomerAlert[]  @relation("CustomerAlerts")
+  editRequests CustomerEditRequest[] @relation("CustomerEditRequests")
 
   createdById String?
   createdBy   User?   @relation("CustomerCreatedBy", fields: [createdById], references: [id], onDelete: SetNull)
@@ -5938,4 +5942,43 @@ model PosCommissionAgreement {
   @@index([companyId, posPartnerId])
   @@index([companyId, insurerId])
   @@map("pos_commission_agreements")
+}
+
+//////////////////////////////////////////////////////////
+// CUSTOMER PROFILE / VEHICLE / POLICY EDIT REQUESTS
+//////////////////////////////////////////////////////////
+
+enum CustomerEditRequestStatus {
+  PENDING
+  APPROVED
+  REJECTED
+}
+
+model CustomerEditRequest {
+  id               String                    @id @default(uuid())
+  requestCode      String                    @unique
+  companyId        String
+  company          Company                   @relation("CompanyCustomerEditRequests", fields: [companyId], references: [id], onDelete: Restrict)
+  customerId       String
+  customer         Customer                  @relation("CustomerEditRequests", fields: [customerId], references: [id], onDelete: Cascade)
+  requestedById    String
+  requestedBy      User                      @relation("CustomerEditRequestRequestedBy", fields: [requestedById], references: [id], onDelete: Restrict)
+  requestDate      DateTime                  @default(now())
+  affectedSections String[]
+  previousValues   Json
+  proposedValues   Json
+  changedFields    Json
+  status           CustomerEditRequestStatus @default(PENDING)
+  reviewedById     String?
+  reviewedBy       User?                     @relation("CustomerEditRequestReviewedBy", fields: [reviewedById], references: [id], onDelete: SetNull)
+  reviewedAt       DateTime?
+  rejectionReason  String?
+  createdAt        DateTime                  @default(now())
+  updatedAt        DateTime                  @updatedAt
+
+  @@index([companyId, status])
+  @@index([customerId])
+  @@index([requestedById])
+  @@index([createdAt])
+  @@map("customer_edit_requests")
 }

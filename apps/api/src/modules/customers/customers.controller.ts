@@ -104,8 +104,8 @@ export class CustomersController {
   }
 
   @Patch(':id')
-  @Roles(RoleType.ADMIN, RoleType.BACK_OFFICE, RoleType.AGENT)
-  @ApiOperation({ summary: 'Update customer details' })
+  @Roles(RoleType.ADMIN)
+  @ApiOperation({ summary: 'Update customer details directly (Admin only; non-Admin must submit an Edit Request)' })
   update(
     @Param('id', ParseUUIDPipe) id: string,
     @Body() dto: UpdateCustomerDto,
@@ -169,8 +169,8 @@ export class CustomersController {
   }
 
   @Patch(':id/vehicles/:vehicleId')
-  @Roles(RoleType.ADMIN, RoleType.BACK_OFFICE, RoleType.AGENT)
-  @ApiOperation({ summary: 'Update vehicle specifications for customer' })
+  @Roles(RoleType.ADMIN)
+  @ApiOperation({ summary: 'Update vehicle specifications for customer directly (Admin only)' })
   updateCustomerVehicle(
     @Param('id', ParseUUIDPipe) id: string,
     @Param('vehicleId', ParseUUIDPipe) vehicleId: string,

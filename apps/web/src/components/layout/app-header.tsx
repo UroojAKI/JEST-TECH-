@@ -3,17 +3,16 @@
 import React from 'react';
 import { useTheme } from 'next-themes';
 import {
-  Bell,
   Search,
   Moon,
   Sun,
   Menu,
-  User,
   ShieldCheck,
   Building2,
   ChevronDown,
   LogOut,
 } from 'lucide-react';
+import { NotificationBellButton } from '../dashboard/NotificationBellButton';
 import { useUIStore } from '../../store/ui-store';
 import { useAuthStore } from '../../store/auth-store';
 import { useAuth } from '../../hooks/useAuth';
@@ -39,7 +38,6 @@ export function AppHeader() {
   const { performCompleteLogout } = useAuth();
   const toggleSidebar = useUIStore((s) => s.toggleSidebar);
   const setCommandPaletteOpen = useUIStore((s) => s.setCommandPaletteOpen);
-  const setNotificationDrawerOpen = useUIStore((s) => s.setNotificationDrawerOpen);
   const setProfileDrawerOpen = useUIStore((s) => s.setProfileDrawerOpen);
   const { activeCustomerName, clearActiveCustomer } = useCustomerContext();
 
@@ -103,14 +101,7 @@ export function AppHeader() {
         </button>
 
         {/* Notification Bell */}
-        <button
-          onClick={() => setNotificationDrawerOpen(true)}
-          className="relative rounded-md p-2 text-muted-foreground hover:bg-accent hover:text-foreground transition-colors"
-          title="Notifications"
-        >
-          <Bell className="h-4 w-4" />
-          <span className="absolute top-1.5 right-1.5 h-2 w-2 rounded-full bg-destructive animate-pulse" />
-        </button>
+        <NotificationBellButton />
 
         {/* User Profile Avatar Trigger */}
         <button

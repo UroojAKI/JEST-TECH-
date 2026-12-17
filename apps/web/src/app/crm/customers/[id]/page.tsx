@@ -33,6 +33,12 @@ import {
 } from 'lucide-react';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { customerRepository, Customer } from '../../../../repositories/customer.repository';
+import {
+  customerEditRequestsRepository,
+  CustomerEditRequestItem,
+} from '../../../../repositories/customer-edit-requests.repository';
+import { CustomerEditProfileModal } from '../../../../components/customer/CustomerEditProfileModal';
+import { EditRequestsComparisonTable } from '../../../../components/customer/EditRequestsComparisonTable';
 import { taskRepository } from '../../../../repositories/task.repository';
 import { motorQuotationRepository } from '../../../../repositories/motor-quotation.repository';
 import { toast } from 'sonner';
@@ -40,7 +46,6 @@ import { apiClient } from '../../../../lib/api-client';
 import { NewLeadModal } from '../../../../components/leads/NewLeadModal';
 import { ClickToCallButton } from '../../../../components/telephony/ClickToCallButton';
 import { CustomerAcceptanceDialog } from '../../../../components/leads/motor-quote/CustomerAcceptanceDialog';
-import { usePincodeLookup } from '../../../../hooks/usePincodeLookup';
 
 const formatCurrency = (val: any, fallback = '—'): string => {
   if (val === null || val === undefined || val === '') return fallback;
@@ -55,25 +60,13 @@ export default function CustomerDetailPage() {
   const queryClient = useQueryClient();
   const customerId = (params?.id as string) || '';
 
-  const [activeTab, setActiveTab] = useState<'OVERVIEW' | 'VEHICLES' | 'QUOTATIONS' | 'POLICIES' | 'PAYMENTS' | 'LEADS' | 'TASKS' | 'CLAIMS'>('OVERVIEW');
+  const [activeTab, setActiveTab] = useState<'OVERVIEW' | 'VEHICLES' | 'QUOTATIONS' | 'POLICIES' | 'PAYMENTS' | 'LEADS' | 'TASKS' | 'CLAIMS' | 'EDIT_REQUESTS'>('OVERVIEW');
   const [quotationTab, setQuotationTab] = useState<'MOTOR' | 'HEALTH' | 'LIFE' | 'LOANS'>('MOTOR');
   const [showEditModal, setShowEditModal] = useState(false);
+  const [editModalTab, setEditModalTab] = useState<'CUSTOMER' | 'VEHICLE' | 'POLICY'>('CUSTOMER');
+  const [editModalVehicleId, setEditModalVehicleId] = useState<string | undefined>(undefined);
   const [showNewLeadModal, setShowNewLeadModal] = useState(false);
   const [selectedQuoteForAcceptance, setSelectedQuoteForAcceptance] = useState<any>(null);
-
-  // Edit form state
-  const [editFormData, setEditFormData] = useState<Partial<Customer>>({});
-
-  const {
-    isLoading: isPincodeLoading,
-    infoMessage: pincodeInfoMessage,
-    isKarnataka: isPincodeKarnataka,
-    lookupPincode,
-  } = usePincodeLookup({
-    onAutoPopulate: ({ city, state }) => {
-      setEditFormData((prev) => ({ ...prev, city, state }));
-    },
-  });
 
   const { data: customer, isLoading, isError, refetch } = useQuery({
     queryKey: ['customer-detail', customerId],
@@ -136,37 +129,11 @@ export default function CustomerDetailPage() {
     enabled: !!customer,
   });
 
-  // Edit customer mutation
-  const updateMutation = useMutation({
-    mutationFn: (data: Partial<Customer>) => {
-      const cleanData: Record<string, any> = { ...data };
-      if (typeof cleanData.email === 'string' && !cleanData.email.trim()) {
-        delete cleanData.email;
-      }
-      if (typeof cleanData.panNumber === 'string' && !cleanData.panNumber.trim()) {
-        delete cleanData.panNumber;
-      }
-      if (typeof cleanData.aadhaarNumber === 'string' && !cleanData.aadhaarNumber.trim()) {
-        delete cleanData.aadhaarNumber;
-      }
-      if (typeof cleanData.mobile === 'string') {
-        cleanData.mobile = cleanData.mobile.replace(/\D/g, '').slice(-10);
-      }
-      if (typeof cleanData.alternatePhone === 'string') {
-        const cleanedAlt = cleanData.alternatePhone.replace(/\D/g, '');
-        cleanData.alternatePhone = cleanedAlt ? cleanedAlt.slice(-10) : '';
-      }
-      return customerRepository.updateCustomer(customerId, cleanData);
-    },
-    onSuccess: () => {
-      toast.success('Customer profile updated successfully!');
-      setShowEditModal(false);
-      void queryClient.invalidateQueries({ queryKey: ['customer-detail', customerId] });
-      void queryClient.invalidateQueries({ queryKey: ['customers-list'] });
-    },
-    onError: (err: any) => {
-      toast.error(err.response?.data?.message || 'Failed to update customer');
-    },
+  const { data: customerEditRequests = [] } = useQuery<CustomerEditRequestItem[]>({
+    queryKey: ['customer-edit-requests', customerId],
+    queryFn: () => customerEditRequestsRepository.getCustomerEditRequests(customerId),
+    enabled: !!customerId,
+    staleTime: 15_000,
   });
 
   // Mark alert read mutation
@@ -556,20 +523,8 @@ export default function CustomerDetailPage() {
               )}
               <button
                 onClick={() => {
-                  setEditFormData({
-                    firstName: customer.firstName,
-                    lastName: customer.lastName || '',
-                    mobile: customer.mobile,
-                    alternatePhone: customer.alternatePhone || '',
-                    email: customer.email || '',
-                    panNumber: customer.panNumber || '',
-                    aadhaarNumber: customer.aadhaarNumber || '',
-                    city: customer.city || '',
-                    state: customer.state || '',
-                    addressLine1: customer.addressLine1 || '',
-                    pincode: customer.pincode || '',
-                    isVip: customer.isVip,
-                  });
+                  setEditModalTab('CUSTOMER');
+                  setEditModalVehicleId(undefined);
                   setShowEditModal(true);
                 }}
                 className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg border bg-card hover:bg-accent text-xs font-semibold shadow-xs transition"
@@ -706,6 +661,7 @@ export default function CustomerDetailPage() {
             { id: 'LEADS', label: 'Leads', icon: <TrendingUp className="h-3.5 w-3.5" />, count: customer.leads?.length },
             { id: 'TASKS', label: 'Tasks', icon: <Clock className="h-3.5 w-3.5" />, count: customer.tasks?.length },
             { id: 'CLAIMS', label: 'Claims', icon: <FileText className="h-3.5 w-3.5" />, count: customer.claims?.length },
+            { id: 'EDIT_REQUESTS', label: 'Edit Requests', icon: <RefreshCw className="h-3.5 w-3.5" />, count: customerEditRequests.length },
           ].map((tab) => (
             <button
               key={tab.id}
@@ -950,6 +906,20 @@ export default function CustomerDetailPage() {
                       >
                         Quotes
                       </button>
+                      {v.id && !String(v.id).startsWith('pol-veh-') && !String(v.id).startsWith('quote-veh-') && (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setEditModalTab('VEHICLE');
+                            setEditModalVehicleId(v.id);
+                            setShowEditModal(true);
+                          }}
+                          title="Edit Vehicle Details"
+                          className="p-1.5 rounded-lg border bg-card hover:bg-accent text-xs font-semibold transition"
+                        >
+                          <Edit className="h-3.5 w-3.5" />
+                        </button>
+                      )}
                     </div>
                   </div>
                 ))}
@@ -1659,207 +1629,111 @@ export default function CustomerDetailPage() {
           </div>
         )}
 
-        {/* Edit Customer Profile Modal */}
-        {showEditModal && (
-          <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 backdrop-blur-xs p-4">
-            <div className="w-full max-w-lg rounded-2xl border bg-card p-6 shadow-xl space-y-5 animate-in fade-in zoom-in-95">
-              <div className="flex items-center justify-between">
-                <div>
-                  <h3 className="text-lg font-bold">Edit Customer Profile</h3>
-                  <p className="text-xs text-muted-foreground">Update permanent record for {customer.customerCode}</p>
-                </div>
-                <button
-                  onClick={() => setShowEditModal(false)}
-                  className="p-1 rounded-lg hover:bg-muted text-muted-foreground"
-                >
-                  ✕
-                </button>
+        {/* 9. Edit Requests History Tab */}
+        {activeTab === 'EDIT_REQUESTS' && (
+          <div className="space-y-4">
+            <div className="flex items-center justify-between">
+              <div>
+                <h3 className="font-bold text-base">Customer Edit Requests</h3>
+                <p className="text-xs text-muted-foreground">
+                  Submitted change requests across Customer, Vehicle, and Policy details awaiting or reviewed by Admin.
+                </p>
               </div>
+              <button
+                type="button"
+                onClick={() => {
+                  setEditModalTab('CUSTOMER');
+                  setEditModalVehicleId(undefined);
+                  setShowEditModal(true);
+                }}
+                className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg border bg-card hover:bg-accent text-xs font-bold"
+              >
+                <Edit className="h-3.5 w-3.5" />
+                <span>New Edit Request</span>
+              </button>
+            </div>
 
-              <div className="grid grid-cols-2 gap-3 text-xs">
-                <div>
-                  <label className="font-semibold block mb-1">First Name *</label>
-                  <input
-                    type="text"
-                    value={editFormData.firstName || ''}
-                    onChange={(e) => setEditFormData({ ...editFormData, firstName: e.target.value })}
-                    className="w-full px-3 py-2 rounded-lg border bg-background"
-                  />
-                </div>
-                <div>
-                  <label className="font-semibold block mb-1">Last Name</label>
-                  <input
-                    type="text"
-                    value={editFormData.lastName || ''}
-                    onChange={(e) => setEditFormData({ ...editFormData, lastName: e.target.value })}
-                    className="w-full px-3 py-2 rounded-lg border bg-background"
-                  />
-                </div>
+            {customerEditRequests.length === 0 ? (
+              <div className="p-12 text-center rounded-xl border bg-card space-y-2">
+                <RefreshCw className="h-8 w-8 text-muted-foreground mx-auto" />
+                <h4 className="font-bold text-sm">No Edit Requests Found</h4>
+                <p className="text-xs text-muted-foreground">
+                  Edit requests submitted by Agents or Backoffice will appear here with approval status.
+                </p>
+              </div>
+            ) : (
+              <div className="space-y-4">
+                {customerEditRequests.map((req) => (
+                  <div key={req.id} className="rounded-xl border bg-card p-4 space-y-3 shadow-xs">
+                    <div className="flex items-center justify-between flex-wrap gap-2">
+                      <div className="flex items-center gap-2 flex-wrap">
+                        <span className="font-mono text-xs font-bold">{req.requestCode}</span>
+                        <span
+                          className={`px-2 py-0.5 rounded text-[10px] font-black uppercase ${
+                            req.status === 'APPROVED'
+                              ? 'bg-emerald-500/10 text-emerald-600'
+                              : req.status === 'REJECTED'
+                                ? 'bg-rose-500/10 text-rose-600'
+                                : 'bg-amber-500/10 text-amber-700'
+                          }`}
+                        >
+                          {req.status}
+                        </span>
+                        {(req.affectedSections || []).map((sec) => (
+                          <span
+                            key={sec}
+                            className="px-2 py-0.5 rounded text-[10px] font-semibold bg-muted text-muted-foreground"
+                          >
+                            {sec}
+                          </span>
+                        ))}
+                      </div>
+                      <span className="text-[11px] text-muted-foreground">
+                        Requested {new Date(req.requestDate || req.createdAt).toLocaleString('en-IN')}
+                        {req.requestedBy
+                          ? ` by ${req.requestedBy.firstName || ''} ${req.requestedBy.lastName || ''}`.trim()
+                          : ''}
+                      </span>
+                    </div>
 
-                <div>
-                  <label className="font-semibold block mb-1">Mobile (10 digits) *</label>
-                  <input
-                    type="text"
-                    value={editFormData.mobile || ''}
-                    onChange={(e) => setEditFormData({ ...editFormData, mobile: e.target.value.replace(/\D/g, '').slice(0, 10) })}
-                    className="w-full px-3 py-2 rounded-lg border bg-background font-mono"
-                  />
-                </div>
-                <div>
-                  <label className="font-semibold block mb-1">Alternative Mobile (Optional)</label>
-                  <input
-                    type="text"
-                    maxLength={10}
-                    placeholder="10-digit alternative number"
-                    value={editFormData.alternatePhone || ''}
-                    onChange={(e) => setEditFormData({ ...editFormData, alternatePhone: e.target.value.replace(/\D/g, '').slice(0, 10) })}
-                    className={`w-full px-3 py-2 rounded-lg border bg-background font-mono ${
-                      editFormData.alternatePhone && editFormData.alternatePhone.replace(/\D/g, '').length !== 10
-                        ? 'border-red-400'
-                        : ''
-                    }`}
-                  />
-                  {editFormData.alternatePhone && editFormData.alternatePhone.replace(/\D/g, '').length !== 10 && (
-                    <p className="text-[10px] text-red-500 mt-0.5">Alternative mobile must be 10 digits</p>
-                  )}
-                </div>
-                <div className="col-span-2">
-                  <label className="font-semibold block mb-1">Email</label>
-                  <input
-                    type="email"
-                    value={editFormData.email || ''}
-                    onChange={(e) => setEditFormData({ ...editFormData, email: e.target.value })}
-                    className="w-full px-3 py-2 rounded-lg border bg-background"
-                  />
-                </div>
+                    <EditRequestsComparisonTable changedFields={req.changedFields || []} />
 
-                <div>
-                  <label className="font-semibold block mb-1">PAN Number</label>
-                  <input
-                    type="text"
-                    value={editFormData.panNumber || ''}
-                    onChange={(e) => setEditFormData({ ...editFormData, panNumber: e.target.value.toUpperCase() })}
-                    className="w-full px-3 py-2 rounded-lg border bg-background font-mono uppercase"
-                  />
-                </div>
-                <div>
-                  <label className="font-semibold block mb-1">Aadhaar Number</label>
-                  <input
-                    type="text"
-                    value={editFormData.aadhaarNumber || ''}
-                    onChange={(e) => setEditFormData({ ...editFormData, aadhaarNumber: e.target.value.replace(/\D/g, '').slice(0, 12) })}
-                    className="w-full px-3 py-2 rounded-lg border bg-background font-mono"
-                  />
-                </div>
+                    {req.status === 'APPROVED' && req.reviewedBy && (
+                      <p className="text-[11px] text-emerald-700 dark:text-emerald-400 font-medium">
+                        Approved by {`${req.reviewedBy.firstName || ''} ${req.reviewedBy.lastName || ''}`.trim() || req.reviewedBy.email}
+                        {req.reviewedAt ? ` on ${new Date(req.reviewedAt).toLocaleString('en-IN')}` : ''}
+                      </p>
+                    )}
 
-                <div className="col-span-2">
-                  <label className="font-semibold block mb-1">Address Line</label>
-                  <input
-                    type="text"
-                    value={editFormData.addressLine1 || ''}
-                    onChange={(e) => setEditFormData({ ...editFormData, addressLine1: e.target.value })}
-                    className="w-full px-3 py-2 rounded-lg border bg-background"
-                  />
-                </div>
-
-                <div>
-                  <label className="font-semibold block mb-1">PIN Code (6 digits)</label>
-                  <div className="relative">
-                    <input
-                      type="text"
-                      maxLength={6}
-                      value={editFormData.pincode || ''}
-                      onChange={(e) => {
-                        const val = e.target.value.replace(/\D/g, '').slice(0, 6);
-                        setEditFormData({ ...editFormData, pincode: val });
-                        lookupPincode(val);
-                      }}
-                      placeholder="560001"
-                      className="w-full px-3 py-2 rounded-lg border bg-background font-mono"
-                    />
-                    {isPincodeLoading && (
-                      <div className="absolute right-2.5 top-2.5">
-                        <Loader2 className="w-3.5 h-3.5 animate-spin text-primary" />
+                    {req.status === 'REJECTED' && (
+                      <div className="p-2.5 rounded-lg bg-rose-500/10 border border-rose-500/20 text-xs text-rose-700 dark:text-rose-300">
+                        <span className="font-bold">Rejection Reason:</span> {req.rejectionReason || '—'}
                       </div>
                     )}
                   </div>
-                </div>
-
-                <div>
-                  <label className="font-semibold block mb-1">City</label>
-                  <input
-                    type="text"
-                    value={editFormData.city || ''}
-                    onChange={(e) => setEditFormData({ ...editFormData, city: e.target.value })}
-                    className="w-full px-3 py-2 rounded-lg border bg-background"
-                  />
-                </div>
-
-                <div className="col-span-2">
-                  <label className="font-semibold block mb-1">State</label>
-                  <input
-                    type="text"
-                    value={editFormData.state || ''}
-                    onChange={(e) => setEditFormData({ ...editFormData, state: e.target.value })}
-                    className="w-full px-3 py-2 rounded-lg border bg-background"
-                  />
-                </div>
-
-                {pincodeInfoMessage && (
-                  <div className="col-span-2">
-                    <p className="text-[10px] text-amber-600 dark:text-amber-400 leading-tight">
-                      {pincodeInfoMessage}
-                    </p>
-                  </div>
-                )}
-                {isPincodeKarnataka && (
-                  <div className="col-span-2">
-                    <p className="text-[10px] text-emerald-600 dark:text-emerald-400 leading-tight font-medium">
-                      ✓ Karnataka PIN code detected. City & State auto-populated.
-                    </p>
-                  </div>
-                )}
-
-                <div className="col-span-2 flex items-center gap-2 pt-2">
-                  <input
-                    type="checkbox"
-                    id="vip-check"
-                    checked={editFormData.isVip || false}
-                    onChange={(e) => setEditFormData({ ...editFormData, isVip: e.target.checked })}
-                    className="rounded border-border"
-                  />
-                  <label htmlFor="vip-check" className="font-semibold cursor-pointer select-none">
-                    Mark as VIP Customer (Priority Processing)
-                  </label>
-                </div>
+                ))}
               </div>
-
-              <div className="flex items-center justify-end gap-2 pt-4 border-t border-border">
-                <button
-                  onClick={() => setShowEditModal(false)}
-                  className="px-4 py-2 rounded-lg border text-xs font-semibold hover:bg-muted"
-                >
-                  Cancel
-                </button>
-                <button
-                  onClick={() => updateMutation.mutate(editFormData)}
-                  disabled={
-                    updateMutation.isPending ||
-                    !editFormData.firstName ||
-                    !editFormData.mobile ||
-                    Boolean(
-                      editFormData.alternatePhone &&
-                        editFormData.alternatePhone.replace(/\D/g, '').length !== 10,
-                    )
-                  }
-                  className="px-5 py-2 rounded-lg bg-primary text-primary-foreground text-xs font-bold hover:bg-primary/90 disabled:opacity-50"
-                >
-                  {updateMutation.isPending ? 'Saving...' : 'Save Changes'}
-                </button>
-              </div>
-            </div>
+            )}
           </div>
         )}
+
+        {/* 3-Section Edit Customer Profile Modal */}
+        <CustomerEditProfileModal
+          isOpen={showEditModal}
+          customer={customer}
+          initialTab={editModalTab}
+          initialVehicleId={editModalVehicleId}
+          onClose={() => setShowEditModal(false)}
+          onSuccess={(mode) => {
+            if (mode === 'DIRECT') {
+              void queryClient.invalidateQueries({ queryKey: ['customer-detail', customerId] });
+              void queryClient.invalidateQueries({ queryKey: ['customers-list'] });
+            } else {
+              void queryClient.invalidateQueries({ queryKey: ['customer-edit-requests', customerId] });
+              void queryClient.invalidateQueries({ queryKey: ['my-edit-requests'] });
+            }
+          }}
+        />
       </div>
       {showNewLeadModal && (
         <NewLeadModal

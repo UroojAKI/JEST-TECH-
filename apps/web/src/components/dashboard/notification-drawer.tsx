@@ -1,9 +1,22 @@
 'use client';
 
 import React from 'react';
+import Link from 'next/link';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { apiClient } from '../../lib/api-client';
-import { X, Check, Trash2, Bell, Sparkles, ShieldCheck, AlertOctagon, RefreshCw } from 'lucide-react';
+import {
+  X,
+  Check,
+  CheckCircle2,
+  XCircle,
+  Trash2,
+  Bell,
+  Sparkles,
+  ShieldCheck,
+  AlertOctagon,
+  RefreshCw,
+  ExternalLink,
+} from 'lucide-react';
 
 interface NotificationDrawerProps {
   isOpen: boolean;
@@ -16,6 +29,10 @@ interface Notification {
   message: string;
   type: string;
   priority: string;
+  entityId?: string | null;
+  entityType?: string | null;
+  actionUrl?: string | null;
+  color?: string | null;
   isRead: boolean;
   createdAt: string;
 }
@@ -44,6 +61,7 @@ export default function NotificationDrawer({ isOpen, onClose }: NotificationDraw
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ['notifications'] });
       queryClient.invalidateQueries({ queryKey: ['notifications-count'] });
+      queryClient.invalidateQueries({ queryKey: ['notifications-unread'] });
     },
   });
 
@@ -54,6 +72,7 @@ export default function NotificationDrawer({ isOpen, onClose }: NotificationDraw
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ['notifications'] });
       queryClient.invalidateQueries({ queryKey: ['notifications-count'] });
+      queryClient.invalidateQueries({ queryKey: ['notifications-unread'] });
     },
   });
 
@@ -64,15 +83,23 @@ export default function NotificationDrawer({ isOpen, onClose }: NotificationDraw
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ['notifications'] });
       queryClient.invalidateQueries({ queryKey: ['notifications-count'] });
+      queryClient.invalidateQueries({ queryKey: ['notifications-unread'] });
     },
   });
 
   if (!isOpen) return null;
 
-  const getIcon = (type: string) => {
-    if (type.startsWith('CLAIM_')) return <AlertOctagon className="h-5 w-5 text-rose-400" />;
-    if (type.startsWith('POLICY_RENEWAL_')) return <RefreshCw className="h-5 w-5 text-amber-400" />;
-    if (type.startsWith('POLICY_')) return <ShieldCheck className="h-5 w-5 text-emerald-400" />;
+  const getIcon = (notif: Notification) => {
+    if (notif.entityType === 'CUSTOMER_EDIT_REQUEST') {
+      return notif.color === 'rose' ? (
+        <XCircle className="h-5 w-5 text-rose-400" />
+      ) : (
+        <CheckCircle2 className="h-5 w-5 text-emerald-400" />
+      );
+    }
+    if (notif.type.startsWith('CLAIM_')) return <AlertOctagon className="h-5 w-5 text-rose-400" />;
+    if (notif.type.startsWith('POLICY_RENEWAL_')) return <RefreshCw className="h-5 w-5 text-amber-400" />;
+    if (notif.type.startsWith('POLICY_')) return <ShieldCheck className="h-5 w-5 text-emerald-400" />;
     return <Sparkles className="h-5 w-5 text-indigo-400" />;
   };
 
@@ -137,14 +164,34 @@ export default function NotificationDrawer({ isOpen, onClose }: NotificationDraw
                   notif.priority,
                 )} ${notif.isRead ? 'opacity-60' : ''}`}
               >
-                <div className="shrink-0 mt-0.5">{getIcon(notif.type)}</div>
+                <div className="shrink-0 mt-0.5">{getIcon(notif)}</div>
                 <div className="flex-1 min-w-0">
                   <h4 className="text-xs font-bold text-white flex items-center gap-2 justify-between">
                     {notif.title}
                     {!notif.isRead && <span className="h-1.5 w-1.5 rounded-full bg-indigo-500 shrink-0" />}
                   </h4>
                   <p className="text-[10px] text-slate-400 mt-1 leading-relaxed">{notif.message}</p>
+                  {notif.createdAt && (
+                    <p className="text-[9px] text-slate-500 mt-1">
+                      {new Date(notif.createdAt).toLocaleString('en-IN')}
+                    </p>
+                  )}
                   <div className="mt-3 flex items-center gap-3">
+                    {notif.actionUrl && (
+                      <Link
+                        href={notif.actionUrl}
+                        onClick={() => {
+                          if (!notif.isRead) {
+                            readMutation.mutate(notif.id);
+                          }
+                          onClose();
+                        }}
+                        className="text-[10px] font-bold text-emerald-400 hover:text-emerald-300 flex items-center gap-1"
+                      >
+                        <span>View Customer</span>
+                        <ExternalLink className="h-3 w-3" />
+                      </Link>
+                    )}
                     {!notif.isRead && (
                       <button
                         onClick={() => readMutation.mutate(notif.id)}

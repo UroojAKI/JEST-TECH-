@@ -1,6 +1,7 @@
 'use client';
 
 import React, { useState, useEffect } from 'react';
+import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { AppShell } from '../../../components/layout/app-shell';
 import {
@@ -28,14 +29,23 @@ import { adminRepository } from '../../../repositories/admin.repository';
 import { apiClient } from '../../../lib/api-client';
 import { ClickToCallButton } from '../../../components/telephony/ClickToCallButton';
 import { usePincodeLookup } from '../../../hooks/usePincodeLookup';
+import {
+  customerEditRequestsRepository,
+  CustomerEditRequestItem,
+} from '../../../repositories/customer-edit-requests.repository';
+import { EditRequestsComparisonTable } from '../../../components/customer/EditRequestsComparisonTable';
+import { useAuthStore } from '../../../store/auth-store';
+import { CheckCircle2, RefreshCw } from 'lucide-react';
 
 export default function CustomersPage() {
   const router = useRouter();
   const queryClient = useQueryClient();
+  const isAuthenticated = useAuthStore((s) => s.isAuthenticated);
 
   const [search, setSearch] = useState('');
   const [page, setPage] = useState(1);
   const [showAddModal, setShowAddModal] = useState(false);
+  const [showMyRequestsModal, setShowMyRequestsModal] = useState(false);
 
   // Form State
   const [formData, setFormData] = useState({
@@ -112,6 +122,37 @@ export default function CustomersPage() {
     })).data,
     enabled: false,
     retry: false,
+  });
+
+  const { data: myEditRequestsRes, isLoading: isLoadingMyRequests } = useQuery({
+    queryKey: ['my-edit-requests'],
+    queryFn: () => customerEditRequestsRepository.getMyEditRequests({ limit: 50 }),
+    enabled: showMyRequestsModal,
+    staleTime: 15_000,
+  });
+
+  const { data: unreadEditAlerts = [] } = useQuery<any[]>({
+    queryKey: ['notifications-unread'],
+    queryFn: async () => {
+      try {
+        const res = await apiClient.get('/notifications/unread');
+        const list = Array.isArray(res.data) ? res.data : [];
+        return list.filter((n: any) => n.entityType === 'CUSTOMER_EDIT_REQUEST');
+      } catch {
+        return [];
+      }
+    },
+    enabled: isAuthenticated,
+    staleTime: 30_000,
+  });
+
+  const dismissAlertMutation = useMutation({
+    mutationFn: (id: string) => apiClient.patch(`/notifications/${id}/read`),
+    onSuccess: () => {
+      void queryClient.invalidateQueries({ queryKey: ['notifications-unread'] });
+      void queryClient.invalidateQueries({ queryKey: ['notifications-count'] });
+      void queryClient.invalidateQueries({ queryKey: ['notifications'] });
+    },
   });
 
   // Debounced soft duplicate check
@@ -240,14 +281,78 @@ export default function CustomersPage() {
               Permanent customer records, soft deduplication signals, and cross-portfolio views
             </p>
           </div>
-          <button
-            onClick={() => setShowAddModal(true)}
-            className="flex items-center space-x-1 px-4 py-2 text-xs font-bold rounded-lg bg-primary text-primary-foreground shadow hover:bg-primary/90 transition-colors"
-          >
-            <Plus className="h-4 w-4" />
-            Add Customer
-          </button>
+          <div className="flex items-center gap-2">
+            <button
+              type="button"
+              onClick={() => setShowMyRequestsModal(true)}
+              className="flex items-center space-x-1.5 px-3.5 py-2 text-xs font-bold rounded-lg border bg-card hover:bg-accent transition-colors"
+            >
+              <RefreshCw className="h-3.5 w-3.5" />
+              <span>My Edit Requests</span>
+              {unreadEditAlerts.length > 0 && (
+                <span className="ml-1 px-1.5 py-0.2 rounded-full bg-emerald-600 text-white text-[10px] font-black">
+                  {unreadEditAlerts.length}
+                </span>
+              )}
+            </button>
+            <button
+              onClick={() => setShowAddModal(true)}
+              className="flex items-center space-x-1 px-4 py-2 text-xs font-bold rounded-lg bg-primary text-primary-foreground shadow hover:bg-primary/90 transition-colors"
+            >
+              <Plus className="h-4 w-4" />
+              Add Customer
+            </button>
+          </div>
         </div>
+
+        {/* Unread Edit Request Review Alerts */}
+        {unreadEditAlerts.length > 0 && (
+          <div className="space-y-2">
+            {unreadEditAlerts.slice(0, 3).map((alert: any) => {
+              const isRejected = alert.color === 'rose';
+              return (
+                <div
+                  key={alert.id}
+                  className={`flex items-center justify-between gap-3 px-4 py-3 rounded-xl border text-xs ${
+                    isRejected
+                      ? 'bg-rose-500/10 border-rose-500/30 text-rose-900 dark:text-rose-200'
+                      : 'bg-emerald-500/10 border-emerald-500/30 text-emerald-900 dark:text-emerald-200'
+                  }`}
+                >
+                  <div className="flex items-start gap-2.5 min-w-0">
+                    <CheckCircle2
+                      className={`h-4 w-4 mt-0.5 shrink-0 ${
+                        isRejected ? 'text-rose-600' : 'text-emerald-600'
+                      }`}
+                    />
+                    <div className="min-w-0">
+                      <div className="font-bold">{alert.title}</div>
+                      <p className="text-[11px] opacity-90">{alert.message}</p>
+                    </div>
+                  </div>
+                  <div className="flex items-center gap-2 shrink-0">
+                    {alert.actionUrl && (
+                      <Link
+                        href={alert.actionUrl}
+                        onClick={() => dismissAlertMutation.mutate(alert.id)}
+                        className="px-2.5 py-1 rounded-lg bg-background/80 border font-bold hover:bg-background"
+                      >
+                        View
+                      </Link>
+                    )}
+                    <button
+                      type="button"
+                      onClick={() => dismissAlertMutation.mutate(alert.id)}
+                      className="px-2.5 py-1 rounded-lg border border-current/20 font-semibold hover:bg-background/50"
+                    >
+                      Dismiss
+                    </button>
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+        )}
 
         {/* Filter Bar */}
         <div className="flex items-center gap-3 rounded-xl border bg-card p-3 shadow-sm">
@@ -742,6 +847,79 @@ export default function CustomersPage() {
                 )}
               </div>
             </form>
+          </div>
+        </div>
+      )}
+
+      {/* Submitted Edit Requests History Modal (Agent / Backoffice) */}
+      {showMyRequestsModal && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 backdrop-blur-xs p-4">
+          <div className="w-full max-w-2xl rounded-2xl border bg-card shadow-xl flex flex-col max-h-[85vh] overflow-hidden">
+            <div className="flex items-center justify-between px-6 py-4 border-b bg-muted/20">
+              <div>
+                <h3 className="text-base font-bold">My Submitted Edit Requests</h3>
+                <p className="text-xs text-muted-foreground">
+                  Track Admin approval status for your Customer, Vehicle, and Policy change requests.
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setShowMyRequestsModal(false)}
+                className="p-1.5 rounded-lg hover:bg-muted text-muted-foreground"
+              >
+                <X className="h-4 w-4" />
+              </button>
+            </div>
+
+            <div className="flex-1 overflow-y-auto p-6 space-y-4 text-xs">
+              {isLoadingMyRequests ? (
+                <div className="py-10 text-center text-muted-foreground">
+                  <Loader2 className="h-5 w-5 animate-spin mx-auto mb-2 text-primary" />
+                  Loading your submitted edit requests...
+                </div>
+              ) : (myEditRequestsRes?.data || []).length === 0 ? (
+                <div className="py-10 text-center text-muted-foreground">
+                  You have not submitted any customer edit requests yet.
+                </div>
+              ) : (
+                (myEditRequestsRes?.data || []).map((req: CustomerEditRequestItem) => (
+                  <div key={req.id} className="rounded-xl border p-4 space-y-3 bg-muted/10">
+                    <div className="flex items-center justify-between flex-wrap gap-2">
+                      <div className="flex items-center gap-2 flex-wrap">
+                        <span className="font-mono font-bold">{req.requestCode}</span>
+                        <span
+                          className={`px-2 py-0.5 rounded text-[10px] font-black uppercase ${
+                            req.status === 'APPROVED'
+                              ? 'bg-emerald-500/10 text-emerald-600'
+                              : req.status === 'REJECTED'
+                                ? 'bg-rose-500/10 text-rose-600'
+                                : 'bg-amber-500/10 text-amber-700'
+                          }`}
+                        >
+                          {req.status}
+                        </span>
+                        {req.customer && (
+                          <span className="font-semibold text-foreground">
+                            {req.customer.firstName} {req.customer.lastName || ''} ({req.customer.customerCode})
+                          </span>
+                        )}
+                      </div>
+                      <span className="text-[11px] text-muted-foreground">
+                        {new Date(req.requestDate || req.createdAt).toLocaleString('en-IN')}
+                      </span>
+                    </div>
+
+                    <EditRequestsComparisonTable changedFields={req.changedFields || []} />
+
+                    {req.status === 'REJECTED' && req.rejectionReason && (
+                      <div className="p-2.5 rounded-lg bg-rose-500/10 border border-rose-500/20 text-rose-700 dark:text-rose-300">
+                        <span className="font-bold">Rejection Reason:</span> {req.rejectionReason}
+                      </div>
+                    )}
+                  </div>
+                ))
+              )}
+            </div>
           </div>
         </div>
       )}

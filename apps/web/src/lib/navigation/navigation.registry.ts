@@ -217,6 +217,7 @@ export const ADMIN_NAVIGATION: NavigationItem[] = [
     icon: 'Users',
     children: [
       { id: 'adm-customers-list', title: 'All Customers', href: '/crm/customers' },
+      { id: 'adm-edit-requests', title: 'Edit Requests', href: '/admin/edit-requests' },
       { id: 'adm-contacts', title: 'Contacts (Legacy)', href: '/crm/contacts' },
       { id: 'adm-accounts', title: 'Corporate Accounts', href: '/crm/accounts' },
       { id: 'adm-leads', title: 'Agency Lead Pipeline', href: '/crm/leads' },

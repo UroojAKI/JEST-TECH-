@@ -720,6 +720,21 @@ export class CustomersService {
             payments: { orderBy: { paymentDate: 'desc' } },
             documents: true,
             renewals: true,
+            insurerDetail: true,
+            quotation: {
+              select: {
+                id: true,
+                quotationCode: true,
+                insurerName: true,
+                productType: true,
+                policyType: true,
+                sumInsured: true,
+                basePremium: true,
+                gstAmount: true,
+                totalPremium: true,
+                calculationSnapshot: true,
+              },
+            },
           },
           orderBy: { createdAt: 'desc' },
           take: 20,
@@ -810,6 +825,21 @@ export class CustomersService {
           payments: { orderBy: { paymentDate: 'desc' } },
           documents: true,
           renewals: true,
+          insurerDetail: true,
+          quotation: {
+            select: {
+              id: true,
+              quotationCode: true,
+              insurerName: true,
+              productType: true,
+              policyType: true,
+              sumInsured: true,
+              basePremium: true,
+              gstAmount: true,
+              totalPremium: true,
+              calculationSnapshot: true,
+            },
+          },
         },
         orderBy: { createdAt: 'desc' },
         take: 20,
@@ -1195,6 +1225,58 @@ export class CustomersService {
       )
       .find(Boolean);
 
+    const resolvedPolicies = canonicalPolicies.map((p: any) => {
+      const snap =
+        (p.quotation?.calculationSnapshot as Record<string, any>) || {};
+      const snapOutputs = snap.outputs || {};
+      const snapSummary = snapOutputs.summary || snap.summary || {};
+      const meta = (p.motorMetadata as Record<string, any>) || {};
+      const totalPremium = Number(
+        p.actualPremium ?? p.premiumAmount ?? p.quotation?.totalPremium ?? 0,
+      );
+      const gstAmount = Number(
+        p.quotation?.gstAmount ??
+          snapSummary.totalGst ??
+          snapSummary.gst ??
+          meta.gstAmount ??
+          0,
+      );
+      const odPremium = Number(
+        snapOutputs.od?.net ??
+          snapOutputs.odGrossPremium ??
+          snap.gstBreakdown?.od?.base ??
+          meta.odPremium ??
+          0,
+      );
+      const tpPremium = Number(
+        snapOutputs.tp?.net ??
+          snapOutputs.tpGrossPremium ??
+          snap.gstBreakdown?.tp?.base ??
+          meta.tpPremium ??
+          0,
+      );
+      const idv = Number(
+        p.quotation?.sumInsured ?? snapOutputs.idv ?? snap.idv ?? meta.idv ?? 0,
+      );
+      const insurerName =
+        p.insurerDetail?.insurerName ||
+        p.insurerNameSnapshot ||
+        p.quotation?.insurerName ||
+        meta.insurerName ||
+        p.insurerName ||
+        null;
+
+      return {
+        ...p,
+        insurerName,
+        idv,
+        odPremium,
+        tpPremium,
+        gstAmount,
+        totalPremium,
+      };
+    });
+
     return {
       ...customer,
       alternatePhone:
@@ -1203,7 +1285,7 @@ export class CustomersService {
         null,
       vehicles: resolvedVehicles,
       quotations: resolvedQuotations,
-      policies: canonicalPolicies,
+      policies: resolvedPolicies,
       claims: canonicalClaims,
       leads: canonicalLeads,
       receipts: canonicalReceipts,
@@ -1236,6 +1318,14 @@ export class CustomersService {
   }
 
   async update(id: string, dto: UpdateCustomerDto, user: RequestUser) {
+    if (
+      user.role !== RoleType.ADMIN &&
+      String(user.role || '').toUpperCase() !== 'ADMIN'
+    ) {
+      throw new ForbiddenException(
+        'Direct customer updates require Admin approval. Please submit an Edit Request.',
+      );
+    }
     await this.findById(id, user);
 
     if (dto.mobile || dto.email) {
@@ -1522,6 +1612,14 @@ export class CustomersService {
   }
 
   async updateCustomerVehicle(customerId: string, vehicleId: string, dto: any, user: RequestUser) {
+    if (
+      user.role !== RoleType.ADMIN &&
+      String(user.role || '').toUpperCase() !== 'ADMIN'
+    ) {
+      throw new ForbiddenException(
+        'Direct vehicle updates require Admin approval. Please submit an Edit Request.',
+      );
+    }
     const companyId = user.companyId || (user as any).organizationId;
     const vehicle = await this.prisma.vehicle.findFirst({
       where: {
