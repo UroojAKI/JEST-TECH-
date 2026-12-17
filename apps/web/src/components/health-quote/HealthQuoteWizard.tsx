@@ -148,6 +148,7 @@ export function HealthQuoteWizard({
     firstName: '',
     lastName: '',
     phone: '',
+    alternatePhone: '',
     email: '',
     panNumber: '',
     aadhaarNumber: '',
@@ -276,6 +277,7 @@ export function HealthQuoteWizard({
         firstName: (customerRecord?.firstName ?? safeContact?.firstName) || prev.firstName,
         lastName: (customerRecord ? (customerRecord.lastName || '') : safeContact?.lastName) ?? prev.lastName,
         phone: (customerRecord?.mobile || safeContact?.phone || safeContact?.mobile) || prev.phone,
+        alternatePhone: (safeContact?.alternatePhone || customerRecord?.alternatePhone) || prev.alternatePhone,
         email: (customerRecord?.email || safeContact?.email) || prev.email,
         panNumber: isMaskedPii(srcPan) ? prev.panNumber : srcPan || prev.panNumber,
         aadhaarNumber: isMaskedPii(srcAadhaar) ? prev.aadhaarNumber : srcAadhaar || prev.aadhaarNumber,
@@ -307,6 +309,7 @@ export function HealthQuoteWizard({
         firstName: prev.firstName || leadContext.contact?.firstName || fName || '',
         lastName: prev.lastName || leadContext.contact?.lastName || lNames.join(' ') || '',
         phone: prev.phone || leadContext.contact?.phone || '',
+        alternatePhone: prev.alternatePhone || (leadContext.contact as any)?.alternatePhone || '',
         email: prev.email || leadContext.contact?.email || '',
         panNumber: prev.panNumber || (isMaskedPii(leadContext.contact?.panNumber) ? '' : leadContext.contact?.panNumber) || '',
       }));
@@ -544,11 +547,17 @@ export function HealthQuoteWizard({
           firstName: proposer.firstName,
           lastName: proposer.lastName,
           phone: proposer.phone,
+          alternatePhone: proposer.alternatePhone?.replace(/\D/g, '') || undefined,
           email: effectiveEmail,
           panNumber: proposer.panNumber?.trim() && !isMaskedPii(proposer.panNumber) ? proposer.panNumber.trim() : undefined,
           aadhaarNumber: proposer.aadhaarNumber?.trim() && !isMaskedPii(proposer.aadhaarNumber) ? proposer.aadhaarNumber.trim() : undefined,
         });
         setResolvedContactId(finalContactId);
+      } else if (proposer.alternatePhone?.replace(/\D/g, '')) {
+        const cleanAlt = proposer.alternatePhone.replace(/\D/g, '');
+        if (cleanAlt !== contact?.alternatePhone) {
+          await apiClient.patch(`/contacts/${finalContactId}`, { alternatePhone: cleanAlt }).catch(() => undefined);
+        }
       }
 
       const proposerKyc: Record<string, string> = {
@@ -720,6 +729,16 @@ export function HealthQuoteWizard({
                   placeholder="e.g. 9876543210"
                   value={proposer.phone}
                   onChange={(e) => setProposer({ ...proposer, phone: e.target.value.replace(/\D/g, '') })}
+                />
+              </FieldLabel>
+              <FieldLabel label="Alternative Mobile Number" hint="Optional second mobile number">
+                <input
+                  className={`${inputCls} font-mono`}
+                  type="tel"
+                  maxLength={10}
+                  placeholder="e.g. 9876543211 (Optional)"
+                  value={proposer.alternatePhone}
+                  onChange={(e) => setProposer({ ...proposer, alternatePhone: e.target.value.replace(/\D/g, '') })}
                 />
               </FieldLabel>
               <FieldLabel label="Email ID" hint="For policy communications (Optional)">

@@ -37,6 +37,7 @@ import {
   getCategoryBadgeStyle,
 } from '../life-quote/lifeFormConfig';
 import { AgentCodeBadge, matchesAgentSearch } from '../agents/AgentCodeBadge';
+import { QuotationContactActions } from './QuotationContactActions';
 
 export function LifeQuotationsWorkspace() {
   const router = useRouter();
@@ -268,26 +269,30 @@ export function LifeQuotationsWorkspace() {
         <div className="space-y-6">
           {filteredCases.map((lc: any) => {
             const customerName = `${lc.contact?.firstName || ''} ${lc.contact?.lastName || ''}`.trim() || 'Prospect Customer';
-            const mobile = lc.contact?.phone || 'No phone';
+            const mobile = lc.contact?.phone || (lc.customerSnapshot as any)?.phone || (lc.customerSnapshot as any)?.mobileNumber || 'No phone';
+            const altMobile = lc.contact?.alternatePhone || (lc.customerSnapshot as any)?.alternatePhone || (lc.customerSnapshot as any)?.alternateMobileNumber || '';
             const quotes = lc.quotations || [];
             return (
               <div key={lc.id} className="rounded-xl border bg-card p-5 space-y-4">
                 {/* Header matching Motor */}
                 <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between pb-3 border-b gap-3">
-                  <div>
+                  <div className="min-w-0 flex-1">
                     <div className="text-sm font-bold text-foreground flex items-center gap-2 flex-wrap">
-                      <span>{customerName}</span>
+                      <span className="truncate max-w-[200px]">{customerName}</span>
                       <span className="text-muted-foreground">|</span>
-                      <span className="font-mono text-xs font-black text-primary">{lc.caseCode}</span>
+                      <span className="font-mono text-xs font-black text-primary shrink-0">{lc.caseCode}</span>
                       <span className="text-muted-foreground">|</span>
-                      <span className="text-xs font-semibold text-muted-foreground">Life Assured: {lc.lifeAssuredName}</span>
-                      <AgentCodeBadge record={lc} size="xs" />
+                      <span className="text-xs font-semibold text-muted-foreground shrink-0">Life Assured: {lc.lifeAssuredName}</span>
+                      <div className="inline-flex items-center gap-2 shrink-0 whitespace-nowrap">
+                        <AgentCodeBadge record={lc} size="xs" />
+                        <QuotationContactActions record={lc} resourceType="LIFE_CASE" />
+                      </div>
                     </div>
                     <div className="text-xs text-muted-foreground mt-0.5">
-                      {mobile} · {labelOf(PLAN_CATEGORIES, lc.planCategory)} · {labelOf(POLICY_FORMS, lc.policyForm)} · {quotes.length} quote{quotes.length === 1 ? '' : 's'}
+                      {mobile}{altMobile && altMobile !== mobile ? ` / ${altMobile}` : ''} · {labelOf(PLAN_CATEGORIES, lc.planCategory)} · {labelOf(POLICY_FORMS, lc.policyForm)} · {quotes.length} quote{quotes.length === 1 ? '' : 's'}
                     </div>
                   </div>
-                  <div className="flex flex-wrap items-center gap-2">
+                  <div className="flex flex-wrap items-center gap-2 shrink-0">
                     <button
                       type="button"
                       onClick={() => router.push(`/sales/life-quotations/${lc.id}?edit=true`)}

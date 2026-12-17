@@ -239,11 +239,16 @@ export class LoanCaseService {
               lastName: true,
               email: true,
               phone: true,
+              alternatePhone: true,
               panNumber: true,
             },
           },
           agent: {
-            select: { id: true, agentCode: true, user: { select: { firstName: true, lastName: true } } },
+            select: {
+              id: true,
+              agentCode: true,
+              user: { select: { firstName: true, lastName: true, phone: true, employeeCode: true } },
+            },
           },
           facilities: {
             select: {
@@ -281,7 +286,11 @@ export class LoanCaseService {
       include: {
         contact: true,
         agent: {
-          select: { id: true, agentCode: true, user: { select: { firstName: true, lastName: true } } },
+          select: {
+            id: true,
+            agentCode: true,
+            user: { select: { firstName: true, lastName: true, phone: true, employeeCode: true } },
+          },
         },
         lead: {
           select: { id: true, leadCode: true, title: true, status: true },
@@ -348,7 +357,11 @@ export class LoanCaseService {
       include: {
         contact: true,
         agent: {
-          select: { id: true, agentCode: true, user: { select: { firstName: true, lastName: true } } },
+          select: {
+            id: true,
+            agentCode: true,
+            user: { select: { firstName: true, lastName: true, phone: true, employeeCode: true } },
+          },
         },
         parties: true,
         facilities: {

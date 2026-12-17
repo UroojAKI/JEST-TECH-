@@ -33,6 +33,11 @@ export const quotationWithRelations =
           id: true,
           agentCode: true,
           userId: true,
+          externalCodes: {
+            where: { status: 'ACTIVE', verificationStatus: 'VERIFIED' },
+            orderBy: [{ isPrimary: 'desc' }, { codeSystem: 'asc' }],
+            select: { externalCode: true, codeSystem: true, isPrimary: true },
+          },
           user: {
             select: {
               id: true,
@@ -50,6 +55,23 @@ export const quotationWithRelations =
           id: true,
           externalCode: true,
           codeSystem: true,
+          agent: {
+            select: {
+              id: true,
+              agentCode: true,
+              userId: true,
+              user: {
+                select: {
+                  id: true,
+                  employeeCode: true,
+                  firstName: true,
+                  lastName: true,
+                  email: true,
+                  phone: true,
+                },
+              },
+            },
+          },
         },
       },
       lead: true,
@@ -123,6 +145,7 @@ export const quotationSummaryRelations =
           lastName: true,
           email: true,
           phone: true,
+          alternatePhone: true,
           dateOfBirth: true,
           panNumber: true,
           aadhaarNumber: true,
@@ -144,6 +167,11 @@ export const quotationSummaryRelations =
           id: true,
           agentCode: true,
           userId: true,
+          externalCodes: {
+            where: { status: 'ACTIVE', verificationStatus: 'VERIFIED' },
+            orderBy: [{ isPrimary: 'desc' }, { codeSystem: 'asc' }],
+            select: { externalCode: true, codeSystem: true, isPrimary: true },
+          },
           user: {
             select: {
               id: true,
@@ -161,6 +189,23 @@ export const quotationSummaryRelations =
           id: true,
           externalCode: true,
           codeSystem: true,
+          agent: {
+            select: {
+              id: true,
+              agentCode: true,
+              userId: true,
+              user: {
+                select: {
+                  id: true,
+                  employeeCode: true,
+                  firstName: true,
+                  lastName: true,
+                  email: true,
+                  phone: true,
+                },
+              },
+            },
+          },
         },
       },
       lead: { select: { id: true, leadCode: true, status: true } },

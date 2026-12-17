@@ -344,19 +344,58 @@ export class RenewalEngineService {
     return { data: policies, total };
   }
 
+  private resolveRenewalProductType(p: any): 'MOTOR' | 'HEALTH' | 'LIFE' {
+    const policyType = String(p?.policyType || '').toUpperCase();
+    const quotationProductType = String(p?.quotation?.productType || '').toUpperCase();
+    const motorMetaProduct = String(
+      (p?.motorMetadata as Record<string, any>)?.productType || '',
+    ).toUpperCase();
+
+    if (
+      policyType === 'LIFE' ||
+      quotationProductType === 'LIFE' ||
+      motorMetaProduct === 'LIFE' ||
+      Boolean(p?.quotation?.lifeCaseId)
+    ) {
+      return 'LIFE';
+    }
+    if (
+      policyType === 'HEALTH' ||
+      quotationProductType === 'HEALTH' ||
+      motorMetaProduct === 'HEALTH' ||
+      Boolean(p?.quotation?.healthCaseId) ||
+      (Array.isArray(p?.members) && p.members.length > 0)
+    ) {
+      return 'HEALTH';
+    }
+    return 'MOTOR';
+  }
+
   async getRenewalQueue(
     actor?: ActorContext,
     params?: {
       search?: string;
       urgency?: string;
+      productType?: string;
       page?: number;
       limit?: number;
+      maxDays?: number;
     },
   ) {
     const effectiveActor = this.toActorContext(actor);
     const page = Math.max(1, Number(params?.page) || 1);
     const limit = Math.min(100, Math.max(1, Number(params?.limit) || 20));
     const skip = (page - 1) * limit;
+    const maxDays =
+      params?.maxDays !== undefined &&
+      params?.maxDays !== null &&
+      Number.isFinite(Number(params.maxDays))
+        ? Math.max(0, Number(params.maxDays))
+        : undefined;
+    const now = Date.now();
+    // 1-day cushion in SQL prevents sub-day ceiling edge misses; exact check runs in-loop
+    const cutoffDate =
+      maxDays !== undefined ? new Date(now + (maxDays + 1) * 86400000) : undefined;
     const scope = await this.buildPolicyScope(effectiveActor);
 
     const policies = await this.prisma.policy.findMany({
@@ -371,31 +410,50 @@ export class RenewalEngineService {
           ],
         },
         deletedAt: null,
+        ...(cutoffDate
+          ? {
+              AND: [
+                {
+                  OR: [
+                    { expiryDate: { lte: cutoffDate } },
+                    { odExpiryDate: { lte: cutoffDate } },
+                  ],
+                },
+              ],
+            }
+          : {}),
       },
       include: {
         contact: true,
         claims: { select: { id: true, status: true } },
         quotation: true,
+        members: { select: { id: true } },
         vehicle: { select: { id: true, registrationNumber: true, category: true, makeModel: true } },
         renewalTasks: { orderBy: { createdAt: 'desc' }, take: 1 },
       },
       orderBy: { expiryDate: 'asc' },
     });
 
-    const now = Date.now();
     const nowDate = new Date(now);
     const items: any[] = [];
+    const normalizedProductType = String(params?.productType || '').trim().toUpperCase();
     let dueTodayCount = 0;
     let criticalCount = 0;
     let highCount = 0;
     let mediumCount = 0;
     let lowCount = 0;
+    let motorCount = 0;
+    let healthCount = 0;
+    let lifeCount = 0;
 
     for (const p of policies) {
       const effectiveExpiry = this.getEffectiveRenewalExpiry(p);
       const daysRemaining = Math.ceil(
         (new Date(effectiveExpiry).getTime() - now) / 86400000,
       );
+      if (maxDays !== undefined && daysRemaining > maxDays) {
+        continue;
+      }
       const expDate = new Date(effectiveExpiry);
       const isDueToday =
         daysRemaining === 0 ||
@@ -429,13 +487,28 @@ export class RenewalEngineService {
       );
       const vehicleMeta = (p.motorMetadata as Record<string, any>) || {};
       const vehicleMetaDetails = (vehicleMeta.vehicleDetails as Record<string, any>) || {};
+      const quotationMeta = (p.quotation?.motorMetadata as Record<string, any>) || {};
+      const productType = this.resolveRenewalProductType(p);
       const item = {
         id: p.id,
         policyNumber: p.policyNumber,
+        productType,
+        contactId: p.contactId,
+        leadId: p.quotation?.leadId || undefined,
+        membersCount: Array.isArray((p as any).members) && (p as any).members.length > 0 ? (p as any).members.length : undefined,
         customerName: p.contact
           ? `${p.contact.firstName} ${p.contact.lastName || ''}`.trim()
           : 'Customer',
-        customerPhone: p.contact?.phone || undefined,
+        customerPhone:
+          vehicleMeta.proposerDetails?.mobileNumber ||
+          quotationMeta.proposerDetails?.mobileNumber ||
+          p.contact?.phone ||
+          undefined,
+        customerAlternatePhone:
+          vehicleMeta.proposerDetails?.alternateMobileNumber ||
+          quotationMeta.proposerDetails?.alternateMobileNumber ||
+          (p.contact as any)?.alternatePhone ||
+          undefined,
         customerEmail: p.contact?.email || undefined,
         expiryDate: effectiveExpiry.toISOString(),
         daysRemaining,
@@ -520,6 +593,18 @@ export class RenewalEngineService {
         )
           continue;
       }
+
+      if (productType === 'MOTOR') motorCount++;
+      else if (productType === 'HEALTH') healthCount++;
+      else if (productType === 'LIFE') lifeCount++;
+
+      if (
+        normalizedProductType &&
+        normalizedProductType !== 'ALL' &&
+        productType !== normalizedProductType
+      ) {
+        continue;
+      }
       items.push(item);
     }
 
@@ -528,11 +613,15 @@ export class RenewalEngineService {
     items.sort((a, b) => a.daysRemaining - b.daysRemaining);
 
     const total = items.length;
+    const allMatchingCount = motorCount + healthCount + lifeCount;
     return {
       data: items.slice(skip, skip + limit),
       meta: { page, limit, total, totalPages: Math.ceil(total / limit) || 1 },
       summary: {
-        totalExpiring: total,
+        totalExpiring: allMatchingCount,
+        motorCount,
+        healthCount,
+        lifeCount,
         dueTodayCount,
         criticalCount,
         highCount,

@@ -361,6 +361,43 @@ describe('MotorInspectionService (Production State Machine & Role Segregation)',
       });
     });
 
+    it('falls back cleanly to transition linked case from QUOTED or SELECTED when case status was not synced to INSPECTION_REQUIRED', async () => {
+      mockPrisma.motorInspection.findUnique.mockResolvedValue({
+        ...completePhotosInspection,
+        caseId: 'case-legacy-1',
+        quotation: { ...completePhotosInspection.quotation, caseId: 'case-legacy-1', workflowState: 'DRAFT' },
+        status: InspectionStatus.IN_PROGRESS,
+      });
+      mockPrisma.motorInspection.update.mockResolvedValue({
+        ...completePhotosInspection,
+        status: InspectionStatus.SUBMITTED_FOR_REVIEW,
+      });
+      mockPrisma.motorQuotationCase.updateMany
+        .mockResolvedValueOnce({ count: 0 })
+        .mockResolvedValueOnce({ count: 1 });
+
+      const res = await service.submitForReview('ins-1', backOfficeActor);
+      expect(res.status).toBe(InspectionStatus.SUBMITTED_FOR_REVIEW);
+      expect(mockPrisma.motorQuotationCase.updateMany).toHaveBeenNthCalledWith(2, {
+        where: {
+          id: 'case-legacy-1',
+          companyId: 'comp-1',
+          status: {
+            in: [
+              'QUOTED',
+              'QUOTE_GENERATED',
+              'PROPOSAL_READY',
+              'SELECTED',
+              'SUBMITTED_FOR_REVIEW',
+              'BACK_OFFICE_REVIEW',
+              'RESUBMITTED',
+            ],
+          },
+        },
+        data: { status: 'INSPECTION_SUBMITTED' },
+      });
+    });
+
 
     it('rejects submission if duplicate photos are assigned to multiple mandatory slots', async () => {
       mockPrisma.motorInspection.findUnique.mockResolvedValue({

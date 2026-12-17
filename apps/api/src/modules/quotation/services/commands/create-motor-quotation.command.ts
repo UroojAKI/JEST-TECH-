@@ -222,7 +222,7 @@ export class CreateMotorQuotationCommand {
 
     // ── 2. Contact Resolution (Tenant-Scoped) ──
     const proposer = dto.proposerDetails || {};
-    let contactId = dto.contactId;
+    let contactId = dto.contactId || renewalPolicy?.contactId || undefined;
     if (contactId) {
       await this.tenantAuthService.assertTenantResource('Contact', contactId, user);
       const rawIncomingName = String(proposer['customerName'] || '').trim();
@@ -260,6 +260,18 @@ export class CreateMotorQuotationCommand {
           `Invalid mobile number format: expected 10 digits, received ${cleanMobile}`,
         );
       }
+    }
+    const rawAlternateMobile = String(
+      proposer['alternateMobileNumber'] || proposer['alternatePhone'] || '',
+    ).trim();
+    const alternateMobileNumber = rawAlternateMobile.replace(/\D/g, '');
+    if (rawAlternateMobile && alternateMobileNumber.length !== 10) {
+      throw new BadRequestException(
+        `Invalid alternative mobile number format: expected 10 digits, received ${alternateMobileNumber}`,
+      );
+    }
+    if (alternateMobileNumber) {
+      proposer['alternateMobileNumber'] = alternateMobileNumber;
     }
     if (proposer['emailId'] || proposer['email']) {
       const email = String(proposer['emailId'] || proposer['email']).trim();
@@ -502,7 +514,7 @@ export class CreateMotorQuotationCommand {
       }
     }
 
-    let customerId = dto.customerId;
+    let customerId = dto.customerId || renewalPolicy?.customerId || undefined;
     const mobileNumber = String(proposer['mobileNumber'] || '').trim();
     const rawName = String(proposer['customerName'] || '').trim();
     const [firstName, ...rest] = (rawName || 'Provisional Customer').split(/\s+/);
@@ -511,7 +523,7 @@ export class CreateMotorQuotationCommand {
     const panNumber = String(proposer['panNumber'] || '').trim().toUpperCase();
 
     const vehicleDetails = (dto.vehicleDetails || {}) as any;
-    let vehicleId: string | null = dto.vehicleId || null;
+    let vehicleId: string | null = dto.vehicleId || renewalPolicy?.vehicleId || null;
 
     // ── 5. Authoritative Pricing via MotorCalculationService ──
     const policyDetails = (dto.policyDetails || {}) as any;
@@ -884,6 +896,7 @@ export class CreateMotorQuotationCommand {
               contactId: contactId || undefined,
               customerId: customerId || undefined,
               phone: mobileNumber || undefined,
+              alternatePhone: alternateMobileNumber || undefined,
               email: emailId || undefined,
               firstName: firstName || 'Provisional',
               lastName: lastName,
@@ -905,6 +918,7 @@ export class CreateMotorQuotationCommand {
               lastName: lastName,
               email: emailId || undefined,
               phone: mobileNumber || undefined,
+              alternatePhone: alternateMobileNumber || undefined,
               panNumber: panNumber || undefined,
               type: 'INDIVIDUAL',
             },

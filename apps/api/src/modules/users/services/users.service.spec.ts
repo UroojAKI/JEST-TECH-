@@ -76,6 +76,7 @@ describe('UsersService', () => {
     prisma = {
       user: {
         findUnique: jest.fn(),
+        findFirst: jest.fn().mockResolvedValue(null),
         update: jest.fn().mockResolvedValue({ id: 'user-uuid-1', authVersion: 2 }),
       },
       workspacePreference: {
@@ -759,6 +760,53 @@ describe('UsersService', () => {
           }),
         }),
       );
+    });
+  });
+
+  describe('update: mobile phone (used by click-to-call and Call Logs)', () => {
+    const admin = { userId: 'admin-1', companyId: 'company-uuid-1', role: 'ADMIN' };
+
+    beforeEach(() => {
+      jest.spyOn(service, 'findById').mockResolvedValue(mockUser as any);
+      userRepository.update = jest.fn().mockResolvedValue(mockUser);
+      prisma.user.findFirst = jest.fn().mockResolvedValue(null);
+    });
+
+    it('saves a cleaned number', async () => {
+      await service.update('user-uuid-1', { phone: ' 093806 91269 ' }, admin);
+      expect(userRepository.update).toHaveBeenCalledWith('user-uuid-1', { phone: '09380691269' });
+      // the duplicate check stays inside the admin's company and ignores the user itself
+      expect(prisma.user.findFirst.mock.calls[0][0].where).toMatchObject({
+        id: { not: 'user-uuid-1' },
+        companyId: 'company-uuid-1',
+        phone: { endsWith: '9380691269' },
+      });
+    });
+
+    it('an empty number removes it', async () => {
+      await service.update('user-uuid-1', { phone: '' }, admin);
+      expect(userRepository.update).toHaveBeenCalledWith('user-uuid-1', { phone: null });
+    });
+
+    it('refuses numbers that are too short, too long or not numbers', async () => {
+      for (const phone of ['12345', '12345678901234', 'call me']) {
+        await expect(service.update('user-uuid-1', { phone }, admin)).rejects.toThrow('10 to 13 digits');
+      }
+      expect(userRepository.update).not.toHaveBeenCalled();
+    });
+
+    it('refuses a number that already belongs to another user', async () => {
+      prisma.user.findFirst.mockResolvedValue({ firstName: 'Urooj', lastName: 'A' });
+      await expect(service.update('user-uuid-1', { phone: '9380691269' }, admin)).rejects.toThrow(
+        'already belongs to Urooj A',
+      );
+      expect(userRepository.update).not.toHaveBeenCalled();
+    });
+
+    it('leaves the number alone when it is not sent', async () => {
+      await service.update('user-uuid-1', { firstName: 'New' }, admin);
+      expect(userRepository.update).toHaveBeenCalledWith('user-uuid-1', { firstName: 'New' });
+      expect(prisma.user.findFirst).not.toHaveBeenCalled();
     });
   });
 });

@@ -4,6 +4,7 @@ import React, { useEffect, useMemo, useState } from 'react';
 import { toast } from 'sonner';
 import { AlertTriangle, CheckCircle2, Clock3, FileText, Loader2, RefreshCw, Save, X } from 'lucide-react';
 import { quotationsRepository } from '../../repositories/quotations.repository';
+import { formatAgentDisplayLabel, resolveAgentBadgeInfo } from '../agents/AgentCodeBadge';
 
 type Props = {
   quotationId: string;
@@ -138,7 +139,12 @@ export function QuotationManagementDialog({ quotationId, isOpen, onClose, onUpda
             <h2 className="text-lg font-bold">Quotation details & completion</h2>
             <p className="text-xs text-muted-foreground">
               {quotation?.quotationCode || quotationId} · Full record, completion checklist, premium, payment and history
-              {quotation?.agent ? ` · Assigned Agent: ${quotation.agent?.user ? `${quotation.agent.user.firstName} ${quotation.agent.user.lastName}` : quotation.agent?.agentCode || 'Assigned'}` : ''}
+              {(() => {
+                if (!quotation?.agent && !(quotation as any)?.agentExternalCode) return '';
+                const info = resolveAgentBadgeInfo(quotation as any);
+                const label = formatAgentDisplayLabel(info.agentName, info.code) || 'Assigned';
+                return ` · Assigned Agent: ${label}`;
+              })()}
             </p>
           </div>
           <button type="button" onClick={onClose} className="rounded-lg p-2 hover:bg-muted" aria-label="Close"><X className="h-4 w-4" /></button>

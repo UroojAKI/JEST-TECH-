@@ -152,6 +152,10 @@ export default function CustomerDetailPage() {
       if (typeof cleanData.mobile === 'string') {
         cleanData.mobile = cleanData.mobile.replace(/\D/g, '').slice(-10);
       }
+      if (typeof cleanData.alternatePhone === 'string') {
+        const cleanedAlt = cleanData.alternatePhone.replace(/\D/g, '');
+        cleanData.alternatePhone = cleanedAlt ? cleanedAlt.slice(-10) : '';
+      }
       return customerRepository.updateCustomer(customerId, cleanData);
     },
     onSuccess: () => {
@@ -507,8 +511,17 @@ export default function CustomerDetailPage() {
               <div className="flex items-center gap-5 flex-wrap text-xs text-muted-foreground pt-1">
                 <div className="flex items-center gap-1.5 font-medium">
                   <Phone className="h-3.5 w-3.5 text-primary" />
-                  <span className="font-mono text-foreground font-semibold">{customer.mobile}</span>
+                  <span className="font-mono text-foreground font-semibold">
+                    {customer.mobile}
+                  </span>
                 </div>
+                {customer.alternatePhone && customer.alternatePhone !== customer.mobile && (
+                  <div className="flex items-center gap-1.5 font-medium px-2 py-0.5 rounded-md bg-muted/60 border border-border/60">
+                    <Phone className="h-3 w-3 text-primary" />
+                    <span className="text-[11px] text-muted-foreground">Alt:</span>
+                    <span className="font-mono text-foreground font-semibold">{customer.alternatePhone}</span>
+                  </div>
+                )}
                 {customer.email && (
                   <div className="flex items-center gap-1.5 font-medium">
                     <Mail className="h-3.5 w-3.5 text-primary" />
@@ -547,6 +560,7 @@ export default function CustomerDetailPage() {
                     firstName: customer.firstName,
                     lastName: customer.lastName || '',
                     mobile: customer.mobile,
+                    alternatePhone: customer.alternatePhone || '',
                     email: customer.email || '',
                     panNumber: customer.panNumber || '',
                     aadhaarNumber: customer.aadhaarNumber || '',
@@ -1692,6 +1706,24 @@ export default function CustomerDetailPage() {
                   />
                 </div>
                 <div>
+                  <label className="font-semibold block mb-1">Alternative Mobile (Optional)</label>
+                  <input
+                    type="text"
+                    maxLength={10}
+                    placeholder="10-digit alternative number"
+                    value={editFormData.alternatePhone || ''}
+                    onChange={(e) => setEditFormData({ ...editFormData, alternatePhone: e.target.value.replace(/\D/g, '').slice(0, 10) })}
+                    className={`w-full px-3 py-2 rounded-lg border bg-background font-mono ${
+                      editFormData.alternatePhone && editFormData.alternatePhone.replace(/\D/g, '').length !== 10
+                        ? 'border-red-400'
+                        : ''
+                    }`}
+                  />
+                  {editFormData.alternatePhone && editFormData.alternatePhone.replace(/\D/g, '').length !== 10 && (
+                    <p className="text-[10px] text-red-500 mt-0.5">Alternative mobile must be 10 digits</p>
+                  )}
+                </div>
+                <div className="col-span-2">
                   <label className="font-semibold block mb-1">Email</label>
                   <input
                     type="email"
@@ -1811,7 +1843,15 @@ export default function CustomerDetailPage() {
                 </button>
                 <button
                   onClick={() => updateMutation.mutate(editFormData)}
-                  disabled={updateMutation.isPending || !editFormData.firstName || !editFormData.mobile}
+                  disabled={
+                    updateMutation.isPending ||
+                    !editFormData.firstName ||
+                    !editFormData.mobile ||
+                    Boolean(
+                      editFormData.alternatePhone &&
+                        editFormData.alternatePhone.replace(/\D/g, '').length !== 10,
+                    )
+                  }
                   className="px-5 py-2 rounded-lg bg-primary text-primary-foreground text-xs font-bold hover:bg-primary/90 disabled:opacity-50"
                 >
                   {updateMutation.isPending ? 'Saving...' : 'Save Changes'}

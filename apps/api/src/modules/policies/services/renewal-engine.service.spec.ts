@@ -343,6 +343,94 @@ describe('RenewalEngineService (Iteration 10)', () => {
       expect(item.daysRemaining).toBeLessThanOrEqual(7);
       expect(item.urgency).toBe('CRITICAL');
     });
+
+    it('should paginate cleanly beyond 100 policies and return accurate productType counts', async () => {
+      const now = new Date();
+      const mockPolicies = Array.from({ length: 105 }, (_, idx) => ({
+        id: `pol-${idx + 1}`,
+        policyNumber: `POL-PAG-${idx + 1}`,
+        policyType: idx < 5 ? 'HEALTH' : idx < 8 ? 'LIFE' : 'COMPREHENSIVE',
+        expiryDate: new Date(now.getTime() + (idx + 1) * 86400000),
+        premiumAmount: 10000,
+        contactId: `c-${idx + 1}`,
+        contact: { firstName: 'Customer', lastName: `${idx + 1}` },
+        claims: [],
+        quotation: { ncbPercentage: 20 },
+      }));
+      prisma.policy.findMany.mockResolvedValue(mockPolicies);
+
+      const page1 = await service.getRenewalQueue(undefined, { page: 1, limit: 25 });
+      expect(page1.data).toHaveLength(25);
+      expect(page1.meta).toEqual({ page: 1, limit: 25, total: 105, totalPages: 5 });
+      expect(page1.summary.totalExpiring).toBe(105);
+      expect(page1.summary.healthCount).toBe(5);
+      expect(page1.summary.lifeCount).toBe(3);
+      expect(page1.summary.motorCount).toBe(97);
+
+      const page5 = await service.getRenewalQueue(undefined, { page: 5, limit: 25 });
+      expect(page5.data).toHaveLength(5);
+      expect(page5.data[0].policyNumber).toBe('POL-PAG-101');
+
+      const healthOnly = await service.getRenewalQueue(undefined, { productType: 'HEALTH', page: 1, limit: 25 });
+      expect(healthOnly.data).toHaveLength(5);
+      expect(healthOnly.meta.total).toBe(5);
+      expect(healthOnly.summary.totalExpiring).toBe(105);
+    });
+
+    it('should restrict queue to open renewals (overdue and <= 45 days) when maxDays=45', async () => {
+      const now = new Date();
+      const mockPolicies = [
+        {
+          id: 'pol-overdue',
+          policyNumber: 'POL-OVERDUE',
+          expiryDate: new Date(now.getTime() - 10 * 86400000),
+          premiumAmount: 10000,
+          contact: { firstName: 'Overdue', lastName: 'User' },
+          claims: [],
+          quotation: { ncbPercentage: 20 },
+        },
+        {
+          id: 'pol-open-44',
+          policyNumber: 'POL-OPEN-44',
+          expiryDate: new Date(now.getTime() + 44 * 86400000),
+          premiumAmount: 10000,
+          contact: { firstName: 'Open', lastName: 'User' },
+          claims: [],
+          quotation: { ncbPercentage: 20 },
+        },
+        {
+          id: 'pol-locked-47',
+          policyNumber: 'POL-LOCKED-47',
+          expiryDate: new Date(now.getTime() + 47 * 86400000),
+          premiumAmount: 10000,
+          contact: { firstName: 'Locked', lastName: 'User' },
+          claims: [],
+          quotation: { ncbPercentage: 20 },
+        },
+      ];
+      prisma.policy.findMany.mockResolvedValue(mockPolicies);
+
+      const result = await service.getRenewalQueue(undefined, { maxDays: 45 });
+      expect(prisma.policy.findMany).toHaveBeenCalledWith(
+        expect.objectContaining({
+          where: expect.objectContaining({
+            AND: expect.arrayContaining([
+              expect.objectContaining({
+                OR: [
+                  { expiryDate: { lte: expect.any(Date) } },
+                  { odExpiryDate: { lte: expect.any(Date) } },
+                ],
+              }),
+            ]),
+          }),
+        }),
+      );
+      expect(result.data.map((p: any) => p.policyNumber)).toEqual([
+        'POL-OVERDUE',
+        'POL-OPEN-44',
+      ]);
+      expect(result.meta.total).toBe(2);
+    });
   });
 
   describe('calculateStatutoryDepreciation & calculateRevisedIdv', () => {

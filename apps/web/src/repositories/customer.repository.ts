@@ -28,6 +28,7 @@ export interface Customer {
   firstName: string;
   lastName?: string | null;
   mobile: string;
+  alternatePhone?: string | null;
   email?: string | null;
   panNumber?: string | null;
   aadhaarNumber?: string | null;

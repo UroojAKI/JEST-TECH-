@@ -54,11 +54,13 @@ export const healthQuotationRepository = {
     firstName: string;
     lastName?: string;
     phone: string;
+    alternatePhone?: string;
     email?: string;
     panNumber?: string;
     aadhaarNumber?: string;
   }): Promise<string> {
     const cleanPhone = proposer.phone.replace(/\D/g, '');
+    const cleanAltPhone = (proposer.alternatePhone || '').replace(/\D/g, '');
 
     // Look up by phone only when the user supplied one AND the name matches;
     // never attach a new proposer to a different customer's contact just because
@@ -72,7 +74,12 @@ export const healthQuotationRepository = {
             String(c.phone || '').replace(/\D/g, '') === cleanPhone &&
             isIdentityNameCompatible(c.firstName, c.lastName, proposer.firstName, proposer.lastName),
         );
-        if (match?.id) return match.id;
+        if (match?.id) {
+          if (cleanAltPhone && cleanAltPhone !== match.alternatePhone) {
+            await apiClient.patch(`/contacts/${match.id}`, { alternatePhone: cleanAltPhone }).catch(() => undefined);
+          }
+          return match.id;
+        }
       } catch {
         // Continue to creation.
       }
@@ -109,6 +116,7 @@ export const healthQuotationRepository = {
       firstName: proposer.firstName.trim() || 'Quotation',
       lastName: (proposer.lastName || '').trim() || 'Customer',
       ...(cleanPhone ? { phone: cleanPhone } : {}),
+      ...(cleanAltPhone && cleanAltPhone !== cleanPhone ? { alternatePhone: cleanAltPhone } : {}),
       email: proposer.email?.trim() || undefined,
       panNumber: proposer.panNumber?.trim() || undefined,
     });

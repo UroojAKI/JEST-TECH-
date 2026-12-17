@@ -46,7 +46,18 @@ export interface BackOfficeQueueItem {
     title: string;
     status: string;
     customer?: { id: string; customerCode: string; firstName: string; lastName?: string; mobile: string };
-    agent?: { id: string; agentCode: string | null; agencyName?: string };
+    agent?: {
+      id: string;
+      agentCode: string | null;
+      agencyName?: string;
+      user?: {
+        id?: string;
+        employeeCode?: string | null;
+        firstName?: string | null;
+        lastName?: string | null;
+      } | null;
+      externalCodes?: Array<{ externalCode?: string | null }> | null;
+    };
   };
   motorQuotation?: {
     id: string;

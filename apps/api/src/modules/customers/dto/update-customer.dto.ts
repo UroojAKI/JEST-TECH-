@@ -36,6 +36,24 @@ export class UpdateCustomerDto {
   })
   mobile?: string;
 
+  @ApiPropertyOptional({ description: '10-digit alternative mobile number (pass empty string to clear)' })
+  @IsOptional()
+  @Transform(({ value }) => {
+    if (value === null || value === undefined) return undefined;
+    if (typeof value !== 'string') return value;
+    const trimmed = value.trim();
+    if (trimmed === '') return '';
+    const cleaned = trimmed.replace(/\D/g, '');
+    if (cleaned.length === 12 && cleaned.startsWith('91')) return cleaned.slice(2);
+    if (cleaned.length === 11 && cleaned.startsWith('0')) return cleaned.slice(1);
+    return cleaned;
+  })
+  @IsString()
+  @Matches(/^$|^\d{10}$/, {
+    message: 'Alternative mobile must be a valid 10-digit number',
+  })
+  alternatePhone?: string;
+
   @ApiPropertyOptional({ description: 'Customer email' })
   @IsOptional()
   @Transform(({ value }) => (typeof value === 'string' && value.trim() === '' ? undefined : value?.trim()))

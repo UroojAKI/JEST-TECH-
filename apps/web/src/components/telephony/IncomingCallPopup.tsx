@@ -2,6 +2,7 @@
 
 import React, { useState } from 'react';
 import Link from 'next/link';
+import { usePathname } from 'next/navigation';
 import { useQuery } from '@tanstack/react-query';
 import { PhoneIncoming, X } from 'lucide-react';
 import { useAuthStore } from '../../store/auth-store';
@@ -19,20 +20,24 @@ const IVR_OPTION_LABELS: Record<string, string> = {
  * agent's phone (incoming call through the Exotel IVR).
  */
 export function IncomingCallPopup() {
+  const pathname = usePathname();
   const isAuthenticated = useAuthStore((s) => s.isAuthenticated);
+  const hasHydrated = useAuthStore((s) => s._hasHydrated);
   const [dismissed, setDismissed] = useState<string[]>([]);
+  const isAuthOrPortalRoute =
+    pathname === '/login' || pathname?.startsWith('/portal');
 
   const { data: calls = [] } = useQuery({
     queryKey: ['incoming-calls'],
     queryFn: () => telephonyRepository.getActiveIncomingCalls(),
-    enabled: isAuthenticated,
+    enabled: Boolean(isAuthenticated && hasHydrated && !isAuthOrPortalRoute),
     refetchInterval: 4000,
-    refetchIntervalInBackground: true,
+    refetchIntervalInBackground: false,
     retry: false,
   });
 
   const visible = calls.filter((c) => !dismissed.includes(c.id));
-  if (!isAuthenticated || visible.length === 0) return null;
+  if (!isAuthenticated || isAuthOrPortalRoute || visible.length === 0) return null;
 
   return (
     <div className="fixed bottom-4 right-4 z-[100] space-y-3 w-[calc(100%-2rem)] max-w-sm">

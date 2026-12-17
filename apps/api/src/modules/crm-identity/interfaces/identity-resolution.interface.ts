@@ -24,6 +24,7 @@ export interface ResolveIdentityParams {
 export interface EnsureIdentityParams extends ResolveIdentityParams {
   firstName: string;
   lastName?: string;
+  alternatePhone?: string | null;
   panNumber?: string | null;
   aadhaarNumber?: string | null;
   createdById?: string | null;

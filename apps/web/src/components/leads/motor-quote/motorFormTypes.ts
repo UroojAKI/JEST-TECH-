@@ -43,6 +43,7 @@ export interface ProposerDetails {
   leadSource: string;            // Y — Dropdown
   customerName: string;          // N — As per RC / KYC
   mobileNumber: string;          // N — OTP verified
+  alternateMobileNumber?: string; // N — Secondary contact number
   emailId: string;               // Y
   address: string;
   pincode: string;               // Y
@@ -369,6 +370,7 @@ export interface UploadedDoc {
   docType: string;
   fileName?: string;
   fileKey?: string;
+  file?: File | null;
 }
 
 // ------------------------------------------------------------------
@@ -395,6 +397,14 @@ export interface SavedMotorQuote {
   updatedAt?: string;
   customerName?: string;
   proposerDetails?: ProposerDetails;
+  contact?: {
+    id?: string;
+    firstName?: string;
+    lastName?: string;
+    phone?: string | null;
+    alternatePhone?: string | null;
+    email?: string | null;
+  } | null;
   vehicleDetails?: Record<string, any>;
   policyDetails?: Record<string, any>;
   leadId?: string;

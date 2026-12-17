@@ -37,6 +37,7 @@ const caseInclude = {
       firstName: true,
       lastName: true,
       phone: true,
+      alternatePhone: true,
       email: true,
       panNumber: true,
       aadhaarNumber: true,

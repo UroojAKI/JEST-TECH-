@@ -438,6 +438,14 @@ export class TasksService {
                 id: true,
                 agentCode: true,
                 agencyName: true,
+                user: {
+                  select: {
+                    id: true,
+                    employeeCode: true,
+                    firstName: true,
+                    lastName: true,
+                  },
+                },
                 externalCodes: {
                   where: { status: 'ACTIVE', verificationStatus: 'VERIFIED' },
                   orderBy: [{ isPrimary: 'desc' }, { codeSystem: 'asc' }],
@@ -485,12 +493,22 @@ export class TasksService {
         lead: task.lead
           ? {
               ...task.lead,
-              agent: task.lead.agent
-                ? { ...task.lead.agent, agentCode: task.lead.agent.externalCodes?.[0]?.externalCode || null }
-                : null,
+              agent: this.mapTaskAgentIdentity(task.lead.agent),
             }
           : null,
       })),
+    };
+  }
+
+  private mapTaskAgentIdentity(agent: any) {
+    if (!agent) return null;
+    const verifiedExt = agent.externalCodes?.[0]?.externalCode?.trim() || null;
+    const rawCode = agent.agentCode?.trim() || null;
+    const nonAutoCode = rawCode && !/^AGT-/i.test(rawCode) ? rawCode : null;
+    const employeeCode = agent.user?.employeeCode?.trim() || null;
+    return {
+      ...agent,
+      agentCode: verifiedExt || nonAutoCode || employeeCode || null,
     };
   }
 
@@ -509,6 +527,14 @@ export class TasksService {
             customer: true,
             agent: {
               include: {
+                user: {
+                  select: {
+                    id: true,
+                    employeeCode: true,
+                    firstName: true,
+                    lastName: true,
+                  },
+                },
                 externalCodes: {
                   where: { status: 'ACTIVE', verificationStatus: 'VERIFIED' },
                   orderBy: [{ isPrimary: 'desc' }, { codeSystem: 'asc' }],
@@ -526,6 +552,14 @@ export class TasksService {
             customer: true,
             agent: {
               include: {
+                user: {
+                  select: {
+                    id: true,
+                    employeeCode: true,
+                    firstName: true,
+                    lastName: true,
+                  },
+                },
                 externalCodes: {
                   where: { status: 'ACTIVE', verificationStatus: 'VERIFIED' },
                   orderBy: [{ isPrimary: 'desc' }, { codeSystem: 'asc' }],
@@ -543,15 +577,16 @@ export class TasksService {
       throw new NotFoundException(`Back Office Task ${id} not found`);
     }
 
-    const clientIdentity = (agent: any) => agent && ({
-      ...agent,
-      agentCode: agent.externalCodes?.[0]?.externalCode || null,
-    });
     return {
       ...task,
-      lead: task.lead ? { ...task.lead, agent: clientIdentity(task.lead.agent) } : task.lead,
+      lead: task.lead
+        ? { ...task.lead, agent: this.mapTaskAgentIdentity(task.lead.agent) }
+        : task.lead,
       motorQuotation: task.motorQuotation
-        ? { ...task.motorQuotation, agent: clientIdentity(task.motorQuotation.agent) }
+        ? {
+            ...task.motorQuotation,
+            agent: this.mapTaskAgentIdentity(task.motorQuotation.agent),
+          }
         : task.motorQuotation,
     };
   }

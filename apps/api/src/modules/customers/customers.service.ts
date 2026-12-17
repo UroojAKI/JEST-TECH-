@@ -738,6 +738,13 @@ export class CustomersService {
           orderBy: [{ isRead: 'asc' }, { createdAt: 'desc' }],
           take: 10,
         },
+        contact: {
+          select: {
+            id: true,
+            phone: true,
+            alternatePhone: true,
+          },
+        },
         _count: {
           select: {
             leads: true,
@@ -1179,8 +1186,21 @@ export class CustomersService {
           : q.basePremium,
     }));
 
+    const quoteAlternatePhone = resolvedQuotations
+      .map(
+        (q: any) =>
+          q.motorMetadata?.proposerDetails?.alternateMobileNumber ||
+          q.motorMetadata?.proposerDetails?.alternatePhone ||
+          null,
+      )
+      .find(Boolean);
+
     return {
       ...customer,
+      alternatePhone:
+        (customer as any).contact?.alternatePhone ||
+        quoteAlternatePhone ||
+        null,
       vehicles: resolvedVehicles,
       quotations: resolvedQuotations,
       policies: canonicalPolicies,
@@ -1265,30 +1285,42 @@ export class CustomersService {
       }
     }
 
+    const { alternatePhone, ...customerUpdateData } = dto;
     const updatedCustomer = await this.prisma.customer.update({
       where: { id },
-      data: dto,
+      data: customerUpdateData,
     });
 
+    let syncedAlternatePhone: string | null | undefined = undefined;
     if (updatedCustomer.contactId) {
       try {
-        await this.prisma.contact.update({
+        const updatedContact = await this.prisma.contact.update({
           where: { id: updatedCustomer.contactId },
           data: {
             ...(dto.firstName ? { firstName: dto.firstName } : {}),
             ...(dto.lastName !== undefined ? { lastName: dto.lastName || '' } : {}),
             ...(dto.mobile ? { phone: dto.mobile } : {}),
+            ...(alternatePhone !== undefined
+              ? { alternatePhone: alternatePhone || null }
+              : {}),
             ...(dto.email !== undefined ? { email: dto.email } : {}),
             ...(dto.panNumber !== undefined ? { panNumber: dto.panNumber } : {}),
             ...(dto.aadhaarNumber !== undefined ? { aadhaarNumber: dto.aadhaarNumber } : {}),
           },
+          select: { alternatePhone: true },
         });
+        syncedAlternatePhone = updatedContact.alternatePhone ?? null;
       } catch {
         // Contact sync non-blocking
       }
     }
 
-    return updatedCustomer;
+    return {
+      ...updatedCustomer,
+      ...(syncedAlternatePhone !== undefined
+        ? { alternatePhone: syncedAlternatePhone }
+        : {}),
+    };
   }
 
   async getAlerts(customerId: string, user: RequestUser) {

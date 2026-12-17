@@ -547,12 +547,16 @@ export const adminRepository = {
     return [];
   },
 
-  async createUser(data: Partial<UserItem>): Promise<UserItem> {
+  async createUser(data: Partial<UserItem> & { phone?: string }): Promise<UserItem> {
     const response = await apiClient.post('/users', data);
     return response.data;
   },
 
-  async updateUser(id: string, data: Partial<UserItem> & { collectContacts?: boolean }): Promise<UserItem> {
+  /** phone: '' removes the number */
+  async updateUser(
+    id: string,
+    data: Partial<UserItem> & { collectContacts?: boolean; phone?: string },
+  ): Promise<UserItem> {
     const response = await apiClient.patch(`/users/${id}`, data);
     return response.data;
   },

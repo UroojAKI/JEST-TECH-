@@ -19,7 +19,12 @@ export interface CallHistoryItem {
   toNumber: string | null;
   fromNumber: string | null;
   notes: string | null;
-  agentName: string;
+  /** null when no CRM user has the agent's number (or nobody answered) */
+  agentName: string | null;
+  agentNumber: string | null;
+  /** null when the number is not in the CRM */
+  customerName: string | null;
+  customerNumber: string | null;
   ivrOption: string | null;
   hasRecording: boolean;
 }
@@ -28,17 +33,42 @@ export interface CallLogListItem extends CallHistoryItem {
   lead: { id: string; leadCode: string; customerName: string } | null;
 }
 
+export interface CallLogCounts {
+  all: number;
+  incoming: number;
+  outgoing: number;
+  missed: number;
+}
+
 export interface CallLogPage {
   items: CallLogListItem[];
   total: number;
   page: number;
   pageSize: number;
+  counts: CallLogCounts;
+  /** When calls were last copied from Exotel (null: not yet since the server started) */
+  lastSyncedAt: string | null;
+}
+
+export interface CallSyncResult {
+  read: number;
+  added: number;
+  busy?: boolean;
+  lastSyncedAt: string | null;
 }
 
 export interface CallLogFilters {
-  type?: '' | 'INBOUND' | 'OUTBOUND';
+  /** MISSED = incoming calls nobody answered */
+  type?: '' | 'INBOUND' | 'OUTBOUND' | 'MISSED';
   result?: '' | 'connected' | 'not_connected';
   phone?: string;
+  /** "YYYY-MM-DD" */
+  from?: string;
+  /** "YYYY-MM-DD", included */
+  to?: string;
+  agentId?: string;
+  /** known = in the CRM; unknown = not in the CRM */
+  caller?: '' | 'known' | 'unknown';
   page?: number;
 }
 
@@ -80,6 +110,66 @@ export const telephonyRepository = {
     return response.data;
   },
 
+  /** Call either the quotation customer (optionally choosing primary/alternate) or assigned agent */
+  async callQuotation(
+    quotationId: string,
+    params: { target: 'CUSTOMER' | 'AGENT'; phoneNumber?: string },
+  ): Promise<ClickToCallResult> {
+    const response = await apiClient.post(`/telephony/quotations/${quotationId}/call`, params);
+    return response.data;
+  },
+
+  /** Call either customer (primary/alternate) or assigned agent for Health, Life, or Loan cases */
+  async callHealthCase(
+    caseId: string,
+    params: { target: 'CUSTOMER' | 'AGENT'; phoneNumber?: string },
+  ): Promise<ClickToCallResult> {
+    const response = await apiClient.post(`/telephony/health-cases/${caseId}/call`, params);
+    return response.data;
+  },
+
+  async callLifeCase(
+    caseId: string,
+    params: { target: 'CUSTOMER' | 'AGENT'; phoneNumber?: string },
+  ): Promise<ClickToCallResult> {
+    const response = await apiClient.post(`/telephony/life-cases/${caseId}/call`, params);
+    return response.data;
+  },
+
+  async callLoanCase(
+    caseId: string,
+    params: { target: 'CUSTOMER' | 'AGENT'; phoneNumber?: string },
+  ): Promise<ClickToCallResult> {
+    const response = await apiClient.post(`/telephony/loan-cases/${caseId}/call`, params);
+    return response.data;
+  },
+
+  async callPolicy(
+    policyId: string,
+    params: { target: 'CUSTOMER' | 'AGENT'; phoneNumber?: string },
+  ): Promise<ClickToCallResult> {
+    const response = await apiClient.post(`/telephony/policies/${policyId}/call`, params);
+    return response.data;
+  },
+
+  /** Call an agent from Back Office / Admin User Management */
+  async callAgent(agentId: string): Promise<ClickToCallResult> {
+    const response = await apiClient.post(`/telephony/agents/${agentId}/call`);
+    return response.data;
+  },
+
+  /** Same as callLead, for a team member (Team & Users page; admin / back office) */
+  async callUser(userId: string): Promise<ClickToCallResult> {
+    const response = await apiClient.post(`/telephony/users/${userId}/call`);
+    return response.data;
+  },
+
+  /** Team members for the Call Logs "Agent" filter */
+  async listCallAgents(): Promise<{ id: string; name: string }[]> {
+    const response = await apiClient.get('/telephony/calls/agents');
+    return Array.isArray(response.data) ? response.data : [];
+  },
+
   /** All calls for a lead, newest first */
   async listLeadCalls(leadId: string): Promise<CallHistoryItem[]> {
     const response = await apiClient.get(`/telephony/leads/${leadId}/calls`);
@@ -92,13 +182,37 @@ export const telephonyRepository = {
     if (filters.type) params.type = filters.type;
     if (filters.result) params.result = filters.result;
     if (filters.phone?.trim()) params.phone = filters.phone.trim();
+    if (filters.from) params.from = filters.from;
+    if (filters.to) params.to = filters.to;
+    if (filters.agentId) params.agentId = filters.agentId;
+    if (filters.caller) params.caller = filters.caller;
     const response = await apiClient.get('/telephony/calls', { params });
     const data = response.data ?? {};
+    const counts = data.counts ?? {};
     return {
       items: Array.isArray(data.items) ? data.items : [],
       total: Number(data.total) || 0,
       page: Number(data.page) || 1,
       pageSize: Number(data.pageSize) || 25,
+      counts: {
+        all: Number(counts.all) || 0,
+        incoming: Number(counts.incoming) || 0,
+        outgoing: Number(counts.outgoing) || 0,
+        missed: Number(counts.missed) || 0,
+      },
+      lastSyncedAt: data.lastSyncedAt ?? null,
+    };
+  },
+
+  /** Copies the last 7 days of calls from Exotel into Call Logs (admin / back office) */
+  async syncCalls(): Promise<CallSyncResult> {
+    const response = await apiClient.post('/telephony/calls/sync');
+    const data = response.data ?? {};
+    return {
+      read: Number(data.read) || 0,
+      added: Number(data.added) || 0,
+      busy: Boolean(data.busy),
+      lastSyncedAt: data.lastSyncedAt ?? null,
     };
   },
 

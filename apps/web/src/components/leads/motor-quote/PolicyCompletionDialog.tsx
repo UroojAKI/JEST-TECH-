@@ -220,7 +220,7 @@ export function PolicyCompletionDialog({ isOpen, quote, onClose, onSuccess }: Pr
       formData.append('file', policyPdfFile);
       formData.append('name', policyPdfFile.name);
       formData.append('category', 'POLICY_DOCUMENT');
-      formData.append('entityType', 'POLICY');
+      formData.append('entityType', 'QUOTATION');
       formData.append('entityId', quote.id);
 
       const uploadRes = await apiClient.post('/documents/upload', formData, {

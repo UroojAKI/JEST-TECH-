@@ -21,6 +21,7 @@ import Link from 'next/link';
 import { toast } from 'sonner';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { taskRepository, BackOfficeQueueItem } from '../../repositories/task.repository';
+import { formatAgentDisplayLabel, pickPreferredAgentCode } from '../agents/AgentCodeBadge';
 
 export function BackOfficeTaskQueue() {
   const queryClient = useQueryClient();
@@ -265,11 +266,26 @@ export function BackOfficeTaskQueue() {
                           <ExternalLink className="h-3 w-3" />
                         </Link>
                       )}
-                      {item.lead?.agent && (
-                        <span className="text-[11px]">
-                          Client Agent code: <span className="font-mono font-semibold text-foreground">{item.lead.agent.agentCode || 'not registered'}</span>
-                        </span>
-                      )}
+                      {item.lead?.agent && (() => {
+                        const agent = item.lead.agent;
+                        const picked = pickPreferredAgentCode({
+                          externalCodes: agent.externalCodes,
+                          agentCode: agent.agentCode,
+                          employeeCode: agent.user?.employeeCode,
+                        });
+                        const agentName = agent.user
+                          ? `${agent.user.firstName || ''} ${agent.user.lastName || ''}`.trim()
+                          : agent.agencyName || '';
+                        const label = formatAgentDisplayLabel(agentName, picked.code) || 'Assigned';
+                        return (
+                          <span
+                            className="inline-flex flex-wrap items-center gap-1 text-[11px]"
+                            title={label}
+                          >
+                            Agent: <span className="font-mono font-semibold text-foreground">{label}</span>
+                          </span>
+                        );
+                      })()}
                     </div>
                   </div>
 

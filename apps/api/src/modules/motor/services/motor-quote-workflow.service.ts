@@ -382,7 +382,7 @@ export class MotorQuoteWorkflowService {
         });
       }
 
-      // 6. Update quotation workflow state
+      // 6. Update quotation workflow state (and sync parent case status when inspection is required)
       await tx.quotation.update({
         where: { id: dto.quotationId },
         data: {
@@ -392,6 +392,30 @@ export class MotorQuoteWorkflowService {
           ncbPercentage: result.ncb,
         },
       });
+
+      if (
+        result.inspectionRequired &&
+        currentQuote.caseId &&
+        tx.motorQuotationCase?.updateMany
+      ) {
+        await tx.motorQuotationCase.updateMany({
+          where: {
+            id: currentQuote.caseId,
+            companyId: currentQuote.companyId,
+            status: {
+              in: [
+                'QUOTED',
+                'QUOTE_GENERATED',
+                'PROPOSAL_READY',
+                'SELECTED',
+                'SUBMITTED_FOR_REVIEW',
+                'BACK_OFFICE_REVIEW',
+              ] as any,
+            },
+          },
+          data: { status: 'INSPECTION_REQUIRED' as any },
+        });
+      }
 
       return createdOrExistingInspection;
     });

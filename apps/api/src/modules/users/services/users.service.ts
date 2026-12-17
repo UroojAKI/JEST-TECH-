@@ -312,6 +312,9 @@ export class UsersService {
 
     const defaultCompanyId = await this.getPrimaryOrganizationId();
     const targetCompanyId = actorCompanyId || dto.companyId || defaultCompanyId;
+    if (dto.phone !== undefined) {
+      dto.phone = (await this.checkedPhone('', dto.phone, targetCompanyId)) ?? undefined;
+    }
     let companyConnect: any = undefined;
     if (targetCompanyId) {
       companyConnect = { connect: { id: targetCompanyId } };
@@ -635,6 +638,7 @@ export class UsersService {
         { contact: { OR: [ { createdById: id }, ...(agentId ? [{ assignedAgentId: agentId }] : []) ] } },
         { lead: { OR: [ { assignedToId: id }, ...(agentId ? [{ agentId }] : []), { createdById: id } ] } },
         ...(agentId ? [{ healthCase: { agentId } }] : []),
+        ...(agentId ? [{ lifeCase: { agentId } }] : []),
       ],
       deletedAt: null,
       ...(companyId ? { companyId } : {}),
@@ -1142,7 +1146,24 @@ export class UsersService {
       };
     });
 
-    const mergedActivities = [...auditActivities, ...operationalActivities]
+    const actorRoles: string[] = [
+      ...(Array.isArray(actor?.roles) ? actor.roles : []),
+      actor?.role,
+    ]
+      .filter(Boolean)
+      .map((r: string) => String(r).toUpperCase());
+    const isAdminViewer =
+      !actor ||
+      actorRoles.length === 0 ||
+      actorRoles.some((r) =>
+        ['ADMIN', 'SUPER_ADMIN', 'SYSTEM_ADMINISTRATOR'].includes(r),
+      );
+
+    const visibleActivities = isAdminViewer
+      ? [...auditActivities, ...operationalActivities]
+      : operationalActivities;
+
+    const mergedActivities = visibleActivities
       .sort(
         (a, b) =>
           new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime(),
@@ -1173,14 +1194,15 @@ export class UsersService {
               code: user.role.code,
               type: user.role.type,
               description: user.role.description,
-              permissions:
-                user.role.permissions?.map((rp: any) => ({
-                  id: rp.permission?.id,
-                  code: rp.permission?.code,
-                  name: rp.permission?.name,
-                  category: rp.permission?.category,
-                  scope: rp.scope,
-                })) || [],
+              permissions: isAdminViewer
+                ? user.role.permissions?.map((rp: any) => ({
+                    id: rp.permission?.id,
+                    code: rp.permission?.code,
+                    name: rp.permission?.name,
+                    category: rp.permission?.category,
+                    scope: rp.scope,
+                  })) || []
+                : [],
             }
           : null,
         branch: user.branch
@@ -1353,7 +1375,7 @@ export class UsersService {
     if (dto.firstName) updateData.firstName = dto.firstName;
     if (dto.lastName) updateData.lastName = dto.lastName;
     if (dto.phone !== undefined) {
-      updateData.phone = normalizeOptionalUserPhone(dto.phone, { emptyAsNull: true });
+      updateData.phone = await this.checkedPhone(id, dto.phone, actor?.companyId);
     }
     if (dto.email) updateData.email = dto.email;
     if (dto.status) updateData.status = dto.status;
@@ -1376,6 +1398,41 @@ export class UsersService {
     }
     const updated = await this.userRepository.update(id, updateData);
     return UserMapper.toResponse(updated);
+  }
+
+  /**
+   * A user's phone number, cleaned: digits with an optional leading +,
+   * 10 to 13 digits. Empty removes it. Calls are matched to agents by the last
+   * 10 digits (click-to-call rings this number; Call Logs shows the agent's
+   * name), so two active users of a company may not share a number.
+   */
+  private async checkedPhone(
+    userId: string,
+    raw: unknown,
+    companyId?: string | null,
+  ): Promise<string | null> {
+    if (raw === null || (typeof raw === 'string' && raw.trim() === '')) return null;
+    if (typeof raw !== 'string') throw new BadRequestException('Phone number must be text');
+    const cleaned = raw.trim().replace(/[\s()-]/g, '');
+    const digits = cleaned.replace(/^\+/, '');
+    if (!/^\d{10,13}$/.test(digits)) {
+      throw new BadRequestException('Phone number must have 10 to 13 digits, e.g. 9876543210');
+    }
+
+    const clash = await this.prisma.user.findFirst({
+      where: {
+        id: { not: userId },
+        deletedAt: null,
+        phone: { endsWith: digits.slice(-10) },
+        ...(companyId ? { companyId } : {}),
+      },
+      select: { firstName: true, lastName: true },
+    });
+    if (clash) {
+      const name = `${clash.firstName ?? ''} ${clash.lastName ?? ''}`.trim() || 'another user';
+      throw new BadRequestException(`This phone number already belongs to ${name}`);
+    }
+    return cleaned;
   }
 
   async delete(id: string, actor?: any) {

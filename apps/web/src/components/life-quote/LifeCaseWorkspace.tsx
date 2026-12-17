@@ -4,6 +4,8 @@ import React, { useState, useMemo, useEffect, useRef } from 'react';
 import Link from 'next/link';
 import { useRouter, useSearchParams } from 'next/navigation';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
+import { formatAgentDisplayLabel, resolveAgentBadgeInfo } from '../agents/AgentCodeBadge';
+import { QuotationContactActions } from '../sales/QuotationContactActions';
 import { toast } from 'sonner';
 import {
   ArrowLeft,
@@ -974,8 +976,16 @@ export function LifeCaseWorkspace({ caseId }: { caseId: string }) {
             <p className="text-xs text-muted-foreground mt-0.5">
               Life Assured: <span className="font-bold text-foreground">{lifeCase.lifeAssuredName}</span> • Proposer Relation:{' '}
               <span className="font-semibold">{lifeCase.proposerRelation || 'SELF'}</span>
-              {lifeCase.agent ? ` • Agent: ${lifeCase.agent?.user ? `${lifeCase.agent.user.firstName} ${lifeCase.agent.user.lastName}` : lifeCase.agent?.agentCode || 'Assigned'}` : ''}
+              {lifeCase.agent
+                ? ` • Agent: ${(() => {
+                    const info = resolveAgentBadgeInfo({ agent: lifeCase.agent as any });
+                    return formatAgentDisplayLabel(info.agentName, info.code) || 'Assigned';
+                  })()}`
+                : ''}
             </p>
+            <div className="mt-2">
+              <QuotationContactActions record={lifeCase} resourceType="LIFE_CASE" />
+            </div>
           </div>
 
           <div className="flex items-center gap-3 shrink-0">
@@ -1734,7 +1744,10 @@ export function LifeCaseWorkspace({ caseId }: { caseId: string }) {
                 <div className="text-xs pt-2 border-t border-border flex items-center justify-between">
                   <span className="text-muted-foreground">Assigned Agent</span>
                   <span className="font-semibold text-primary">
-                    👤 {lifeCase.agent?.user ? `${lifeCase.agent.user.firstName} ${lifeCase.agent.user.lastName}` : lifeCase.agent?.agentCode || 'Assigned'}
+                    👤 {(() => {
+                      const info = resolveAgentBadgeInfo({ agent: lifeCase.agent as any });
+                      return formatAgentDisplayLabel(info.agentName, info.code) || 'Assigned';
+                    })()}
                   </span>
                 </div>
               )}

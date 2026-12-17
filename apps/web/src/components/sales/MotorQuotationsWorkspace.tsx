@@ -16,7 +16,8 @@ import { QuotationCompletionView } from '../leads/motor-quote/QuotationCompletio
 import { QuotationManagementDialog } from './QuotationManagementDialog';
 import type { VehicleCategory, SavedMotorQuote } from '../leads/motor-quote/motorFormTypes';
 import { MotorProductCards } from '../workspaces/sales/MotorProductCards';
-import { AgentCodeBadge, matchesAgentSearch } from '../agents/AgentCodeBadge';
+import { AgentCodeBadge, matchesAgentSearch, pickPreferredAgentCode } from '../agents/AgentCodeBadge';
+import { QuotationContactActions } from './QuotationContactActions';
 import { useAuthStore } from '../../store/auth-store';
 import { policiesRepository } from '../../repositories/policies.repository';
 import {
@@ -123,6 +124,7 @@ export function MotorQuotationsWorkspace() {
             proposerDetails: {
               customerName: `${prefill.customer?.firstName || ''} ${prefill.customer?.lastName || ''}`.trim(),
               mobileNumber: prefill.customer?.phone || '',
+              alternateMobileNumber: prefill.customer?.alternatePhone || '',
               emailId: prefill.customer?.email || '',
               address: prefill.customer?.address || '',
               pincode: prefill.customer?.pincode || '',
@@ -343,6 +345,7 @@ export function MotorQuotationsWorkspace() {
           policyStartDate: item.motorMetadata?.policyDetails?.policyStartDate,
           policyEndDate: item.motorMetadata?.policyDetails?.policyEndDate,
           proposerDetails: item.motorMetadata?.proposerDetails,
+          contact: item.contact || null,
           vehicleDetails: item.motorMetadata?.vehicleDetails,
           policyDetails: item.motorMetadata?.policyDetails,
           leadId: item.leadId,
@@ -658,7 +661,11 @@ export function MotorQuotationsWorkspace() {
             .map(([groupId, quotes]) => {
             const first = quotes[0];
             const customerName = first?.proposerDetails?.customerName || 'Customer';
-            const mobile = first?.proposerDetails?.mobileNumber || '';
+            const mobile = first?.proposerDetails?.mobileNumber || first?.contact?.phone || '';
+            const altMobile =
+              first?.proposerDetails?.alternateMobileNumber ||
+              first?.contact?.alternatePhone ||
+              '';
             const vehicle = first?.registrationNumber || 'New Vehicle';
             const editableQuote = quotes.find((q) => !isTerminalQuoteStatusValue(q));
             const insurerCounts = quotes.reduce((counts, quote) => {
@@ -670,17 +677,23 @@ export function MotorQuotationsWorkspace() {
             return (
               <div key={groupId} className="rounded-xl border bg-card p-5 space-y-4">
                 <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between pb-3 border-b gap-3">
-                  <div>
+                  <div className="min-w-0 flex-1">
                     <div className="flex flex-wrap items-center gap-2 text-sm font-bold">
-                      <span>{customerName}</span>
+                      <span className="truncate max-w-[200px]">{customerName}</span>
                       <span className="text-muted-foreground">|</span>
-                      <span>{vehicle}</span>
-                      <AgentCodeBadge record={first} size="xs" />
+                      <span className="shrink-0">{vehicle}</span>
+                      <div className="inline-flex items-center gap-2 shrink-0 whitespace-nowrap">
+                        <AgentCodeBadge record={first} size="xs" />
+                        <QuotationContactActions quote={first} />
+                      </div>
                     </div>
-                    <div className="text-xs text-muted-foreground mt-0.5">{mobile} · {quotes.length} version{quotes.length === 1 ? '' : 's'}</div>
+                    <div className="text-xs text-muted-foreground mt-0.5">
+                      {mobile}
+                      {altMobile && altMobile !== mobile ? ` / ${altMobile}` : ''} · {quotes.length} version{quotes.length === 1 ? '' : 's'}
+                    </div>
                     {duplicateInsurers.length > 0 && <div className="mt-1 text-[11px] font-medium text-amber-700">Duplicate insurer records detected: {duplicateInsurers.join(', ')}. Review history and snapshots before selecting a winner.</div>}
                   </div>
-                  <div className="flex flex-wrap items-center gap-2">
+                  <div className="flex flex-wrap items-center gap-2 shrink-0">
                     {editableQuote && (
                       <button
                         type="button"
@@ -714,6 +727,14 @@ export function MotorQuotationsWorkspace() {
                         previousPolicyDetails: (first as any)?.previousPolicyDetails,
                         caseId: (first as any)?.caseId,
                         renewalOfPolicyId: (first as any)?.renewalOfPolicyId || (first as any)?.policyId,
+                        agentId: first?.agentId || first?.agent?.id || undefined,
+                        agentCode:
+                          pickPreferredAgentCode({
+                            externalCode: first?.agentExternalCode?.externalCode,
+                            agentCode: first?.agent?.agentCode,
+                            employeeCode: first?.agent?.user?.employeeCode,
+                          }).code || undefined,
+                        agentCodeSystem: first?.agentExternalCode?.codeSystem || undefined,
                       })}
                       className="cursor-pointer px-3 py-1.5 rounded-md border bg-background hover:bg-muted active:scale-[0.98] transition-all text-xs font-semibold"
                     >
@@ -795,6 +816,18 @@ export function MotorQuotationsWorkspace() {
                                     previousPolicyDetails: (quote as any).previousPolicyDetails,
                                     caseId: (quote as any).caseId,
                                     renewalOfPolicyId: (quote as any).renewalOfPolicyId,
+                                    agentId: quote.agentId || quote.agent?.id || first?.agentId || first?.agent?.id || undefined,
+                                    agentCode:
+                                      pickPreferredAgentCode({
+                                        externalCode:
+                                          quote.agentExternalCode?.externalCode ||
+                                          first?.agentExternalCode?.externalCode,
+                                        agentCode: quote.agent?.agentCode || first?.agent?.agentCode,
+                                        employeeCode:
+                                          quote.agent?.user?.employeeCode ||
+                                          first?.agent?.user?.employeeCode,
+                                      }).code || undefined,
+                                    agentCodeSystem: quote.agentExternalCode?.codeSystem || first?.agentExternalCode?.codeSystem || undefined,
                                   })}
                                   className="cursor-pointer rounded border px-2 py-1 text-xs transition-all hover:bg-muted active:scale-[0.97] disabled:cursor-not-allowed disabled:opacity-50"
                                   disabled={submitted || customerAccepted || isTerminalQuoteStatus || submittingQuoteId === quote.id}

@@ -8,6 +8,7 @@ export { formatUserFacingError, getAuthErrorMessage };
 export type { UserFacingError, AuthErrorInfo };
 import axios, { AxiosError, InternalAxiosRequestConfig } from 'axios';
 import { toast } from 'sonner';
+import { useAuthStore } from '../store/auth-store';
 
 const defaultApiUrl =
   typeof window !== 'undefined' ? '/api/v1' : 'http://localhost:4000/api/v1';
@@ -76,6 +77,7 @@ export function getSafeInternalDestination(targetUrl?: string | null): string {
 export function handleSessionExpiry() {
   if (typeof window === 'undefined') return;
   try {
+    useAuthStore.getState().logout();
     localStorage.removeItem('jest-auth-storage');
     sessionStorage.clear();
   } catch { }

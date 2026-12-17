@@ -320,15 +320,28 @@ export class BackOfficeQueueService {
           agent: {
             select: {
               id: true,
+              agentCode: true,
+              externalCodes: {
+                where: { status: 'ACTIVE', verificationStatus: 'VERIFIED' },
+                orderBy: [{ isPrimary: 'desc' }, { codeSystem: 'asc' }],
+                select: { externalCode: true, codeSystem: true },
+              },
               user: {
                 select: {
                   id: true,
+                  employeeCode: true,
                   firstName: true,
                   lastName: true,
                   email: true,
                   collectContacts: true,
                 },
               },
+            },
+          },
+          agentExternalCode: {
+            select: {
+              externalCode: true,
+              codeSystem: true,
             },
           },
           policy: true,
@@ -355,7 +368,16 @@ export class BackOfficeQueueService {
               agent: {
                 select: {
                   id: true,
-                  user: { select: { id: true, collectContacts: true } },
+                  agentCode: true,
+                  user: {
+                    select: {
+                      id: true,
+                      employeeCode: true,
+                      firstName: true,
+                      lastName: true,
+                      collectContacts: true,
+                    },
+                  },
                 },
               },
             },
@@ -367,7 +389,16 @@ export class BackOfficeQueueService {
               agent: {
                 select: {
                   id: true,
-                  user: { select: { id: true, collectContacts: true } },
+                  agentCode: true,
+                  user: {
+                    select: {
+                      id: true,
+                      employeeCode: true,
+                      firstName: true,
+                      lastName: true,
+                      collectContacts: true,
+                    },
+                  },
                 },
               },
               contact: {
@@ -462,8 +493,11 @@ export class BackOfficeQueueService {
           !!healthKyc.firstName;
         const hasContactDetails = !!(
           q.contact?.phone ||
+          q.contact?.alternatePhone ||
           q.contact?.email ||
           (q.motorMetadata as any)?.proposerDetails?.mobileNumber ||
+          (q.motorMetadata as any)?.proposerDetails?.alternateMobileNumber ||
+          (q.motorMetadata as any)?.proposerDetails?.alternatePhone ||
           (q.motorMetadata as any)?.proposerDetails?.emailId ||
           (q.motorMetadata as any)?.proposerDetails?.email ||
           (q.case as any)?.customerSnapshot?.mobileNumber ||
@@ -559,17 +593,26 @@ export class BackOfficeQueueService {
           };
         } else {
           const vehicleMetadata = (q.motorMetadata as Record<string, any>) || {};
+          const calcInputs = ((q.calculationSnapshot as Record<string, any>)?.inputs || {}) as Record<string, any>;
           const regNumber =
             (q as any).registrationNumber ||
             vehicleMetadata.registrationNumber ||
             vehicleMetadata.vehicleNumber ||
             (q as any).vehicle?.registrationNumber;
+          const isNewVehicle =
+            (q as any).vehicle?.status === 'NEW' ||
+            vehicleMetadata.vehicleDetails?.vehicleStatus === 'NEW' ||
+            vehicleMetadata.vehicleStatus === 'NEW' ||
+            calcInputs.vehicleStatus === 'NEW';
+          const vehiclePassed = Boolean(regNumber || isNewVehicle);
           vehicleGate = {
-            passed: !!regNumber,
-            status: regNumber ? 'PASSED' : 'FAILED',
+            passed: vehiclePassed,
+            status: vehiclePassed ? 'PASSED' : 'FAILED',
             detail: regNumber
               ? `Vehicle plate ${regNumber} valid`
-              : 'Missing vehicle registration plate',
+              : isNewVehicle
+                ? 'New vehicle (registration plate pending)'
+                : 'Missing vehicle registration plate',
           };
         }
 
@@ -801,12 +844,55 @@ export class BackOfficeQueueService {
 
         const customerName = (proposerName || contactName || 'Unknown Customer').trim();
 
-        const salesAgentName = q.createdBy
-          ? `${q.createdBy.firstName || ''} ${q.createdBy.lastName || ''}`.trim() ||
-            q.createdBy.email
-          : (q as any).agent?.user
-            ? `${(q as any).agent.user.firstName || ''} ${(q as any).agent.user.lastName || ''}`.trim()
-            : 'Direct Sales';
+        const assignedAgent =
+          (q as any).agent ||
+          (q as any).healthCase?.agent ||
+          (q as any).lifeCase?.agent ||
+          null;
+        const manualAgent = (q.motorMetadata as any)?.manualAgent;
+        const assignedAgentName = assignedAgent?.user
+          ? `${assignedAgent.user.firstName || ''} ${assignedAgent.user.lastName || ''}`.trim()
+          : '';
+        const rawAgentCode = assignedAgent?.agentCode?.trim() || '';
+        const nonAutoAgentCode =
+          rawAgentCode && !/^AGT-/i.test(rawAgentCode) ? rawAgentCode : '';
+        const assignedAgentCode =
+          (q as any).agentExternalCode?.externalCode?.trim() ||
+          assignedAgent?.externalCodes?.[0]?.externalCode?.trim() ||
+          nonAutoAgentCode ||
+          assignedAgent?.user?.employeeCode?.trim() ||
+          '';
+        const formattedAssignedAgent =
+          assignedAgentName && assignedAgentCode
+            ? assignedAgentName.toLowerCase().includes(assignedAgentCode.toLowerCase())
+              ? assignedAgentName
+              : `${assignedAgentName} · ${assignedAgentCode}`
+            : assignedAgentName || assignedAgentCode;
+
+        const manualName = (
+          manualAgent?.name ||
+          manualAgent?.manualAgentName ||
+          ''
+        ).trim();
+        const manualCodeRaw = (
+          manualAgent?.code ||
+          manualAgent?.manualAgentCode ||
+          ''
+        ).trim();
+        const manualCode =
+          manualCodeRaw && !/^AGT-/i.test(manualCodeRaw) ? manualCodeRaw : '';
+        const formattedManualAgent =
+          manualName && manualCode
+            ? `${manualName} · ${manualCode}`
+            : manualName || manualCode;
+
+        const salesAgentName =
+          formattedAssignedAgent ||
+          formattedManualAgent ||
+          (q.createdBy
+            ? `${q.createdBy.firstName || ''} ${q.createdBy.lastName || ''}`.trim() ||
+              q.createdBy.email
+            : 'Direct Sales');
 
         const pricingDetails = this.extractPricingDetails(q, isHealth);
         const customerDetails = this.extractCustomerAndKycDetails(q);
