@@ -70,11 +70,29 @@ export function PolicyCompletionDialog({ isOpen, quote, onClose, onSuccess }: Pr
 
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [isLoadingDetails, setIsLoadingDetails] = useState(false);
+  const [freshQuote, setFreshQuote] = useState<any>(null);
+
+  const isQuoteNewVehicle = (q: any): boolean => {
+    if (!q) return false;
+    const meta = (q.motorMetadata as Record<string, any>) || {};
+    const calcInputs = ((q.calculationSnapshot as Record<string, any>)?.inputs || {}) as Record<string, any>;
+    return (
+      q.vehicle?.status === 'NEW' ||
+      q.vehicleStatus === 'NEW' ||
+      meta.vehicleDetails?.vehicleStatus === 'NEW' ||
+      meta.vehicleStatus === 'NEW' ||
+      calcInputs.vehicleStatus === 'NEW' ||
+      String(q.registrationNumber || '').trim().toUpperCase() === 'NEW'
+    );
+  };
+
+  const isNewVehicle = isQuoteNewVehicle(freshQuote) || isQuoteNewVehicle(quote);
 
   // Autofill from quote prop immediately and refresh authoritative details from backend
   useEffect(() => {
     if (!isOpen || !quote?.id) return;
     let isMounted = true;
+    setFreshQuote(null);
 
     // Helper to safely extract and populate form fields from any quote representation
     const populateFromData = (data: any) => {
@@ -139,6 +157,7 @@ export function PolicyCompletionDialog({ isOpen, quote, onClose, onSuccess }: Pr
       .then((res) => {
         if (!isMounted) return;
         const fresh = res.data?.data || res.data;
+        setFreshQuote(fresh);
         populateFromData(fresh);
       })
       .catch((err) => {
@@ -176,7 +195,7 @@ export function PolicyCompletionDialog({ isOpen, quote, onClose, onSuccess }: Pr
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
 
-    if (!engineNumber.trim() || !chassisNumber.trim()) {
+    if (!isNewVehicle && (!engineNumber.trim() || !chassisNumber.trim())) {
       toast.error('Engine Number and Chassis Number are mandatory for policy issuance.');
       return;
     }
@@ -237,11 +256,11 @@ export function PolicyCompletionDialog({ isOpen, quote, onClose, onSuccess }: Pr
         customerPan: customerPan.trim() ? customerPan.trim().toUpperCase() : undefined,
         startDate,
         endDate,
-        registrationNumber: regNumber.trim() || quote.registrationNumber,
-        engineNumber: engineNumber.trim(),
-        chassisNumber: chassisNumber.trim(),
-        makeModel: makeModel.trim(),
-        manufactureYearMonth: yearMonth.trim(),
+        registrationNumber: regNumber.trim() || quote.registrationNumber || undefined,
+        engineNumber: engineNumber.trim() || undefined,
+        chassisNumber: chassisNumber.trim() || undefined,
+        makeModel: makeModel.trim() || undefined,
+        manufactureYearMonth: yearMonth.trim() || undefined,
         nomineeName: nomineeName.trim(),
         nomineeRelation,
         nomineeAge: parseInt(nomineeAge, 10) || 30,
@@ -596,8 +615,14 @@ export function PolicyCompletionDialog({ isOpen, quote, onClose, onSuccess }: Pr
                 <Car className="h-4 w-4 text-primary" />
                 <span>Vehicle Technical Specifications</span>
               </div>
-              <span className="text-[9px] text-amber-600 font-bold bg-amber-500/10 px-2 py-0.5 rounded border border-amber-500/20">
-                Chassis & Engine Required
+              <span
+                className={`text-[9px] font-bold px-2 py-0.5 rounded border ${
+                  isNewVehicle
+                    ? 'text-emerald-700 bg-emerald-500/10 border-emerald-500/20'
+                    : 'text-amber-600 bg-amber-500/10 border-amber-500/20'
+                }`}
+              >
+                {isNewVehicle ? 'New Vehicle — Details Optional' : 'Chassis & Engine Required'}
               </span>
             </div>
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
@@ -626,12 +651,12 @@ export function PolicyCompletionDialog({ isOpen, quote, onClose, onSuccess }: Pr
                 />
               </div>
               <div>
-                <label className="block text-[10px] font-bold uppercase text-foreground mb-1">
-                  Engine Number <span className="text-rose-500">*</span>
+                <label className={`block text-[10px] font-bold uppercase mb-1 ${isNewVehicle ? 'text-muted-foreground' : 'text-foreground'}`}>
+                  Engine Number {!isNewVehicle ? <span className="text-rose-500">*</span> : <span className="font-normal">(Optional)</span>}
                 </label>
                 <input
                   type="text"
-                  required
+                  required={!isNewVehicle}
                   placeholder="e.g. K12M1234567"
                   value={engineNumber}
                   onChange={(e) => setEngineNumber(e.target.value)}
@@ -639,12 +664,12 @@ export function PolicyCompletionDialog({ isOpen, quote, onClose, onSuccess }: Pr
                 />
               </div>
               <div>
-                <label className="block text-[10px] font-bold uppercase text-foreground mb-1">
-                  Chassis Number (VIN) <span className="text-rose-500">*</span>
+                <label className={`block text-[10px] font-bold uppercase mb-1 ${isNewVehicle ? 'text-muted-foreground' : 'text-foreground'}`}>
+                  Chassis Number (VIN) {!isNewVehicle ? <span className="text-rose-500">*</span> : <span className="font-normal">(Optional)</span>}
                 </label>
                 <input
                   type="text"
-                  required
+                  required={!isNewVehicle}
                   placeholder="e.g. MA3EJE12S00123456"
                   value={chassisNumber}
                   onChange={(e) => setChassisNumber(e.target.value)}
