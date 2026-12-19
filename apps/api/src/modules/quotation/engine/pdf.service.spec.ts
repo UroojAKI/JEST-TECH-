@@ -1,7 +1,14 @@
 import { Test, TestingModule } from '@nestjs/testing';
-import { PdfService } from './pdf.service';
+import { BadRequestException } from '@nestjs/common';
+import { PdfService, formatIndianPostalAddress } from './pdf.service';
 import { PDFDocument } from 'pdf-lib';
 import * as crypto from 'crypto';
+
+// Minimal valid 1x1 PNG buffer for artwork embedding tests
+const MINIMAL_1X1_PNG = Buffer.from(
+  'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+ip1sAAAAASUVORK5CYII=',
+  'base64',
+);
 
 describe('PdfService (Tamper-Evident Authoritative PDF Engine)', () => {
   let service: PdfService;
@@ -173,5 +180,188 @@ describe('PdfService (Tamper-Evident Authoritative PDF Engine)', () => {
     const totalExtracted = 26337.6;
     expect(netBaseExtracted * 0.18).toBeCloseTo(gstExtracted, 2);
     expect(netBaseExtracted + gstExtracted).toBeCloseTo(totalExtracted, 2);
+  });
+
+  describe('generatePostalNoticePdf (R-30)', () => {
+    it('fails closed when official artwork background is missing', async () => {
+      await expect(
+        service.generatePostalNoticePdf({
+          referenceCode: 'POL-2026-ART-1',
+          templateSpec: {
+            templateVersion: 'v1.0',
+            pageWidthPt: 595.28,
+            pageHeightPt: 420.94,
+            orientation: 'LANDSCAPE',
+            printMarginsPt: { top: 18, right: 18, bottom: 18, left: 18 },
+            sides: [
+              {
+                side: 'FRONT',
+                fields: [],
+              },
+            ],
+          },
+          values: {},
+        }),
+      ).rejects.toThrow(BadRequestException);
+    });
+
+    it('renders a two-sided (FRONT + BACK) landscape postal notice with embedded PNG artwork and formatted Indian address', async () => {
+      const formattedAddress = formatIndianPostalAddress({
+        recipientName: 'Kavita Deshmukh',
+        addressLine1: '12 MG Road',
+        addressLine2: 'Indiranagar',
+        landmark: 'Near Metro Station',
+        city: 'Bengaluru',
+        state: 'Karnataka',
+        pincode: '560038',
+        country: 'India',
+      });
+
+      const result = await service.generatePostalNoticePdf({
+        referenceCode: 'POL-2026-POST-1',
+        templateSpec: {
+          templateVersion: 'notice-v1.0',
+          pageWidthPt: 595.28,
+          pageHeightPt: 420.94,
+          orientation: 'LANDSCAPE',
+          printMarginsPt: { top: 18, right: 18, bottom: 18, left: 18 },
+          sides: [
+            {
+              side: 'FRONT',
+              backgroundImageBytes: MINIMAL_1X1_PNG,
+              backgroundMimeType: 'image/png',
+              fields: [
+                {
+                  key: 'recipientAddress',
+                  x: 36,
+                  y: 260,
+                  maxWidth: 260,
+                  maxHeight: 120,
+                  fontSize: 10,
+                  minFontSize: 8,
+                  maxLines: 6,
+                },
+              ],
+            },
+            {
+              side: 'BACK',
+              backgroundImageBytes: MINIMAL_1X1_PNG,
+              backgroundMimeType: 'image/png',
+              fields: [
+                {
+                  key: 'premiumSummary',
+                  x: 36,
+                  y: 300,
+                  maxWidth: 320,
+                  maxHeight: 60,
+                  fontSize: 10,
+                  bold: true,
+                },
+              ],
+            },
+          ],
+        },
+        values: {
+          recipientAddress: formattedAddress,
+          premiumSummary: 'Reference Amount: ₹12,500',
+        },
+      });
+
+      expect(result.pageCount).toBe(2);
+      expect(result.usesArtworkBackground).toBe(true);
+      expect(result.overflowFields).toHaveLength(0);
+      expect(result.marginViolationFields).toHaveLength(0);
+      expect(result.warnings.some((w) => w.includes('non-WinAnsi'))).toBe(true);
+
+      const loaded = await PDFDocument.load(result.buffer);
+      expect(loaded.getPageCount()).toBe(2);
+      expect(loaded.getPage(0).getWidth()).toBeCloseTo(595.28, 1);
+      expect(loaded.getPage(0).getHeight()).toBeCloseTo(420.94, 1);
+    });
+
+    it('detects text overflow and throws when failOnOverflow is enabled', async () => {
+      await expect(
+        service.generatePostalNoticePdf({
+          referenceCode: 'POL-2026-OVF-1',
+          templateSpec: {
+            templateVersion: 'notice-v1.0',
+            pageWidthPt: 400,
+            pageHeightPt: 300,
+            orientation: 'LANDSCAPE',
+            printMarginsPt: { top: 10, right: 10, bottom: 10, left: 10 },
+            sides: [
+              {
+                side: 'FRONT',
+                backgroundImageBytes: MINIMAL_1X1_PNG,
+                backgroundMimeType: 'image/png',
+                fields: [
+                  {
+                    key: 'longText',
+                    x: 20,
+                    y: 200,
+                    maxWidth: 60,
+                    maxHeight: 16,
+                    fontSize: 10,
+                    maxLines: 1,
+                  },
+                ],
+              },
+            ],
+          },
+          values: {
+            longText: 'This text is far too long to fit inside a 60pt single-line box',
+          },
+        }),
+      ).rejects.toThrow(BadRequestException);
+    });
+
+    it('flags print margin violations and rejects custom fonts until fontkit is installed', async () => {
+      const marginRes = await service.generatePostalNoticePdf({
+        referenceCode: 'POL-2026-MARG-1',
+        requireArtwork: false,
+        templateSpec: {
+          templateVersion: 'notice-v1.0',
+          pageWidthPt: 400,
+          pageHeightPt: 300,
+          orientation: 'LANDSCAPE',
+          printMarginsPt: { top: 20, right: 20, bottom: 20, left: 20 },
+          sides: [
+            {
+              side: 'FRONT',
+              fields: [
+                {
+                  key: 'policyNo',
+                  x: 5,
+                  y: 290,
+                  maxWidth: 100,
+                  maxHeight: 20,
+                  fontSize: 9,
+                },
+              ],
+            },
+          ],
+        },
+        values: { policyNo: 'POL-123' },
+      });
+      expect(marginRes.usesArtworkBackground).toBe(false);
+      expect(marginRes.marginViolationFields).toContain('FRONT.policyNo');
+
+      await expect(
+        service.generatePostalNoticePdf({
+          referenceCode: 'POL-2026-FONT-1',
+          requireArtwork: false,
+          customFontBytes: Buffer.from('fake-ttf'),
+          templateSpec: {
+            templateVersion: 'notice-v1.0',
+            pageWidthPt: 400,
+            pageHeightPt: 300,
+            orientation: 'LANDSCAPE',
+            printMarginsPt: { top: 10, right: 10, bottom: 10, left: 10 },
+            sides: [{ side: 'FRONT', fields: [] }],
+          },
+          values: {},
+        }),
+      ).rejects.toThrow(/fontkit/i);
+    });
   });
 });

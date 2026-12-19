@@ -103,11 +103,47 @@ describe('RenewalWorker Spec', () => {
       where: {
         policyId: 'pol-100',
         offsetDays: 30,
-        status: { in: ['PENDING', 'PROCESSING'] },
+        status: { in: ['PENDING', 'PROCESSING', 'RETRYING'] },
       },
       data: expect.objectContaining({
         status: 'COMPLETED',
         providerJobId: 'job-renewal-2',
+      }),
+    });
+  });
+
+  it('scopes durable RenewalJob completion by renewalJobId / renewalCycle when provided (R-09)', async () => {
+    mockPrisma.policy.findUnique.mockResolvedValue({
+      id: 'pol-200',
+      policyNumber: 'POL-2026-000200',
+      createdById: 'agent-1',
+      contactId: 'contact-1',
+      expiryDate: new Date('2026-12-31'),
+      contact: { email: 'customer@example.com' },
+      quotation: { createdById: 'agent-1' },
+    });
+    mockPrisma.notification.create.mockResolvedValue({ id: 'notif-2' });
+    mockPrisma.communicationLog.create.mockResolvedValue({ id: 'comm-2' });
+    mockPrisma.renewalJob.updateMany.mockResolvedValue({ count: 1 });
+
+    await worker.process({
+      id: 'job-cycle-1',
+      data: {
+        renewalJobId: 'rj-cycle-2026',
+        renewalCycle: 2026,
+        policyId: 'pol-200',
+        offsetDays: 7,
+      },
+    } as unknown as Job);
+
+    expect(mockPrisma.renewalJob.updateMany).toHaveBeenCalledWith({
+      where: {
+        id: 'rj-cycle-2026',
+        status: { in: ['PENDING', 'PROCESSING', 'RETRYING'] },
+      },
+      data: expect.objectContaining({
+        status: 'COMPLETED',
+        providerJobId: 'job-cycle-1',
       }),
     });
   });

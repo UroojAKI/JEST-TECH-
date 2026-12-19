@@ -257,7 +257,6 @@ export class QuotationController {
     if (!quotation) {
       throw new ForbiddenException('Quotation not found in the current company workspace');
     }
-
     let normalizedInsurerName = String(quotation.insurerName || '').trim().toLowerCase();
     if (!quotation.insurerId && normalizedInsurerName && normalizedInsurerName !== 'partner insurer') {
       // Auto-heal missing insurerId by resolving against active Insurer master
@@ -297,7 +296,6 @@ export class QuotationController {
         normalizedInsurerName = matched.name.toLowerCase();
       }
     }
-
     if (!quotation.insurerId || !normalizedInsurerName || normalizedInsurerName === 'partner insurer') {
       throw new BadRequestException('This quotation does not have a valid insurer master record. Correct the insurer identity before Back Office handoff.');
     }

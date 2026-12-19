@@ -60,7 +60,8 @@ describe('AcceptQuotationService (R5 Multi-Version & Single Accepted Rule)', () 
       leadId: 'lead-123',
     };
 
-    // First findFirst loads the target; findMany checks explicit customer-acceptance evidence.
+    // First findFirst: target quotation; findMany checks only explicit
+    // customer-acceptance evidence; final findFirst fetches the detail.
     mockTx.quotation.findFirst
       .mockResolvedValueOnce(targetQuote)
       .mockResolvedValueOnce({
@@ -112,6 +113,94 @@ describe('AcceptQuotationService (R5 Multi-Version & Single Accepted Rule)', () 
     });
   });
 
+  it('records customer acceptance when a quotation is internally approved but has no acceptance evidence', async () => {
+    const approvedWithoutAcceptance = {
+      id: 'q-approved-no-acceptance',
+      quotationCode: 'QTN-APPROVED-01',
+      status: QuotationStatus.APPROVED,
+      workflowState: MotorWorkflowState.READY_FOR_PROPOSAL,
+      leadId: null,
+      motorMetadata: {},
+      calculationVersion: 'v1',
+    };
+    mockTx.quotation.findFirst
+      .mockResolvedValueOnce(approvedWithoutAcceptance)
+      .mockResolvedValueOnce({
+        ...approvedWithoutAcceptance,
+        motorMetadata: {
+          customerAcceptance: {
+            evidenceMethod: CustomerAcceptanceMethod.EMAIL,
+            timestamp: expect.any(String),
+          },
+        },
+      });
+    mockTx.quotation.update.mockResolvedValue(approvedWithoutAcceptance);
+
+    await service.execute('q-approved-no-acceptance', 'agent-1', {
+      evidenceMethod: CustomerAcceptanceMethod.EMAIL,
+      evidenceReference: 'MAIL-123',
+    });
+
+    expect(mockTx.quotation.update).toHaveBeenCalledWith(
+      expect.objectContaining({
+        where: { id: 'q-approved-no-acceptance' },
+        data: expect.objectContaining({
+          motorMetadata: expect.objectContaining({
+            customerAcceptance: expect.objectContaining({
+              evidenceMethod: CustomerAcceptanceMethod.EMAIL,
+              evidenceReference: 'MAIL-123',
+            }),
+          }),
+        }),
+      }),
+    );
+    expect(mockTx.quotationHistory.create).toHaveBeenCalled();
+  });
+
+  it('does not confuse internal underwriter approval with customer acceptance', async () => {
+    const targetQuote = {
+      id: 'q-v2',
+      quotationCode: 'QTN-0002-V1',
+      status: QuotationStatus.DRAFT,
+      leadId: 'lead-123',
+      companyId: 'company-1',
+      motorMetadata: {},
+    };
+    mockTx.quotation.findFirst
+      .mockResolvedValueOnce(targetQuote)
+      .mockResolvedValueOnce({
+        ...targetQuote,
+        status: QuotationStatus.APPROVED,
+        motorMetadata: {
+          customerAcceptance: {
+            evidenceMethod: CustomerAcceptanceMethod.EMAIL,
+            timestamp: new Date().toISOString(),
+          },
+        },
+      });
+    mockTx.quotation.findMany.mockResolvedValue([
+      {
+        id: 'q-underwriter-approved',
+        quotationCode: 'QTN-APPROVED-ONLY',
+        motorMetadata: {},
+      },
+    ]);
+    mockTx.quotation.update.mockResolvedValue({
+      ...targetQuote,
+      status: QuotationStatus.APPROVED,
+    });
+
+    await service.execute('q-v2', 'user-1', {
+      evidenceMethod: CustomerAcceptanceMethod.EMAIL,
+      evidenceReference: 'MAIL-456',
+    });
+
+    expect(mockTx.quotation.findMany).toHaveBeenCalledWith(expect.objectContaining({
+      where: expect.objectContaining({ leadId: 'lead-123', companyId: 'company-1' }),
+    }));
+    expect(mockTx.quotation.update).toHaveBeenCalled();
+  });
+
   it('rejects acceptance if another quote under the same lead is ALREADY accepted', async () => {
     const targetQuote = {
       id: 'q-v2',
@@ -125,16 +214,19 @@ describe('AcceptQuotationService (R5 Multi-Version & Single Accepted Rule)', () 
       quotationCode: 'QTN-0001-V1',
       status: QuotationStatus.APPROVED,
       leadId: 'lead-123',
+      motorMetadata: {
+        customerAcceptance: {
+          evidenceMethod: CustomerAcceptanceMethod.EMAIL,
+          timestamp: new Date().toISOString(),
+        },
+      },
     };
 
     mockTx.quotation.findFirst.mockResolvedValueOnce(targetQuote);
-    mockTx.quotation.findMany.mockResolvedValueOnce([{
-      ...competingAccepted,
-      motorMetadata: { customerAcceptance: { evidenceMethod: CustomerAcceptanceMethod.EMAIL, timestamp: new Date().toISOString() } },
-    }]);
+    mockTx.quotation.findMany.mockResolvedValueOnce([competingAccepted]);
 
     await expect(service.execute('q-v2', 'user-1')).rejects.toThrow(
-      BadRequestException,
+      /customer-accepted quotation/i,
     );
   });
 

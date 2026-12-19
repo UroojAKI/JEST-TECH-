@@ -461,28 +461,34 @@ export default function RenewalsWorkspacePage() {
                             }`}>
                               {isLife ? 'Life' : isHealth ? 'Health' : 'Motor'}
                             </span>
-                            <span className="text-[10px] text-muted-foreground">{item.insurerName}</span>
+                            <span className="text-[10px] text-muted-foreground">
+                              {item.insurerName || <span className="text-amber-600">Insurer missing</span>}
+                            </span>
                           </div>
                         </td>
                         <td className="px-5 py-3.5">
-                          <div className="font-bold text-foreground">{item.customerName}</div>
+                          <div className="font-bold text-foreground">
+                            {item.customerName || <span className="text-amber-600">Customer missing</span>}
+                          </div>
                           {isLife ? (
                             <div className="text-[11px] text-amber-700 dark:text-amber-400 flex items-center gap-2 mt-0.5">
                               <span className="font-semibold">{matchedPolicy?.quotation?.lifeCase?.planCategory || 'Life Assured Cover'}</span>
                               <span>•</span>
-                              <span className="text-muted-foreground font-mono text-[10px]">{item.customerPhone || 'Direct'}</span>
+                              <span className="text-muted-foreground font-mono text-[10px]">{item.customerPhone || 'No phone'}</span>
                             </div>
                           ) : isHealth ? (
                             <div className="text-[11px] text-rose-600 flex items-center gap-2 mt-0.5">
                               <span className="font-semibold">{membersCount} {membersCount === 1 ? 'Live' : 'Lives'} Covered</span>
                               <span>•</span>
-                              <span className="text-muted-foreground font-mono text-[10px]">{item.customerPhone || 'Direct'}</span>
+                              <span className="text-muted-foreground font-mono text-[10px]">{item.customerPhone || 'No phone'}</span>
                             </div>
                           ) : (
                             <div className="text-[11px] text-muted-foreground flex items-center gap-2 mt-0.5">
                               <span>{item.customerPhone || 'No phone'}</span>
                               <span>•</span>
-                              <span className="font-mono text-[10px] uppercase font-bold text-foreground/80">{item.registrationNumber}</span>
+                              <span className="font-mono text-[10px] uppercase font-bold text-foreground/80">
+                                {item.registrationNumber || 'Reg # missing'}
+                              </span>
                             </div>
                           )}
                         </td>
@@ -536,25 +542,46 @@ export default function RenewalsWorkspacePage() {
                             <div>
                               <div className="flex items-center gap-1.5">
                                 <Award className="h-3.5 w-3.5 text-primary" />
-                                <span className="font-semibold text-foreground">
-                                  {item.currentNcb}% → <strong>{item.nextNcb}%</strong>
-                                </span>
+                                {item.currentNcb !== null &&
+                                item.currentNcb !== undefined &&
+                                item.nextNcb !== null &&
+                                item.nextNcb !== undefined ? (
+                                  <span className="font-semibold text-foreground">
+                                    {item.currentNcb}% → <strong>{item.nextNcb}%</strong>
+                                  </span>
+                                ) : (
+                                  <span className="font-semibold text-amber-600">NCB missing</span>
+                                )}
                               </div>
                               {item.hasClaims ? (
                                 <div className="text-[10px] text-red-500 font-medium">Claim reported (NCB reset)</div>
-                              ) : (
+                              ) : item.currentNcb !== null && item.currentNcb !== undefined ? (
                                 <div className="text-[10px] text-emerald-600 font-medium">No-claim discount bonus</div>
+                              ) : (
+                                <div className="text-[10px] text-muted-foreground font-medium">Expiring NCB not recorded</div>
                               )}
                             </div>
                           )}
                         </td>
                         <td className="px-5 py-3.5">
                           <div className="font-bold text-foreground font-mono">
-                            ₹{item.estimatedRenewalPremium.toLocaleString('en-IN')}
+                            {item.estimatedRenewalPremium !== null &&
+                            item.estimatedRenewalPremium !== undefined ? (
+                              <>
+                                ₹{Number(item.estimatedRenewalPremium).toLocaleString('en-IN')}
+                                <span className="ml-1.5 px-1.5 py-0.5 rounded bg-emerald-500/10 text-emerald-700 font-sans text-[9px] font-bold uppercase">
+                                  Quoted
+                                </span>
+                              </>
+                            ) : (
+                              <span className="font-sans text-muted-foreground font-semibold">Pending quote</span>
+                            )}
                           </div>
-                          <div className="text-[10px] text-muted-foreground line-through">
-                            ₹{item.lastPremium.toLocaleString('en-IN')}
-                          </div>
+                          {item.lastPremium !== null && item.lastPremium !== undefined && (
+                            <div className="text-[10px] text-muted-foreground">
+                              Prev: ₹{Number(item.lastPremium).toLocaleString('en-IN')}
+                            </div>
+                          )}
                         </td>
                         <td className="px-5 py-3.5 text-right">
                           <div className="inline-flex items-center justify-end gap-1.5">

@@ -4,6 +4,8 @@ import {
   ConflictException,
   ForbiddenException,
   NotFoundException,
+  Inject,
+  Optional,
 } from '@nestjs/common';
 import { Prisma, QuotationStatus, AddonCode } from '@prisma/client';
 
@@ -21,6 +23,8 @@ import { ContactsService } from '../../../contacts/services/contacts.service';
 import { AccountsService } from '../../../accounts/services/accounts.service';
 import { PrismaService } from '../../../../database/prisma.service';
 import { AgentIdentityResolverService } from '../../../agents/agent-identity-resolver.service';
+import { STORAGE_PROVIDER_TOKEN } from '../../../documents/storage/storage-provider.interface';
+import type { StorageProvider } from '../../../documents/storage/storage-provider.interface';
 import type { RequestUser } from '../../../auth/decorators/current-user.decorator';
 
 @Injectable()
@@ -36,6 +40,9 @@ export class GenerateQuotationService {
     private readonly accountsService: AccountsService,
     private readonly prisma: PrismaService,
     private readonly agentIdentityResolver: AgentIdentityResolverService,
+    @Optional()
+    @Inject(STORAGE_PROVIDER_TOKEN)
+    private readonly storage?: StorageProvider,
   ) {}
 
   async execute(dto: CreateQuotationDto, createdById: string, actor?: RequestUser) {
@@ -301,6 +308,29 @@ export class GenerateQuotationService {
       },
     );
 
+    // R-31 FIX: Upload the generated PDF binary to storage BEFORE creating the DB document row.
+    // Fail closed if storage upload fails so no dangling record points to a missing object.
+    let persistedFileKey = pdfDoc.fileKey;
+    if (this.storage) {
+      if (!pdfDoc.buffer || pdfDoc.buffer.length === 0) {
+        throw new BadRequestException('Generated quotation PDF buffer is empty; aborting persistence.');
+      }
+      if ('uploadWithFailover' in this.storage && typeof (this.storage as any).uploadWithFailover === 'function') {
+        const uploadRes = await (this.storage as any).uploadWithFailover(
+          pdfDoc.buffer,
+          pdfDoc.fileKey,
+          'application/pdf',
+        );
+        persistedFileKey = uploadRes.key;
+      } else {
+        persistedFileKey = await this.storage.uploadFile(
+          pdfDoc.buffer,
+          pdfDoc.fileKey,
+          'application/pdf',
+        );
+      }
+    }
+
     await Promise.all([
       this.quotationRepository.createVersion({
         quotation: { connect: { id: quotation.id } },
@@ -323,7 +353,7 @@ export class GenerateQuotationService {
       this.quotationRepository.addDocument(
         quotation.id,
         'QUOTE_PDF',
-        pdfDoc.fileKey,
+        persistedFileKey,
         pdfDoc.fileName,
         pdfDoc.fileSize,
       ),

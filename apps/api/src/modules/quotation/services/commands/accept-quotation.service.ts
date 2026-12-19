@@ -63,7 +63,8 @@ export class AcceptQuotationService {
       }
 
       // Underwriter approval and customer acceptance are distinct events.
-      // Only an auditable customer-acceptance record makes this request idempotent.
+      // Only treat this request as idempotent when the auditable customer
+      // acceptance evidence is already present in the quotation snapshot.
       const priorAcceptance = (quotation.motorMetadata as any)?.customerAcceptance;
       if (
         quotation.status === QuotationStatus.APPROVED &&
@@ -75,12 +76,15 @@ export class AcceptQuotationService {
         return QuotationMapper.toResponse(detail!);
       }
 
-      // Check if another quotation for this lead is already accepted
+      const activeCompanyId = companyId || (quotation as any).companyId;
+
+      // Underwriter approval is not customer acceptance. Only another
+      // quotation carrying explicit customer-acceptance evidence locks the lead.
       if (quotation.leadId) {
         const competingLeadQuotes = await tx.quotation.findMany({
           where: {
             leadId: quotation.leadId,
-            ...(companyId ? { companyId } : {}),
+            ...(activeCompanyId ? { companyId: activeCompanyId } : {}),
             id: { not: quotation.id },
             deletedAt: null,
           },
@@ -101,7 +105,7 @@ export class AcceptQuotationService {
         await tx.quotation.updateMany({
           where: {
             leadId: quotation.leadId,
-            ...(companyId ? { companyId } : {}),
+            ...(activeCompanyId ? { companyId: activeCompanyId } : {}),
             id: { not: quotation.id },
             status: {
               in: [QuotationStatus.DRAFT, QuotationStatus.PENDING_APPROVAL],

@@ -671,7 +671,9 @@ export class QuotationCompletionService {
       updates.email !== undefined && updates.email !== null
         ? String(updates.email).trim()
         : '';
-    if (updates.email !== undefined) contactUpdates.email = updates.email;
+    if (trimmedEmail) {
+      contactUpdates.email = trimmedEmail;
+    }
     const rawPhone = updates.phone ?? updates.mobileNumber;
     const trimmedPhone =
       rawPhone !== undefined && rawPhone !== null ? String(rawPhone).trim() : '';
@@ -745,20 +747,20 @@ export class QuotationCompletionService {
       if (trimmedState) custUpdates.state = trimmedState;
       if (trimmedPincode) custUpdates.pincode = trimmedPincode;
       if (Object.keys(custUpdates).length > 0) {
-        if (targetCustomerId && customerDelegate.update) {
-          await customerDelegate
-            .update({
+        try {
+          if (targetCustomerId && customerDelegate.update) {
+            await customerDelegate.update({
               where: { id: targetCustomerId },
               data: custUpdates,
-            })
-            .catch(() => null);
-        } else if (quotation.contactId && customerDelegate.updateMany) {
-          await customerDelegate
-            .updateMany({
+            });
+          } else if (quotation.contactId && customerDelegate.updateMany) {
+            await customerDelegate.updateMany({
               where: { contactId: quotation.contactId },
               data: custUpdates,
-            })
-            .catch(() => null);
+            });
+          }
+        } catch {
+          // Non-blocking sync with Customer record
         }
       }
     }
