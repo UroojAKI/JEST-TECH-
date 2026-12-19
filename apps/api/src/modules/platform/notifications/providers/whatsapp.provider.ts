@@ -29,24 +29,15 @@ export class WhatsAppProvider implements NotificationChannelProvider {
       };
     }
 
-    try {
-      this.logger.log(
-        `[WhatsAppProvider] Transmitting WhatsApp message to ${payload.to}`,
-      );
-      return {
-        success: true,
-        status: 'SENT',
-        providerMessageId: `wa-${Date.now()}-${Math.random().toString(36).substring(7)}`,
-      };
-    } catch (err: any) {
-      this.logger.error(
-        `[WhatsAppProvider] Failed to send WhatsApp message to ${payload.to}: ${err.message}`,
-      );
-      return {
-        success: false,
-        status: 'FAILED',
-        failureReason: err.message,
-      };
-    }
+    // R-13 FIX: Do NOT report SENT without an actual Meta WhatsApp Cloud API invocation.
+    this.logger.warn(
+      `[WhatsAppProvider] WhatsApp credentials are present, but outbound Cloud API HTTP transport is not implemented yet. Refusing to report SENT for ${payload.to}.`,
+    );
+    return {
+      success: false,
+      status: 'NOT_CONFIGURED',
+      failureReason:
+        'WhatsApp Cloud API HTTP transport is not implemented yet; message was not sent',
+    };
   }
 }

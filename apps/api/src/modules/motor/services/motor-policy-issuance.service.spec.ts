@@ -208,8 +208,8 @@ describe('MotorPolicyIssuanceService (Iteration 8)', () => {
           }),
         }),
       );
-      // Verify durable renewal scheduled across 5 offsets (45, 30, 15, 7, 0)
-      expect(prisma.renewalJob.upsert).toHaveBeenCalledTimes(5);
+      // Verify durable renewal scheduled across canonical offsets [45, 30, 15, 7, 0, -1]
+      expect(prisma.renewalJob.upsert).toHaveBeenCalledTimes(6);
     });
 
     it('should issue with an active unmapped Agent POS and keep insurer identifiers null', async () => {

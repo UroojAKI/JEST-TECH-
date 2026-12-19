@@ -1167,7 +1167,7 @@ export function DynamicWorkspace({ roleLabel, roleIcon, fallbackRole, customCont
                             <td className="p-3.5">
                               <div className="font-bold text-foreground truncate max-w-xs">{p.quotation?.title || p.productLine || 'Comprehensive Health Plan'}</div>
                               <div className="text-[10px] text-muted-foreground font-mono font-bold text-emerald-600">
-                                SI: ₹{Number(sumInsured).toLocaleString('en-IN')}
+                                {sumInsured !== null && sumInsured !== undefined ? `SI: ₹${Number(sumInsured).toLocaleString('en-IN')}` : 'SI: Not recorded'}
                               </div>
                             </td>
                             <td className="p-3.5 text-muted-foreground">{p.insurerName || 'Insurance Co.'}</td>
@@ -1258,7 +1258,7 @@ export function DynamicWorkspace({ roleLabel, roleIcon, fallbackRole, customCont
                             <td className="p-3.5">
                               <div className="font-bold text-foreground truncate max-w-xs">{planCat.replace(/_/g, ' ')}</div>
                               <div className="text-[10px] text-muted-foreground font-mono font-bold text-emerald-600">
-                                SA: ₹{Number(sumAssured).toLocaleString('en-IN')}
+                                {sumAssured !== null && sumAssured !== undefined ? `SA: ₹${Number(sumAssured).toLocaleString('en-IN')}` : 'SA: Not recorded'}
                               </div>
                             </td>
                             <td className="p-3.5 text-muted-foreground">{p.insurerName || 'Life Insurer'}</td>
@@ -1556,14 +1556,14 @@ export function DynamicWorkspace({ roleLabel, roleIcon, fallbackRole, customCont
                         <tr key={r.id || r.policyId} className="hover:bg-muted/20 transition-colors">
                           <td className="p-3.5">
                             <div className="font-mono font-bold text-primary">{r.policyNumber}</div>
-                            <div className="text-[10px] text-muted-foreground">{r.insurerName || 'Insurance Co.'}</div>
+                            <div className="text-[10px] text-muted-foreground">{r.insurerName || 'Insurer missing'}</div>
                           </td>
                           <td className="p-3.5">
-                            <div className="font-bold text-foreground">{r.customerName || r.proposerName || 'Customer'}</div>
+                            <div className="font-bold text-foreground">{r.customerName || r.proposerName || 'Customer missing'}</div>
                             <div className="text-[10px] text-muted-foreground flex items-center gap-2">
-                              <span>{r.customerPhone || 'Direct'}</span>
+                              <span>{r.customerPhone || 'No phone'}</span>
                               <span>•</span>
-                              <span className="font-mono uppercase font-bold text-foreground/80">{r.registrationNumber || 'VEHICLE'}</span>
+                              <span className="font-mono uppercase font-bold text-foreground/80">{r.registrationNumber || 'Reg # missing'}</span>
                             </div>
                           </td>
                           <td className="p-3.5">
@@ -1584,12 +1584,30 @@ export function DynamicWorkspace({ roleLabel, roleIcon, fallbackRole, customCont
                           </td>
                           <td className="p-3.5">
                             <div className="font-semibold text-foreground">
-                              {r.currentNcb || 20}% → <strong>{r.nextNcb || 25}%</strong>
+                              {r.currentNcb !== null &&
+                              r.currentNcb !== undefined &&
+                              r.nextNcb !== null &&
+                              r.nextNcb !== undefined ? (
+                                <>
+                                  {r.currentNcb}% → <strong>{r.nextNcb}%</strong>
+                                </>
+                              ) : (
+                                <span className="text-amber-600">NCB missing</span>
+                              )}
                             </div>
-                            <div className="text-[10px] text-emerald-600">No-claim discount bonus</div>
+                            <div className="text-[10px] text-emerald-600">
+                              {r.hasClaims
+                                ? 'Claim reported (NCB reset)'
+                                : r.currentNcb !== null && r.currentNcb !== undefined
+                                  ? 'No-claim discount bonus'
+                                  : 'Expiring NCB not recorded'}
+                            </div>
                           </td>
                           <td className="p-3.5 text-right font-bold text-primary">
-                            ₹{Number(r.estimatedRenewalPremium || r.lastPremium || r.premiumAmount || 0).toLocaleString('en-IN')}
+                            {(r.estimatedRenewalPremium ?? r.lastPremium ?? r.premiumAmount) !== null &&
+                            (r.estimatedRenewalPremium ?? r.lastPremium ?? r.premiumAmount) !== undefined
+                              ? `₹${Number(r.estimatedRenewalPremium ?? r.lastPremium ?? r.premiumAmount).toLocaleString('en-IN')}`
+                              : 'Not recorded'}
                           </td>
                           <td className="p-3.5 text-center">
                             <Link
@@ -1648,15 +1666,15 @@ export function DynamicWorkspace({ roleLabel, roleIcon, fallbackRole, customCont
                       {filteredHealthRenewals.length > 0 ? filteredHealthRenewals.map((r: any) => {
                         const matchedPolicy = policyMap.get(r.id) || policyMap.get(r.policyNumber);
                         const membersCount = matchedPolicy?.members?.length || 1;
-                        const sumInsured = matchedPolicy?.idvValue || matchedPolicy?.quotation?.sumInsured || 500000;
+                        const sumInsured = matchedPolicy?.idvValue ?? matchedPolicy?.quotation?.sumInsured ?? null;
                         return (
                           <tr key={r.id || r.policyId} className="hover:bg-muted/20 transition-colors">
                             <td className="p-3.5">
                               <div className="font-mono font-bold text-rose-600">{r.policyNumber}</div>
-                              <div className="text-[10px] text-muted-foreground">{r.insurerName || matchedPolicy?.insurerName || 'Insurance Co.'}</div>
+                              <div className="text-[10px] text-muted-foreground">{r.insurerName || matchedPolicy?.insurerName || 'Insurer missing'}</div>
                             </td>
                             <td className="p-3.5">
-                              <div className="font-bold text-foreground">{r.customerName || r.proposerName || matchedPolicy?.contactName || 'Insured Customer'}</div>
+                              <div className="font-bold text-foreground">{r.customerName || r.proposerName || matchedPolicy?.contactName || 'Customer missing'}</div>
                               <div className="text-[10px] text-rose-600 font-semibold flex items-center gap-1.5 mt-0.5">
                                 <span className="px-1.5 py-0.2 rounded bg-rose-500/10 border border-rose-500/20">
                                   {membersCount} {membersCount === 1 ? 'Live' : 'Lives'} Covered
@@ -1666,7 +1684,7 @@ export function DynamicWorkspace({ roleLabel, roleIcon, fallbackRole, customCont
                             <td className="p-3.5">
                               <div className="font-bold text-foreground">{matchedPolicy?.quotation?.title || matchedPolicy?.productLine || 'Comprehensive Health Plan'}</div>
                               <div className="text-[10px] text-muted-foreground font-mono font-bold text-emerald-600">
-                                SI: ₹{Number(sumInsured).toLocaleString('en-IN')}
+                                {sumInsured !== null && sumInsured !== undefined ? `SI: ₹${Number(sumInsured).toLocaleString('en-IN')}` : 'SI: Not recorded'}
                               </div>
                             </td>
                             <td className="p-3.5">
@@ -1693,7 +1711,10 @@ export function DynamicWorkspace({ roleLabel, roleIcon, fallbackRole, customCont
                               <div className="text-[10px] text-muted-foreground">Cumulative Bonus Protected</div>
                             </td>
                             <td className="p-3.5 text-right font-bold text-primary">
-                              ₹{Number(r.estimatedRenewalPremium || r.lastPremium || r.premiumAmount || 0).toLocaleString('en-IN')}
+                              {(r.estimatedRenewalPremium ?? r.lastPremium ?? r.premiumAmount) !== null &&
+                              (r.estimatedRenewalPremium ?? r.lastPremium ?? r.premiumAmount) !== undefined
+                                ? `₹${Number(r.estimatedRenewalPremium ?? r.lastPremium ?? r.premiumAmount).toLocaleString('en-IN')}`
+                                : 'Not recorded'}
                             </td>
                             <td className="p-3.5 text-center">
                               <Link
@@ -1756,16 +1777,16 @@ export function DynamicWorkspace({ roleLabel, roleIcon, fallbackRole, customCont
                     <tbody className="divide-y divide-border/50">
                       {filteredLifeRenewals.length > 0 ? filteredLifeRenewals.map((r: any) => {
                         const matchedPolicy = policyMap.get(r.id) || policyMap.get(r.policyNumber);
-                        const sumAssured = matchedPolicy?.idvValue || matchedPolicy?.quotation?.sumInsured || 1000000;
+                        const sumAssured = matchedPolicy?.idvValue ?? matchedPolicy?.quotation?.sumInsured ?? null;
                         const planCat = matchedPolicy?.quotation?.lifeCase?.planCategory || matchedPolicy?.quotation?.metadata?.planCategory || matchedPolicy?.productLine || 'TERM_LIFE';
                         return (
                           <tr key={r.id || r.policyId} className="hover:bg-muted/20 transition-colors">
                             <td className="p-3.5">
                               <div className="font-mono font-bold text-amber-600">{r.policyNumber}</div>
-                              <div className="text-[10px] text-muted-foreground">{r.insurerName || matchedPolicy?.insurerName || 'Life Insurer'}</div>
+                              <div className="text-[10px] text-muted-foreground">{r.insurerName || matchedPolicy?.insurerName || 'Insurer missing'}</div>
                             </td>
                             <td className="p-3.5">
-                              <div className="font-bold text-foreground">{r.customerName || r.proposerName || matchedPolicy?.contactName || 'Life Assured'}</div>
+                              <div className="font-bold text-foreground">{r.customerName || r.proposerName || matchedPolicy?.contactName || 'Customer missing'}</div>
                               <div className="text-[10px] text-amber-600 font-semibold flex items-center gap-1.5 mt-0.5">
                                 <span className="px-1.5 py-0.2 rounded bg-amber-500/10 border border-amber-500/20">
                                   {matchedPolicy?.quotation?.lifeCase?.nomineeName ? `Nominee: ${matchedPolicy.quotation.lifeCase.nomineeName}` : 'Individual Life'}
@@ -1775,7 +1796,7 @@ export function DynamicWorkspace({ roleLabel, roleIcon, fallbackRole, customCont
                             <td className="p-3.5">
                               <div className="font-bold text-foreground">{planCat.replace(/_/g, ' ')}</div>
                               <div className="text-[10px] text-muted-foreground font-mono font-bold text-emerald-600">
-                                SA: ₹{Number(sumAssured).toLocaleString('en-IN')}
+                                {sumAssured !== null && sumAssured !== undefined ? `SA: ₹${Number(sumAssured).toLocaleString('en-IN')}` : 'SA: Not recorded'}
                               </div>
                             </td>
                             <td className="p-3.5">
@@ -1802,7 +1823,10 @@ export function DynamicWorkspace({ roleLabel, roleIcon, fallbackRole, customCont
                               <div className="text-[10px] text-muted-foreground">Section 45 Continuity Active</div>
                             </td>
                             <td className="p-3.5 text-right font-bold text-primary">
-                              ₹{Number(r.estimatedRenewalPremium || r.lastPremium || r.premiumAmount || 0).toLocaleString('en-IN')}
+                              {(r.estimatedRenewalPremium ?? r.lastPremium ?? r.premiumAmount) !== null &&
+                              (r.estimatedRenewalPremium ?? r.lastPremium ?? r.premiumAmount) !== undefined
+                                ? `₹${Number(r.estimatedRenewalPremium ?? r.lastPremium ?? r.premiumAmount).toLocaleString('en-IN')}`
+                                : 'Not recorded'}
                             </td>
                             <td className="p-3.5 text-center">
                               <Link

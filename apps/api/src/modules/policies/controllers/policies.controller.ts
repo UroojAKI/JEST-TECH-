@@ -116,8 +116,12 @@ export class PoliciesController {
 
   @Get('renewals/kpis')
   @Roles(RoleType.ADMIN, RoleType.BACK_OFFICE, RoleType.AGENT)
-  @ApiOperation({ summary: 'Get Renewal Engine KPIs and Conversion Telemetry' })
-  async getRenewalKpis(@CurrentUser() user: RequestUser) {
+  @ApiOperation({ summary: 'Get authoritative Renewal Engine lifecycle KPIs (distinct policies & period-scoped)' })
+  async getRenewalKpis(
+    @CurrentUser() user: RequestUser,
+    @Query('from') from?: string,
+    @Query('to') to?: string,
+  ) {
     const isAdmin =
       user.role === RoleType.ADMIN || user.role === RoleType.BACK_OFFICE;
     const companyId = user.companyId || (user as any).organizationId;
@@ -125,6 +129,20 @@ export class PoliciesController {
     const taskWhere: any = isAdmin
       ? { policy: { companyId } }
       : { policy: { companyId }, agentId: user.id };
+
+    const fromDate = from ? new Date(from) : null;
+    const toDate = to ? new Date(to) : null;
+    const validFrom = fromDate && !Number.isNaN(fromDate.getTime()) ? fromDate : null;
+    const validTo = toDate && !Number.isNaN(toDate.getTime()) ? toDate : null;
+    const periodFilter =
+      validFrom || validTo
+        ? {
+            createdAt: {
+              ...(validFrom ? { gte: validFrom } : {}),
+              ...(validTo ? { lte: validTo } : {}),
+            },
+          }
+        : {};
 
     const now = new Date();
     const startOfToday = new Date(
@@ -147,131 +165,171 @@ export class PoliciesController {
     const in30 = new Date(startOfToday);
     in30.setDate(in30.getDate() + 30);
 
-    const policyRenewalWhere: any = isAdmin
-      ? { policy: { companyId } }
-      : { policy: { companyId, createdById: user.id } };
+    const policyRenewalWhere: any = {
+      ...(isAdmin
+        ? { policy: { companyId } }
+        : { policy: { companyId, createdById: user.id } }),
+      ...periodFilter,
+    };
+
+    const renewalQuoteWhere: any = {
+      companyId,
+      renewalOfPolicyId: { not: null },
+      deletedAt: null,
+      ...(!isAdmin ? { createdById: user.id } : {}),
+      ...periodFilter,
+    };
+
     const [
-      dueToday,
-      in7Days,
-      in15Days,
-      in30Days,
-      overdue,
-      completedRenewals,
-      totalTasks,
-      completedTasks,
+      pendingTasks,
+      renewedRows,
+      lostTaskRows,
+      opportunityTaskRows,
+      generatedQuotes,
+      acceptedQuotes,
     ] = await Promise.all([
-      this.prisma.renewalTask.count({
+      this.prisma.renewalTask.findMany({
         where: {
           ...taskWhere,
-          status: 'PENDING',
-          dueDate: { gte: startOfToday, lte: endOfToday },
+          status: { in: ['PENDING', 'QUOTED'] },
         },
-      }),
-      this.prisma.renewalTask.count({
-        where: {
-          ...taskWhere,
-          status: 'PENDING',
-          dueDate: { gte: startOfToday, lte: in7 },
-        },
-      }),
-      this.prisma.renewalTask.count({
-        where: {
-          ...taskWhere,
-          status: 'PENDING',
-          dueDate: { gt: in7, lte: in15 },
-        },
-      }),
-      this.prisma.renewalTask.count({
-        where: {
-          ...taskWhere,
-          status: 'PENDING',
-          dueDate: { gt: in15, lte: in30 },
-        },
-      }),
-      this.prisma.renewalTask.count({
-        where: {
-          ...taskWhere,
-          status: 'PENDING',
-          dueDate: { lt: startOfToday },
-        },
+        select: { policyId: true, dueDate: true },
       }),
       this.prisma.policyRenewal.findMany({
         where: policyRenewalWhere,
-        select: { premiumAmount: true },
+        select: { policyId: true, premiumAmount: true },
       }),
-      this.prisma.renewalTask.count({ where: taskWhere }),
-      this.prisma.renewalTask.count({
-        where: { ...taskWhere, status: 'COMPLETED' },
+      this.prisma.renewalTask.findMany({
+        where: { ...taskWhere, status: 'CANCELLED', ...periodFilter },
+        select: { policyId: true },
+        distinct: ['policyId'],
       }),
+      this.prisma.renewalTask.findMany({
+        where: { ...taskWhere, status: { in: ['PENDING', 'QUOTED'] } },
+        select: { policyId: true },
+        distinct: ['policyId'],
+      }),
+      typeof this.prisma.quotation?.findMany === 'function'
+        ? this.prisma.quotation.findMany({
+            where: renewalQuoteWhere,
+            select: { renewalOfPolicyId: true },
+            distinct: ['renewalOfPolicyId'],
+          })
+        : Promise.resolve([]),
+      typeof this.prisma.quotation?.findMany === 'function'
+        ? this.prisma.quotation.findMany({
+            where: {
+              ...renewalQuoteWhere,
+              status: { in: ['ACCEPTED', 'CONVERTED_TO_POLICY'] as any },
+            },
+            select: { renewalOfPolicyId: true },
+            distinct: ['renewalOfPolicyId'],
+          })
+        : Promise.resolve([]),
     ]);
 
-    const recoveredSum = completedRenewals.reduce(
-      (sum, p) => sum + Number(p.premiumAmount || 0),
-      0,
-    );
-    const conversionRate =
-      totalTasks > 0 ? ((completedTasks / totalTasks) * 100).toFixed(1) : '0';
+    // R-06/R-23 FIX: Deduplicate by policyId so a policy with multiple offset tasks is counted once.
+    const dueTodayIds = new Set<string>();
+    const in7Ids = new Set<string>();
+    const in15Ids = new Set<string>();
+    const in30Ids = new Set<string>();
+    const overdueIds = new Set<string>();
+
+    for (const task of pendingTasks) {
+      const due = new Date(task.dueDate);
+      if (Number.isNaN(due.getTime())) continue;
+      if (due < startOfToday) overdueIds.add(task.policyId);
+      else if (due <= endOfToday) {
+        dueTodayIds.add(task.policyId);
+        in7Ids.add(task.policyId);
+      } else if (due <= in7) in7Ids.add(task.policyId);
+      else if (due <= in15) in15Ids.add(task.policyId);
+      else if (due <= in30) in30Ids.add(task.policyId);
+    }
+
+    const dueToday = dueTodayIds.size;
+    const in7Days = in7Ids.size;
+    const in15Days = in15Ids.size;
+    const in30Days = in30Ids.size;
+    const overdue = overdueIds.size;
+
+    const renewedPolicyIds = new Set<string>();
+    let recoveredSum = 0;
+    for (const row of renewedRows) {
+      if (row.policyId) renewedPolicyIds.add(row.policyId);
+      recoveredSum += Number(row.premiumAmount || 0);
+    }
+
+    const policiesRenewed = renewedPolicyIds.size;
+    const policiesLost = lostTaskRows.length;
+    const renewalOpportunities = opportunityTaskRows.length;
+    const quotationsGenerated = generatedQuotes.length;
+    const quotationsAccepted = acceptedQuotes.length;
+
+    // R-23 FIX: Retention rate = policies renewed / (policies renewed + policies lost)
+    const decidedCount = policiesRenewed + policiesLost;
+    const retentionRate =
+      decidedCount > 0 ? Number(((policiesRenewed / decidedCount) * 100).toFixed(1)) : 0;
+
     return {
+      // Backward-compatible summary fields
       dueToday,
       in7Days,
       in15Days,
       in30Days,
       overdue,
-      completed: completedTasks,
-      conversionPercentage: `${conversionRate}%`,
+      completed: policiesRenewed,
+      conversionPercentage: `${retentionRate.toFixed(1)}%`,
       recoveredRevenue: `₹${recoveredSum.toLocaleString('en-IN')}`,
+      // Canonical R-23 lifecycle KPIs
+      renewalOpportunities,
+      policiesDue: {
+        dueToday,
+        in7Days,
+        in15Days,
+        in30Days,
+        overdue,
+      },
+      quotationsGenerated,
+      quotationsAccepted,
+      policiesRenewed,
+      policiesLost,
+      recoveredPremiumAmount: recoveredSum,
+      retentionRate,
+      reportingPeriod: {
+        from: validFrom ? validFrom.toISOString() : null,
+        to: validTo ? validTo.toISOString() : null,
+      },
     };
   }
 
   @Get('renewals/upcoming')
   @Roles(RoleType.ADMIN, RoleType.BACK_OFFICE, RoleType.AGENT)
   @ApiOperation({
-    summary: 'Get upcoming renewals worklist by priority and days range',
+    summary:
+      'Deprecated alias for canonical /policies/renewals/queue worklist (kept for backward compatibility)',
   })
   async getUpcomingRenewals(
     @Query('range') range?: string,
     @CurrentUser() user?: RequestUser,
   ) {
-    const isAdmin =
-      user?.role === RoleType.ADMIN || user?.role === RoleType.BACK_OFFICE;
-    const companyId = user?.companyId || (user as any)?.organizationId;
-    // F-009 FIX: Always scope to companyId; isAdmin only removes agentId filter
-    const where = isAdmin
-      ? { policy: { companyId } }
-      : { policy: { companyId }, agentId: user?.id };
-    return this.prisma.renewalTask.findMany({
-      where,
-      take: 50,
-      orderBy: { dueDate: 'asc' },
-      include: { policy: { include: { contact: true } } },
+    if (!user) throw new BadRequestException('Authenticated user is required');
+    const queue = await this.renewalEngineService.getRenewalQueue(user, {
+      urgency: range && range !== 'ALL' ? range : undefined,
+      limit: 50,
     });
+    return queue.data;
   }
 
   @Post('renewals/:id/lost')
   @Roles(RoleType.ADMIN, RoleType.BACK_OFFICE, RoleType.AGENT)
   @ApiOperation({ summary: 'Capture lost renewal reason analysis' })
   async captureLostReason(
-    @Param('id') taskId: string,
+    @Param('id') taskOrPolicyId: string,
     @Body() dto: RecordLostRenewalDto,
     @CurrentUser() user: RequestUser,
   ) {
-    if (!dto.reason?.trim())
-      throw new BadRequestException('Lost renewal reason is mandatory');
-    const isAdmin =
-      user.role === RoleType.ADMIN || user.role === RoleType.BACK_OFFICE;
-    const companyId = user.companyId || (user as any).organizationId;
-    // F-010 FIX: Always scope to companyId to prevent cross-tenant writes
-    const task = await this.prisma.renewalTask.findFirst({
-      where: isAdmin
-        ? { id: taskId, policy: { companyId } }
-        : { id: taskId, agentId: user.id, policy: { companyId } },
-    });
-    if (!task)
-      throw new BadRequestException('Renewal task not found or not accessible');
-    return this.prisma.renewalTask.update({
-      where: { id: taskId },
-      data: { status: 'CANCELLED' },
-    });
+    return this.renewalEngineService.markRenewalLost(taskOrPolicyId, dto, user);
   }
 
   @Get('renewal/pipeline')
@@ -292,6 +350,7 @@ export class PoliciesController {
   async getRenewalQueue(
     @Query('search') search?: string,
     @Query('urgency') urgency?: string,
+    @Query('status') status?: string,
     @Query('productType') productType?: string,
     @Query('page') page?: string,
     @Query('limit') limit?: string,
@@ -302,6 +361,7 @@ export class PoliciesController {
     return this.renewalEngineService.getRenewalQueue(user, {
       search,
       urgency,
+      status,
       productType,
       page: page ? parseInt(page) : undefined,
       limit: limit ? parseInt(limit) : undefined,

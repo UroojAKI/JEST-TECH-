@@ -28,6 +28,10 @@ import { CreatePolicyDto } from '../../dto/create-policy.dto';
 import { QuotationRepository } from '../../../quotation/repositories/quotation.repository';
 import { PdfService } from '../../../quotation/engine/pdf.service';
 import { PolicyDomainService } from '../../domain/policy.domain-service';
+import {
+  CANONICAL_RENEWAL_TASK_OFFSET_DAYS,
+  resolveRenewalConfiguration,
+} from '../../utils/renewal-record-resolver';
 import { PrismaService } from '../../../../database/prisma.service';
 import { CACHE_PROVIDER_TOKEN } from '../../../platform/cache/cache.provider';
 import { RedisCacheService } from '../../../platform/cache/redis-cache.service';
@@ -492,6 +496,9 @@ export class IssuePolicyService {
       status:
         effectiveDate <= new Date() ? PolicyStatus.ACTIVE : PolicyStatus.ISSUED,
       quotation: { connect: { id: quotation.id } },
+      ...((quotation as any).renewalOfPolicyId
+        ? { renewedFromPolicy: { connect: { id: (quotation as any).renewalOfPolicyId } } }
+        : {}),
       ...(quotation.agentId ? { agent: { connect: { id: quotation.agentId } } } : {}),
       ...(quotation.agentExternalCodeId
         ? { agentExternalCode: { connect: { id: quotation.agentExternalCodeId } } }
@@ -570,12 +577,13 @@ export class IssuePolicyService {
         tx,
       );
 
-      // Predecessor Policy Lifecycle: Transition predecessor policy to RENEWED upon issuance of renewal
+      // Predecessor Policy Lifecycle (R-19): Transition predecessor policy to RENEWED,
+      // record canonical PolicyRenewal history, and close renewal tasks in one transaction.
       const predecessorPolicyId = (quotation as any).renewalOfPolicyId || (newPolicy as any).renewedFromPolicyId;
       if (predecessorPolicyId && typeof tx.policy?.update === 'function') {
         const predecessor = await tx.policy.findUnique({
           where: { id: predecessorPolicyId },
-          select: { id: true, policyNumber: true, status: true },
+          select: { id: true, policyNumber: true, status: true, expiryDate: true, odExpiryDate: true },
         });
         if (predecessor) {
           await tx.policy.update({
@@ -585,6 +593,26 @@ export class IssuePolicyService {
               updatedById: createdById,
             },
           });
+
+          if (typeof tx.policyRenewal?.create === 'function') {
+            const latestRenewal =
+              typeof tx.policyRenewal.findFirst === 'function'
+                ? await tx.policyRenewal.findFirst({
+                    where: { policyId: predecessorPolicyId },
+                    orderBy: { renewalNumber: 'desc' },
+                    select: { renewalNumber: true },
+                  })
+                : null;
+            await tx.policyRenewal.create({
+              data: {
+                policyId: predecessorPolicyId,
+                renewalNumber: (latestRenewal?.renewalNumber ?? 0) + 1,
+                previousExpiry: predecessor.odExpiryDate || predecessor.expiryDate || effectiveDate,
+                newExpiry: expiryDate,
+                premiumAmount: paymentAmount,
+              },
+            });
+          }
 
           if (typeof tx.policyHistory?.create === 'function') {
             await tx.policyHistory.create({
@@ -681,25 +709,26 @@ export class IssuePolicyService {
         });
       }
 
-      const renewalDueDate = new Date(expiryDate);
-      renewalDueDate.setDate(renewalDueDate.getDate() - 30);
+      // R-06/R-07 FIX: One canonical RenewalTask per policy (offsetDays = 30), dueDate == policy expiry.
       await tx.renewalTask.create({
         data: {
           policyId: newPolicy.id,
           agentId: quotation.lead?.assignedToId || createdById,
-          dueDate: renewalDueDate,
-          offsetDays: 30,
+          dueDate: expiryDate,
+          offsetDays: CANONICAL_RENEWAL_TASK_OFFSET_DAYS,
           status: 'PENDING',
           priority: NotificationPriority.MEDIUM,
         },
       });
 
-      // Phase 24: Durable RenewalJob persistence before BullMQ dispatch
-      // Per production spec: PostgreSQL is authoritative source of renewal obligations
-      const renewalOffsets = [45, 30, 15, 7, 0, -1];
+      // R-08/R-09 FIX: Durable RenewalJob persistence driven by per-product RenewalConfiguration
+      const renewalConfig = await resolveRenewalConfiguration(tx, {
+        ...newPolicy,
+        quotation,
+      });
       const renewalCycle = expiryDate.getFullYear();
       await tx.renewalJob.createMany({
-        data: renewalOffsets.map((offsetDays) => {
+        data: renewalConfig.reminderOffsets.map((offsetDays) => {
           const scheduledFor = new Date(expiryDate);
           scheduledFor.setDate(scheduledFor.getDate() - offsetDays);
           return {

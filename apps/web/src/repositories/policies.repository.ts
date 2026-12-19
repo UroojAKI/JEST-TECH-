@@ -148,8 +148,13 @@ export const policiesRepository = {
     return response.data;
   },
 
-  async getRenewalQueue(params?: { search?: string; urgency?: string; productType?: 'ALL' | 'MOTOR' | 'HEALTH' | 'LIFE'; page?: number; limit?: number; maxDays?: number }): Promise<any> {
+  async getRenewalQueue(params?: { search?: string; urgency?: string; status?: string; productType?: 'ALL' | 'MOTOR' | 'HEALTH' | 'LIFE'; page?: number; limit?: number; maxDays?: number }): Promise<any> {
     const response = await apiClient.get('/policies/renewals/queue', { params });
+    return response.data;
+  },
+
+  async createRenewalTaskQuote(taskId: string): Promise<any> {
+    const response = await apiClient.post(`/renewals/tasks/${taskId}/quote`);
     return response.data;
   },
 
@@ -163,8 +168,16 @@ export const policiesRepository = {
     return response.data;
   },
 
-  async getRenewalKpis(): Promise<any> {
-    const response = await apiClient.get('/policies/renewals/kpis');
+  async markRenewalLost(
+    taskOrPolicyId: string,
+    payload: { reason: string; competitorName?: string; notes?: string },
+  ): Promise<any> {
+    const response = await apiClient.post(`/policies/renewals/${taskOrPolicyId}/lost`, payload);
+    return response.data;
+  },
+
+  async getRenewalKpis(params?: { from?: string; to?: string }): Promise<any> {
+    const response = await apiClient.get('/policies/renewals/kpis', { params });
     return response.data;
   },
 

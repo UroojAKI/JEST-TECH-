@@ -112,6 +112,13 @@ export function MotorQuotationsWorkspace() {
         if (prefill && (prefill.vehicle || prefill.vehicleCategory || prefill.policyId)) {
           const cat = (prefill.vehicle?.vehicleCategory || prefill.vehicleCategory || 'PRIVATE_CAR') as VehicleCategory;
           const historicalNcb = Number(prefill.pricing?.previousNcb ?? 0);
+          const hasClaims = Boolean(prefill.pricing?.hasClaims);
+          const renewalNcb =
+            prefill.pricing?.renewalNcb !== undefined && prefill.pricing?.renewalNcb !== null
+              ? Number(prefill.pricing.renewalNcb)
+              : hasClaims
+                ? 0
+                : historicalNcb;
           const pType = (prefill.policyType === 'THIRD_PARTY_ONLY' ? 'TP_ONLY' : prefill.policyType === 'STANDALONE_OD' ? 'SAOD' : 'PACKAGE') as any;
           setInitialCategory(cat);
           setCloneQuoteData({
@@ -119,7 +126,7 @@ export function MotorQuotationsWorkspace() {
             policyType: pType,
             policyDetails: {
               policyType: pType,
-              ncbPercentage: String(historicalNcb),
+              ncbPercentage: String(renewalNcb),
             },
             proposerDetails: {
               customerName: `${prefill.customer?.firstName || ''} ${prefill.customer?.lastName || ''}`.trim(),
@@ -151,8 +158,9 @@ export function MotorQuotationsWorkspace() {
                   Date.now() - new Date(prefill.expiryDate).getTime() > 90 * 24 * 60 * 60 * 1000,
               ),
               ownershipTransfer: false,
-              claimInPreviousYear: Boolean(prefill.pricing?.hasClaims),
-              eligibleNcbPercentage: historicalNcb,
+              claimInPreviousYear: hasClaims,
+              previousNcbPercentage: historicalNcb,
+              eligibleNcbPercentage: renewalNcb,
               previousInsurerName: prefill.insurer?.insurerName || '',
               previousPolicyNumber: prefill.policyNumber || '',
             },
