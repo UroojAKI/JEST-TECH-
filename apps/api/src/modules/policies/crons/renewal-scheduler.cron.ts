@@ -144,22 +144,30 @@ export class RenewalSchedulerCron {
         }
 
         // Enqueue reminder job with deterministic jobId to guarantee zero duplicates
-        const jobId = `renewal-${policy.id}-${offset}`;
-        await this.renewalQueue.add(
-          'send-renewal-reminder',
-          {
-            policyId: policy.id,
-            policyNumber: policy.policyNumber,
-            expiryDate: effectiveExpiryDate,
-            customerId: policy.contactId,
-            agentId: policy.createdById,
-            daysBefore: offset,
-            companyId,
-          },
-          { jobId, removeOnComplete: true },
-        );
+        if (process.env.REDIS_ENABLED === 'true') {
+          const jobId = `renewal-${policy.id}-${offset}`;
+          try {
+            await this.renewalQueue.add(
+              'send-renewal-reminder',
+              {
+                policyId: policy.id,
+                policyNumber: policy.policyNumber,
+                expiryDate: effectiveExpiryDate,
+                customerId: policy.contactId,
+                agentId: policy.createdById,
+                daysBefore: offset,
+                companyId,
+              },
+              { jobId, removeOnComplete: true },
+            );
 
-        queued++;
+            queued++;
+          } catch (queueErr: any) {
+            this.logger.warn(
+              `Failed to enqueue renewal reminder for policy ${policy.policyNumber || policy.id} (offset ${offset}d): ${queueErr?.message}`,
+            );
+          }
+        }
       }
     }
 

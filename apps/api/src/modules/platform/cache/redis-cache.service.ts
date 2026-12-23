@@ -13,6 +13,11 @@ export class RedisCacheService
   constructor(private readonly config: ConfigurationService) {}
 
   onModuleInit() {
+    if (process.env.REDIS_ENABLED !== 'true') {
+      this.isOffline = true;
+      return;
+    }
+
     this.client = new Redis(this.config.redisUrl, {
       keyPrefix: 'jest:cache:',
       enableOfflineQueue: false,
@@ -37,7 +42,7 @@ export class RedisCacheService
   }
 
   async get<T>(key: string): Promise<T | null> {
-    if (this.isOffline) return null;
+    if (this.isOffline || !this.client) return null;
     try {
       const data = await this.client.get(key);
       if (!data) return null;
@@ -52,7 +57,7 @@ export class RedisCacheService
     value: T,
     ttlSeconds: number = 3600,
   ): Promise<void> {
-    if (this.isOffline) return;
+    if (this.isOffline || !this.client) return;
     try {
       const data = JSON.stringify(value);
       await this.client.set(key, data, 'EX', ttlSeconds);
@@ -62,7 +67,7 @@ export class RedisCacheService
   }
 
   async delete(key: string): Promise<void> {
-    if (this.isOffline) return;
+    if (this.isOffline || !this.client) return;
     try {
       await this.client.del(key);
     } catch {
@@ -71,17 +76,28 @@ export class RedisCacheService
   }
 
   async clear(prefix: string): Promise<void> {
-    if (this.isOffline) return;
+    if (this.isOffline || !this.client) return;
     try {
-      const keys = await this.client.keys(`jest:cache:${prefix}*`);
-      if (keys.length > 0) {
-        // Strip the global prefix since ioredis adds it automatically to operations,
-        // but `keys` returns the FULL key including prefix.
-        const strippedKeys = keys.map((k) => k.replace('jest:cache:', ''));
-        if (strippedKeys.length > 0) {
-          await this.client.del(...strippedKeys);
+      let cursor = '0';
+      const pattern = `jest:cache:${prefix}*`;
+      do {
+        const [nextCursor, keys] = await this.client.scan(
+          cursor,
+          'MATCH',
+          pattern,
+          'COUNT',
+          100,
+        );
+        cursor = nextCursor;
+        if (keys.length > 0) {
+          // Strip the global prefix since ioredis adds it automatically to operations,
+          // while SCAN returns the FULL key including prefix.
+          const strippedKeys = keys.map((k) => k.replace(/^jest:cache:/, ''));
+          if (strippedKeys.length > 0) {
+            await this.client.del(...strippedKeys);
+          }
         }
-      }
+      } while (cursor !== '0');
     } catch {
       // Ignore cache flush errors
     }

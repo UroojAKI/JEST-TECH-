@@ -122,5 +122,53 @@ describe('JwtAuthGuard & ActorContext (Iteration 1 Baseline)', () => {
         strategy.validate({ sub: '', email: '', role: '' }),
       ).rejects.toThrow(UnauthorizedException);
     });
+
+    it('should cache resolved ActorContext and avoid duplicate DB lookups on cache hit', async () => {
+      const mockConfig = {
+        jwtSecret: 'test-secret',
+      } as unknown as ConfigurationService;
+      const findUnique = jest.fn().mockResolvedValue({
+        id: 'usr-101',
+        email: 'agent.rahul@jest.com',
+        firstName: 'Rahul',
+        lastName: 'Sharma',
+        status: UserStatus.ACTIVE,
+        authVersion: 1,
+        companyId: 'org-mumbai-01',
+        role: {
+          type: RoleType.AGENT,
+          permissions: [{ permission: { code: 'quotation.read' } }],
+        },
+      });
+      const store = new Map<string, any>();
+      const mockCache = {
+        get: jest.fn(async (k: string) => store.get(k) ?? null),
+        set: jest.fn(async (k: string, v: any) => {
+          store.set(k, v);
+        }),
+        delete: jest.fn(),
+        clear: jest.fn(),
+      };
+
+      const cachedStrategy = new JwtStrategy(
+        mockConfig,
+        { user: { findUnique } } as any,
+        mockCache,
+      );
+
+      const payload = {
+        sub: 'usr-101',
+        email: 'agent.rahul@jest.com',
+        role: RoleType.AGENT,
+        authVersion: 1,
+      };
+
+      const first = await cachedStrategy.validate(payload);
+      const second = await cachedStrategy.validate(payload);
+
+      expect(findUnique).toHaveBeenCalledTimes(1);
+      expect(mockCache.set).toHaveBeenCalledWith('auth:actor:usr-101:1', first, 30);
+      expect(second).toEqual(first);
+    });
   });
 });

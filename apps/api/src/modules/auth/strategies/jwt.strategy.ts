@@ -1,6 +1,10 @@
-import { Injectable, UnauthorizedException } from '@nestjs/common';
+import { Inject, Injectable, Optional, UnauthorizedException } from '@nestjs/common';
 import { PassportStrategy } from '@nestjs/passport';
 import { ConfigurationService } from '../../platform/configuration/configuration.service';
+import {
+  CACHE_PROVIDER_TOKEN,
+  ICacheProvider,
+} from '../../platform/cache/cache.provider';
 import { ExtractJwt, Strategy } from 'passport-jwt';
 import { Request } from 'express';
 import { ActorContext } from '../../../common/interfaces/actor-context.interface';
@@ -21,6 +25,9 @@ export class JwtStrategy extends PassportStrategy(Strategy) {
   constructor(
     config: ConfigurationService,
     private readonly prisma: PrismaService,
+    @Optional()
+    @Inject(CACHE_PROVIDER_TOKEN)
+    private readonly cache?: ICacheProvider,
   ) {
     super({
       jwtFromRequest: ExtractJwt.fromExtractors([
@@ -51,6 +58,18 @@ export class JwtStrategy extends PassportStrategy(Strategy) {
   }): Promise<ActorContext> {
     if (!payload.sub) {
       throw new UnauthorizedException('Invalid token claims');
+    }
+
+    const actorCacheKey =
+      payload.authVersion !== undefined
+        ? `auth:actor:${payload.sub}:${payload.authVersion}`
+        : null;
+
+    if (actorCacheKey && this.cache) {
+      const cachedActor = await this.cache.get<ActorContext>(actorCacheKey);
+      if (cachedActor && cachedActor.status === UserStatus.ACTIVE) {
+        return cachedActor;
+      }
     }
 
     // JWT proves possession of session token; current authorization state
@@ -192,6 +211,9 @@ export class JwtStrategy extends PassportStrategy(Strategy) {
     };
 
     actor.workspaces = resolvePermittedWorkspaces(actor);
+    if (actorCacheKey && this.cache) {
+      await this.cache.set(actorCacheKey, actor, 30);
+    }
     return actor;
   }
 }
