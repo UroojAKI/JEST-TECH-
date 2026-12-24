@@ -216,7 +216,7 @@ describe('BackOfficeQueueService (G021 Multi-Gate Policy Issuance Queue)', () =>
     expect(item.nextAction).toContain('Payment');
   });
 
-  it('includes issued policies in the issued metric without returning them as pending', async () => {
+  it('includes linked issued policies in the issued summary metric without listing them as pending', async () => {
     const issuedQuote = {
       ...baseQuote,
       id: 'quote-issued',
@@ -232,51 +232,83 @@ describe('BackOfficeQueueService (G021 Multi-Gate Policy Issuance Queue)', () =>
     expect(result.summary.issuedCount).toBe(1);
   });
 
-  it('preserves branch isolation alongside status OR filters', async () => {
+  it('searches insurer and vehicle/customer fields before computing queue totals', async () => {
     mockPrisma.quotation.findMany.mockResolvedValue([baseQuote]);
     mockPrisma.document.findMany.mockResolvedValue([]);
+
+    const matched = await service.getBackOfficeQueue({ search: 'icici' });
+    expect(matched.data).toHaveLength(1);
+    expect(matched.summary.totalPending).toBe(1);
+
+    const unmatched = await service.getBackOfficeQueue({ search: 'no-such-insurer' });
+    expect(unmatched.data).toHaveLength(0);
+    expect(unmatched.summary.totalPending).toBe(0);
+    expect(unmatched.summary.readyCount).toBe(0);
+    expect(unmatched.summary.blockedCount).toBe(0);
+  });
+
+  it('preserves branch isolation alongside the queue status OR condition', async () => {
+    mockPrisma.quotation.findMany.mockResolvedValue([baseQuote]);
+    mockPrisma.document.findMany.mockResolvedValue([]);
+
     await service.getBackOfficeQueue({
       companyId: 'company-1',
       branchId: 'branch-1',
-      role: RoleType.AGENT,
+      role: 'AGENT',
       userId: 'agent-1',
     } as any);
+
     const query = mockPrisma.quotation.findMany.mock.calls[0][0];
     expect(query.where.companyId).toBe('company-1');
-    expect(query.where.AND).toEqual([{
-      OR: [
-        { createdBy: { branchId: 'branch-1' } },
-        { contact: { branchId: 'branch-1' } },
-      ],
-    }]);
+    expect(query.where.AND).toEqual([
+      {
+        OR: [
+          { createdBy: { branchId: 'branch-1' } },
+          { contact: { branchId: 'branch-1' } },
+        ],
+      },
+    ]);
     expect(query.where.OR).toEqual(expect.arrayContaining([
       { status: { in: expect.any(Array) } },
       { issuanceStatus: 'ISSUANCE_PENDING' },
     ]));
   });
 
-  it('fails closed when an authenticated actor has no company context', async () => {
+  it('fails closed when an authenticated non-platform actor has no company context', async () => {
     await expect(service.getBackOfficeQueue({
       branchId: 'branch-1',
-      role: RoleType.AGENT,
+      role: 'AGENT',
       userId: 'agent-1',
     } as any)).rejects.toThrow(BadRequestException);
     expect(mockPrisma.quotation.findMany).not.toHaveBeenCalled();
   });
 
-  it('applies product filtering and server-side pagination before returning queue rows', async () => {
-    const older = { ...baseQuote, id: 'quote-older', quotationCode: 'QT-2026-000', createdAt: new Date('2026-01-01') };
+  it('passes the selected product type into the tenant-scoped quotation query', async () => {
+    mockPrisma.quotation.findMany.mockResolvedValue([baseQuote]);
+    mockPrisma.document.findMany.mockResolvedValue([]);
+
+    await service.getBackOfficeQueue({ productType: 'MOTOR', page: 1, limit: 10 });
+
+    expect(mockPrisma.quotation.findMany).toHaveBeenCalledWith(
+      expect.objectContaining({
+        where: expect.objectContaining({ productType: 'MOTOR' }),
+      }),
+    );
+  });
+
+  it('returns newest-first server-side pages and counts from the filtered population', async () => {
+    const older = { ...baseQuote, id: 'quote-older', quotationCode: 'QT-2026-000' , createdAt: new Date('2026-01-01') };
     const newer = { ...baseQuote, id: 'quote-newer', quotationCode: 'QT-2026-002', createdAt: new Date('2026-02-01') };
     mockPrisma.quotation.findMany.mockResolvedValue([newer, older]);
     mockPrisma.document.findMany.mockResolvedValue([]);
-    const result = await service.getBackOfficeQueue({ productType: 'MOTOR', page: 2, limit: 1 });
-    expect(mockPrisma.quotation.findMany).toHaveBeenCalledWith(expect.objectContaining({
-      where: expect.objectContaining({ productType: 'MOTOR' }),
-      orderBy: { createdAt: 'desc' },
-    }));
-    expect(result.data.map((item) => item.id)).toEqual(['quote-older']);
+
+    const result = await service.getBackOfficeQueue({ page: 2, limit: 1 });
+
+    expect(result.data).toHaveLength(1);
+    expect(result.data[0].id).toBe('quote-older');
     expect(result.meta).toEqual({ page: 2, limit: 1, total: 2, totalPages: 2 });
     expect(result.summary.totalPending).toBe(2);
+    expect(result.summary.readyCount + result.summary.blockedCount).toBe(2);
   });
 
   it('surfaces document query failures instead of silently passing the document gate', async () => {

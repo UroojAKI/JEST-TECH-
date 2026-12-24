@@ -42,6 +42,8 @@ import { OutboxModule } from '../platform/outbox/outbox.module';
 import { AdministrationModule } from '../administration/administration.module';
 import { MotorModule } from '../motor/motor.module';
 import { EndorsementModule } from '../endorsements/endorsements.module';
+import { NotificationsModule } from '../platform/notifications/notifications.module';
+import { RENEWAL_JOB_DEFAULT_OPTIONS } from './utils/renewal-record-resolver';
 
 @Module({
   imports: [
@@ -55,7 +57,14 @@ import { EndorsementModule } from '../endorsements/endorsements.module';
     EndorsementModule,
     PosPartnersModule,
     HealthInsuranceModule,
-    BullModule.registerQueue({ name: 'renewal-reminders' }),
+    NotificationsModule,
+    BullModule.registerQueue({
+      name: 'renewal-reminders',
+      defaultJobOptions: RENEWAL_JOB_DEFAULT_OPTIONS,
+    }),
+    BullModule.registerQueue({
+      name: 'renewal-reminders-dlq',
+    }),
   ],
   controllers: [PoliciesController, BackOfficeController, RenewalsController, LegacyPoliciesController],
   providers: [
@@ -64,7 +73,6 @@ import { EndorsementModule } from '../endorsements/endorsements.module';
     PolicyDomainService,
     PolicyAddressResolverService,
     BackOfficeQueueService,
-    PolicyAddressResolverService,
     // CQRS Commands
     IssuePolicyService,
     CancelPolicyService,
@@ -85,6 +93,7 @@ import { EndorsementModule } from '../endorsements/endorsements.module';
     GetPolicyService,
     PolicyRepository,
     PolicyDomainService,
+    PolicyAddressResolverService,
     PolicyReportProvider,
     RevenueReportProvider,
   ],

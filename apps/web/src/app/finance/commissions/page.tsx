@@ -77,7 +77,6 @@ export default function CommissionsWorkspacePage() {
       toast.error(getApiErrorMessage(error) || 'Unable to update commission plan');
     }
   };
-
   const handleBulkApprove = async () => {
     const pendingCommissions = (Array.isArray(commissions) ? commissions : (((commissions as any)?.data || (commissions as any)?.items || []))).filter((c: any) => c.payoutStatus === 'PENDING_APPROVAL');
     if (pendingCommissions.length === 0) {
@@ -85,9 +84,10 @@ export default function CommissionsWorkspacePage() {
       return;
     }
     try {
+      // The mutation hook owns authoritative success/error feedback and cache invalidation.
       await bulkApproveCommissions(pendingCommissions.map((c: any) => c.id));
     } catch {
-      // The mutation hook owns error feedback.
+      // useCommissions reports the API error; avoid duplicate or optimistic toasts here.
     }
   };
 
@@ -159,8 +159,8 @@ export default function CommissionsWorkspacePage() {
         )}
       </section>
 
-      <div className="border rounded-xl overflow-x-auto bg-card text-xs mt-4">
-        <table className="w-full min-w-[980px] text-left border-collapse">
+      <div className="mt-4 overflow-x-auto rounded-xl border bg-card text-xs">
+        <table className="w-full min-w-[980px] border-collapse text-left">
           <thead>
             <tr className="bg-muted/40 text-[10px] text-muted-foreground font-bold border-b uppercase">
               <th className="p-3">Policy No.</th>

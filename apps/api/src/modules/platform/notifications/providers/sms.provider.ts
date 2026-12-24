@@ -29,22 +29,16 @@ export class SmsProvider implements NotificationChannelProvider {
       };
     }
 
-    try {
-      this.logger.log(`[SmsProvider] Transmitting SMS to ${payload.to}`);
-      return {
-        success: true,
-        status: 'SENT',
-        providerMessageId: `sms-${Date.now()}-${Math.random().toString(36).substring(7)}`,
-      };
-    } catch (err: any) {
-      this.logger.error(
-        `[SmsProvider] Failed to send SMS to ${payload.to}: ${err.message}`,
-      );
-      return {
-        success: false,
-        status: 'FAILED',
-        failureReason: err.message,
-      };
-    }
+    // R-13 FIX: Do NOT report SENT without an actual HTTP gateway invocation.
+    // Neither Twilio nor MSG91 HTTP transport is implemented in this adapter yet.
+    this.logger.warn(
+      `[SmsProvider] SMS credentials are present, but outbound HTTP transport (Twilio/MSG91) is not implemented yet. Refusing to report SENT for ${payload.to}.`,
+    );
+    return {
+      success: false,
+      status: 'NOT_CONFIGURED',
+      failureReason:
+        'SMS HTTP transport (Twilio/MSG91) is not implemented yet; message was not sent',
+    };
   }
 }

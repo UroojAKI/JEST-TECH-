@@ -1016,7 +1016,8 @@ export class CreateMotorQuotationCommand {
           }
 
           // A case represents one customer/vehicle comparison. Do not create the
-          // same insurer alternative twice; revisions belong under versioning.
+          // same insurer alternative twice: revisions belong under the explicit
+          // quotation-version workflow, not as duplicate insurer rows.
           const existingInsurerAlternative = await tx.quotation.findFirst({
             where: {
               companyId,
