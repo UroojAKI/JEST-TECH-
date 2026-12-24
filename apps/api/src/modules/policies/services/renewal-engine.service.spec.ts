@@ -1099,5 +1099,57 @@ describe('RenewalEngineService (Iteration 10)', () => {
       expect(unscored.retentionScore).toBeNull();
       expect(unscored.retentionScoreSource).toBe('NOT_CALCULATED');
     });
+
+    it('excludes legacy policies that already have an active or renewed child policy in renewedPolicies', async () => {
+      const expiredLastMonth = new Date(Date.now() - 30 * 86400000);
+      prisma.policy.findMany.mockResolvedValueOnce([
+        {
+          id: 'pol-old-vinay',
+          status: PolicyStatus.ACTIVE,
+          policyNumber: 'VINAY-1234',
+          policyType: 'PACKAGE_COMPREHENSIVE',
+          expiryDate: expiredLastMonth,
+          renewedPolicies: [
+            { id: 'pol-child-vinay', status: PolicyStatus.ACTIVE },
+          ],
+          contact: { firstName: 'Vinay', lastName: 'Raikar' },
+          claims: [],
+          renewalTasks: [{ id: 't-old', status: 'PENDING' }],
+          renewals: [],
+          renewalQuotes: [],
+        },
+        {
+          id: 'pol-open-1',
+          status: PolicyStatus.ACTIVE,
+          policyNumber: 'POL-OPEN-1',
+          policyType: 'PACKAGE_COMPREHENSIVE',
+          expiryDate: new Date(Date.now() + 10 * 86400000),
+          renewedPolicies: [],
+          contact: { firstName: 'Asha', lastName: 'Kulkarni' },
+          claims: [],
+          renewalTasks: [{ id: 't-open', status: 'PENDING' }],
+          renewals: [],
+          renewalQuotes: [],
+        },
+      ]);
+
+      const res = await service.getRenewalQueue();
+      expect(res.data.map((item: any) => item.id)).toEqual(['pol-open-1']);
+      expect(prisma.policy.findMany).toHaveBeenCalledWith(
+        expect.objectContaining({
+          where: expect.objectContaining({
+            AND: expect.arrayContaining([
+              expect.objectContaining({
+                renewedPolicies: {
+                  none: expect.objectContaining({
+                    deletedAt: null,
+                  }),
+                },
+              }),
+            ]),
+          }),
+        }),
+      );
+    });
   });
 });

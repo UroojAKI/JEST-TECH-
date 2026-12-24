@@ -638,35 +638,35 @@ export function resolveCanonicalCustomerIdentity(
     joinName(lifeCase.firstName, lifeCase.lastName);
 
   const customerName =
+    joinName(directCustomer?.firstName, directCustomer?.lastName) ||
     cleanText(proposer.customerName) ||
     healthName ||
     lifeName ||
-    joinName(directCustomer?.firstName, directCustomer?.lastName) ||
     joinName(contact?.firstName, contact?.lastName) ||
     joinName(migratedCustomer?.firstName, migratedCustomer?.lastName) ||
     null;
 
   const customerPhone =
+    cleanText(directCustomer?.mobile) ||
     cleanText(proposer.mobileNumber) ||
     cleanText(quotationMeta.proposerDetails?.mobileNumber) ||
     cleanText(contact?.phone) ||
-    cleanText(directCustomer?.mobile) ||
     cleanText(migratedCustomer?.mobile) ||
     null;
 
   const customerAlternatePhone =
+    cleanText(contact?.alternatePhone) ||
     cleanText(proposer.alternateMobileNumber) ||
     cleanText(quotationMeta.proposerDetails?.alternateMobileNumber) ||
-    cleanText(contact?.alternatePhone) ||
     null;
 
   const customerEmail =
+    cleanText(directCustomer?.email) ||
     cleanText(proposer.emailId) ||
     cleanText(proposer.email) ||
     cleanText(quotationMeta.proposerDetails?.emailId) ||
     cleanText(quotationMeta.proposerDetails?.email) ||
     cleanText(contact?.email) ||
-    cleanText(directCustomer?.email) ||
     cleanText(migratedCustomer?.email) ||
     null;
 

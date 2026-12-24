@@ -508,6 +508,25 @@ export class RenewalEngineService {
     const isRenewedFilter = requestedStatus === 'RENEWED';
     const trimmedSearch = params?.search?.trim() || '';
     const dbAndClauses: any[] = [];
+    if (!isRenewedFilter) {
+      // Exclude policies that already have an active or completed child renewal policy
+      // (e.g., legacy renewals issued before predecessor status transitioned to RENEWED).
+      dbAndClauses.push({
+        renewedPolicies: {
+          none: {
+            deletedAt: null,
+            status: {
+              in: [
+                PolicyStatus.ACTIVE,
+                PolicyStatus.ISSUED,
+                PolicyStatus.PENDING_RENEWAL,
+                PolicyStatus.RENEWED,
+              ],
+            },
+          },
+        },
+      });
+    }
     if (!isRenewedFilter && cutoffDate) {
       dbAndClauses.push({
         OR: [
@@ -573,6 +592,10 @@ export class RenewalEngineService {
         },
         members: { select: { id: true } },
         vehicle: { select: { id: true, registrationNumber: true, category: true, makeModel: true } },
+        renewedPolicies: {
+          where: { deletedAt: null },
+          select: { id: true, status: true },
+        },
         renewalTasks: { orderBy: { createdAt: 'desc' }, take: 1 },
         renewals: { orderBy: { renewalNumber: 'desc' }, take: 1 },
         renewalQuotes: {
@@ -604,6 +627,18 @@ export class RenewalEngineService {
     let lifeCount = 0;
 
     for (const p of policies) {
+      const hasChildRenewal =
+        !isRenewedFilter &&
+        Array.isArray((p as any).renewedPolicies) &&
+        (p as any).renewedPolicies.some((rp: any) =>
+          ['ACTIVE', 'ISSUED', 'PENDING_RENEWAL', 'RENEWED'].includes(
+            String(rp?.status || '').toUpperCase(),
+          ),
+        );
+      if (hasChildRenewal) {
+        continue;
+      }
+
       const effectiveExpiry = this.getEffectiveRenewalExpiry(p);
       const daysRemaining = Math.ceil(
         (new Date(effectiveExpiry).getTime() - now) / 86400000,

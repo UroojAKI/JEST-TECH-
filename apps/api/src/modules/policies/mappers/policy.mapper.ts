@@ -48,26 +48,26 @@ export class PolicyMapper {
       : null;
 
     dto.contactName =
+      rawCustomerName ||
       proposerName ||
       rawContactName ||
-      rawCustomerName ||
       (p as any).customerName ||
       null;
     dto.contactPhone =
+      customer?.mobile ||
       (p as any).motorMetadata?.proposerDetails?.mobileNumber ||
       (p.quotation as any)?.motorMetadata?.proposerDetails?.mobileNumber ||
       contact?.phone ||
-      customer?.mobile ||
       null;
     dto.contactEmail =
+      customer?.email ||
       (p as any).motorMetadata?.proposerDetails?.emailId ||
       (p.quotation as any)?.motorMetadata?.proposerDetails?.emailId ||
       contact?.email ||
-      customer?.email ||
       null;
     dto.customerName =
-      proposerName ||
       rawCustomerName ||
+      proposerName ||
       dto.contactName;
     dto.customerId = p.customerId || null;
 

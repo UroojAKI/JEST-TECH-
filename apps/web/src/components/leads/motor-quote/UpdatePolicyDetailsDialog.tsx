@@ -21,6 +21,7 @@ import {
 import { toast } from 'sonner';
 import { apiClient, showApiErrorToast } from '@/lib/api-client';
 import { usePincodeLookup } from '@/hooks/usePincodeLookup';
+import { resolveDefaultPolicyDates } from './policyDateUtils';
 
 interface Props {
   isOpen: boolean;
@@ -207,25 +208,10 @@ export function UpdatePolicyDetailsDialog({
           setPaymentReference(paymentRef);
         }
 
-        // Set dates from quotation snapshot if present
-        const qStart = q.policyStartDate || (q.healthMetadata as any)?.policyStartDate;
-        const qEnd = q.policyEndDate || (q.healthMetadata as any)?.policyEndDate;
-
-        if (qStart) {
-          setStartDate(new Date(qStart).toISOString().split('T')[0]);
-        } else if (!startDate) {
-          const today = new Date().toISOString().split('T')[0];
-          setStartDate(today);
-        }
-
-        if (qEnd) {
-          setEndDate(new Date(qEnd).toISOString().split('T')[0]);
-        } else if (!endDate) {
-          const nextYear = new Date();
-          nextYear.setFullYear(nextYear.getFullYear() + 1);
-          nextYear.setDate(nextYear.getDate() - 1);
-          setEndDate(nextYear.toISOString().split('T')[0]);
-        }
+        // Set dates from quotation snapshot or renewal expiry continuity
+        const resolvedDates = resolveDefaultPolicyDates(q);
+        setStartDate(resolvedDates.startDate);
+        setEndDate(resolvedDates.endDate);
 
         const normalizeRelation = (rel?: string) => {
           if (!rel) return 'Spouse';

@@ -36,11 +36,16 @@ describe('RenewalNoticePdfService', () => {
       customer: {
         firstName: 'Ramesh',
         lastName: 'Kulkarni',
+        mobile: '9876543210',
         addressLine1: 'Flat 302, Sai residency, Station Road',
         addressLine2: 'Near Bus Stand',
         city: 'Chikodi',
         state: 'Karnataka',
         pincode: '591201',
+      },
+      contact: {
+        phone: '+91 9876543210',
+        alternatePhone: '9123456789',
       },
       vehicle: {
         registrationNumber: 'KA23EN4567',
@@ -78,6 +83,7 @@ describe('RenewalNoticePdfService', () => {
         addressLine2: 'Near Bus Stand',
         cityAndState: 'Chikodi, Karnataka',
         pincode: '591201',
+        mobileNumber: '9876543210 / 9123456789',
       },
     });
 
@@ -135,6 +141,7 @@ describe('RenewalNoticePdfService', () => {
       addressLine2: '',
       cityAndState: '',
       pincode: '',
+      mobileNumber: '',
     });
   });
 

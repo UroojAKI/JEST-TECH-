@@ -18,6 +18,7 @@ import type { RequestUser } from '../auth/decorators/current-user.decorator';
 import { CrmIdentityService } from '../crm-identity/services/crm-identity.service';
 import { AgentIdentityResolverService } from '../agents/agent-identity-resolver.service';
 import { ReassignCustomerAgentDto } from './dto/reassign-customer-agent.dto';
+import { syncCustomerProfileSnapshots } from './utils/sync-customer-snapshots.util';
 
 @Injectable()
 export class CustomersService {
@@ -1403,6 +1404,26 @@ export class CustomersService {
       } catch {
         // Contact sync non-blocking
       }
+    }
+
+    try {
+      await syncCustomerProfileSnapshots(this.prisma, updatedCustomer.companyId, {
+        id: updatedCustomer.id,
+        contactId: updatedCustomer.contactId,
+        firstName: updatedCustomer.firstName,
+        lastName: updatedCustomer.lastName,
+        mobile: updatedCustomer.mobile,
+        alternatePhone: syncedAlternatePhone ?? alternatePhone,
+        email: updatedCustomer.email,
+        panNumber: updatedCustomer.panNumber,
+        addressLine1: updatedCustomer.addressLine1,
+        addressLine2: updatedCustomer.addressLine2,
+        city: updatedCustomer.city,
+        state: updatedCustomer.state,
+        pincode: updatedCustomer.pincode,
+      });
+    } catch (err) {
+      this.logger.warn(`Failed to sync customer profile snapshots for ${id}: ${err}`);
     }
 
     return {
