@@ -172,4 +172,51 @@ export const policiesRepository = {
     const prefill = raw?.prefill || raw?.data?.prefill || raw?.data || raw;
     return { success: true, prefill };
   },
+
+  async downloadRenewalNotice(policyId: string, policyNumber?: string): Promise<{ fileName: string }> {
+    let response;
+    try {
+      response = await apiClient.get(`/policies/renewals/${policyId}/notice-pdf`, {
+        responseType: 'blob',
+      });
+    } catch (error: any) {
+      if (error?.response?.data instanceof Blob) {
+        try {
+          const text = await error.response.data.text();
+          const parsed = JSON.parse(text);
+          if (parsed?.message) {
+            error.message = Array.isArray(parsed.message)
+              ? parsed.message.join(', ')
+              : String(parsed.message);
+          }
+        } catch {
+          // Ignore non-JSON error blob and fall through with original error
+        }
+      }
+      throw error;
+    }
+
+    const disposition = String(response.headers?.['content-disposition'] || '');
+    const match = disposition.match(/filename="?([^"]+)"?/i);
+    const safePolicyNo = (policyNumber || policyId).replace(/[^a-zA-Z0-9_-]/g, '_');
+    const fileName = match?.[1] || `Renewal-Notice-${safePolicyNo}.pdf`;
+
+    const blob =
+      response.data instanceof Blob
+        ? response.data
+        : new Blob([response.data], { type: 'application/pdf' });
+
+    if (typeof window !== 'undefined') {
+      const url = window.URL.createObjectURL(blob);
+      const link = document.createElement('a');
+      link.href = url;
+      link.setAttribute('download', fileName);
+      document.body.appendChild(link);
+      link.click();
+      link.remove();
+      window.URL.revokeObjectURL(url);
+    }
+
+    return { fileName };
+  },
 };

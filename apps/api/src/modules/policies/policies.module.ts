@@ -32,6 +32,7 @@ import { RevenueReportProvider } from './providers/revenue-report.provider';
 
 import { BullModule } from '@nestjs/bullmq';
 import { RenewalEngineService } from './services/renewal-engine.service';
+import { RenewalNoticePdfService } from './services/renewal-notice-pdf.service';
 import { RenewalReminderProcessor } from './processors/renewal-reminder.processor';
 import { RenewalSchedulerCron } from './crons/renewal-scheduler.cron';
 import { BackOfficeController } from './controllers/back-office.controller';
@@ -76,6 +77,7 @@ import { EndorsementModule } from '../endorsements/endorsements.module';
     RevenueReportProvider,
     // Renewal Automation
     RenewalEngineService,
+    RenewalNoticePdfService,
     RenewalReminderProcessor,
     RenewalSchedulerCron,
   ],

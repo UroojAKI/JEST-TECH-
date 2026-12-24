@@ -25,6 +25,7 @@ import type { VehicleCategory, SavedMotorQuote } from '../leads/motor-quote/moto
 import { useAuthStore } from '../../store/auth-store';
 import { buildRenewalUrl, buildHealthRenewalUrl, buildLifeRenewalUrl } from '../../lib/renewal-url';
 import { formatAgentDisplayLabel, pickPreferredAgentCode } from '../agents/AgentCodeBadge';
+import { DownloadRenewalNoticeButton } from '../renewals/DownloadRenewalNoticeButton';
 
 interface DynamicWorkspaceProps {
   roleLabel: string;
@@ -1592,12 +1593,19 @@ export function DynamicWorkspace({ roleLabel, roleIcon, fallbackRole, customCont
                             ₹{Number(r.estimatedRenewalPremium || r.lastPremium || r.premiumAmount || 0).toLocaleString('en-IN')}
                           </td>
                           <td className="p-3.5 text-center">
-                            <Link
-                              href={buildRenewalUrl(r.id)}
-                              className="px-3 py-1.5 rounded-lg bg-blue-600 hover:bg-blue-700 text-white font-bold text-xs transition-colors inline-block whitespace-nowrap shadow-xs"
-                            >
-                              Generate Motor Renewal
-                            </Link>
+                            <div className="inline-flex items-center justify-center gap-1.5 flex-wrap">
+                              <DownloadRenewalNoticeButton
+                                policyId={r.id}
+                                policyNumber={r.policyNumber}
+                                compact
+                              />
+                              <Link
+                                href={buildRenewalUrl(r.id)}
+                                className="px-3 py-1.5 rounded-lg bg-blue-600 hover:bg-blue-700 text-white font-bold text-xs transition-colors inline-block whitespace-nowrap shadow-xs"
+                              >
+                                Generate Motor Renewal
+                              </Link>
+                            </div>
                           </td>
                         </tr>
                       )) : (
@@ -1696,16 +1704,23 @@ export function DynamicWorkspace({ roleLabel, roleIcon, fallbackRole, customCont
                               ₹{Number(r.estimatedRenewalPremium || r.lastPremium || r.premiumAmount || 0).toLocaleString('en-IN')}
                             </td>
                             <td className="p-3.5 text-center">
-                              <Link
-                                href={buildHealthRenewalUrl(r.id, {
-                                  contactId: r.contactId || matchedPolicy?.contactId,
-                                  leadId: r.leadId || matchedPolicy?.leadId || matchedPolicy?.quotation?.leadId,
-                                  planCategory: 'INDIVIDUAL',
-                                })}
-                                className="px-3 py-1.5 rounded-lg bg-rose-600 hover:bg-rose-700 text-white font-bold text-xs transition-colors inline-block whitespace-nowrap shadow-xs"
-                              >
-                                Generate Health Renewal
-                              </Link>
+                              <div className="inline-flex items-center justify-center gap-1.5 flex-wrap">
+                                <DownloadRenewalNoticeButton
+                                  policyId={r.id}
+                                  policyNumber={r.policyNumber}
+                                  compact
+                                />
+                                <Link
+                                  href={buildHealthRenewalUrl(r.id, {
+                                    contactId: r.contactId || matchedPolicy?.contactId,
+                                    leadId: r.leadId || matchedPolicy?.leadId || matchedPolicy?.quotation?.leadId,
+                                    planCategory: 'INDIVIDUAL',
+                                  })}
+                                  className="px-3 py-1.5 rounded-lg bg-rose-600 hover:bg-rose-700 text-white font-bold text-xs transition-colors inline-block whitespace-nowrap shadow-xs"
+                                >
+                                  Generate Health Renewal
+                                </Link>
+                              </div>
                             </td>
                           </tr>
                         );
@@ -1805,16 +1820,23 @@ export function DynamicWorkspace({ roleLabel, roleIcon, fallbackRole, customCont
                               ₹{Number(r.estimatedRenewalPremium || r.lastPremium || r.premiumAmount || 0).toLocaleString('en-IN')}
                             </td>
                             <td className="p-3.5 text-center">
-                              <Link
-                                href={buildLifeRenewalUrl(r.id, {
-                                  contactId: r.contactId || matchedPolicy?.contactId,
-                                  leadId: r.leadId || matchedPolicy?.leadId || matchedPolicy?.quotation?.leadId,
-                                  planCategory: 'TERM_LIFE',
-                                })}
-                                className="px-3 py-1.5 rounded-lg bg-amber-600 hover:bg-amber-700 text-white font-bold text-xs transition-colors inline-block whitespace-nowrap shadow-xs"
-                              >
-                                Generate Life Renewal
-                              </Link>
+                              <div className="inline-flex items-center justify-center gap-1.5 flex-wrap">
+                                <DownloadRenewalNoticeButton
+                                  policyId={r.id}
+                                  policyNumber={r.policyNumber}
+                                  compact
+                                />
+                                <Link
+                                  href={buildLifeRenewalUrl(r.id, {
+                                    contactId: r.contactId || matchedPolicy?.contactId,
+                                    leadId: r.leadId || matchedPolicy?.leadId || matchedPolicy?.quotation?.leadId,
+                                    planCategory: 'TERM_LIFE',
+                                  })}
+                                  className="px-3 py-1.5 rounded-lg bg-amber-600 hover:bg-amber-700 text-white font-bold text-xs transition-colors inline-block whitespace-nowrap shadow-xs"
+                                >
+                                  Generate Life Renewal
+                                </Link>
+                              </div>
                             </td>
                           </tr>
                         );

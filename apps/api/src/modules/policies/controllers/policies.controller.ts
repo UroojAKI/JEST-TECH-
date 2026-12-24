@@ -4,16 +4,20 @@ import {
   Get,
   HttpCode,
   HttpStatus,
+  Optional,
   Param,
   Patch,
   Post,
   Query,
+  Res,
   UseGuards,
   ParseUUIDPipe,
   BadRequestException,
   ForbiddenException,
   NotFoundException,
+  ServiceUnavailableException,
 } from '@nestjs/common';
+import type { Response } from 'express';
 import { ApiBearerAuth, ApiTags, ApiOperation } from '@nestjs/swagger';
 import { RoleType, EndorsementType } from '@prisma/client';
 import { EndorsementService } from '../../endorsements/services/endorsement.service';
@@ -34,6 +38,7 @@ import { GetPolicyService } from '../services/queries/get-policy.service';
 import { GetPolicyHistoryService } from '../services/queries/get-policy-history.service';
 import { PrismaService } from '../../../database/prisma.service';
 import { RenewalEngineService } from '../services/renewal-engine.service';
+import { RenewalNoticePdfService } from '../services/renewal-notice-pdf.service';
 import { RenewalSchedulerCron } from '../crons/renewal-scheduler.cron';
 import { IssuePolicyService } from '../services/commands/issue-policy.service';
 import { BackOfficeQueueService } from '../services/queries/back-office-queue.service';
@@ -59,6 +64,8 @@ export class PoliciesController {
     private readonly policyRepository: PolicyRepository,
     private readonly authzService: ResourceAuthorizationService,
     private readonly endorsementService: EndorsementService,
+    @Optional()
+    private readonly renewalNoticePdfService?: RenewalNoticePdfService,
   ) {}
 
   @Post('issue')
@@ -333,6 +340,41 @@ export class PoliciesController {
     @CurrentUser() user: RequestUser,
   ) {
     return this.renewalEngineService.escalateRenewal(id, user);
+  }
+
+  @Get('renewals/:id/notice-pdf')
+  @Roles(RoleType.ADMIN, RoleType.BACK_OFFICE, RoleType.AGENT)
+  @ApiOperation({
+    summary: 'Generate and download personalized renewal notice PDF',
+  })
+  async downloadRenewalNoticePdf(
+    @Param('id', ParseUUIDPipe) id: string,
+    @CurrentUser() user: RequestUser,
+    @Res() res: Response,
+  ) {
+    if (!this.renewalNoticePdfService) {
+      throw new ServiceUnavailableException(
+        'Renewal notice PDF service is unavailable.',
+      );
+    }
+
+    const result = await this.renewalNoticePdfService.generateRenewalNoticePdf(
+      id,
+      {
+        userId: user.id,
+        companyId: user.companyId || '',
+        role: user.role,
+        roles: user.roles,
+      },
+    );
+
+    res.setHeader('Content-Type', 'application/pdf');
+    res.setHeader(
+      'Content-Disposition',
+      `attachment; filename="${result.fileName}"`,
+    );
+    res.setHeader('Content-Length', String(result.buffer.length));
+    return res.send(result.buffer);
   }
 
   @Post('renewal/trigger-scan')

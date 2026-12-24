@@ -30,6 +30,7 @@ import { policiesRepository } from '../../repositories/policies.repository';
 import { apiClient } from '../../lib/api-client';
 import { buildRenewalUrl, buildHealthRenewalUrl, buildLifeRenewalUrl } from '../../lib/renewal-url';
 import { QuotationContactActions } from '../../components/sales/QuotationContactActions';
+import { DownloadRenewalNoticeButton } from '../../components/renewals/DownloadRenewalNoticeButton';
 
 export default function RenewalsWorkspacePage() {
   const queryClient = useQueryClient();
@@ -567,6 +568,12 @@ export default function RenewalsWorkspacePage() {
                               resourceType="POLICY"
                               showCallAgent={false}
                               alignPicker="right"
+                            />
+
+                            <DownloadRenewalNoticeButton
+                              policyId={item.id}
+                              policyNumber={item.policyNumber}
+                              compact
                             />
 
                           {!item.escalated && item.urgency === 'CRITICAL' && (
