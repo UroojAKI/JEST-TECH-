@@ -442,6 +442,26 @@ export class ContactsService {
         include: { contact: true },
       });
       if (customer) {
+        // Authorize tenant/record ownership BEFORE any Contact creation or Customer update side effect!
+        if (actor) {
+          const actorCompanyId = actor.companyId || actor.organizationId;
+          if (!actorCompanyId || !customer.companyId || customer.companyId !== actorCompanyId) {
+            throw new NotFoundException(`Contact ${id} not found`);
+          }
+          if (customer.contact) {
+            await this.assertRecordAccess(customer.contact, actor);
+          } else {
+            await this.assertRecordAccess(
+              {
+                id: customer.id,
+                companyId: customer.companyId,
+                assignedAgentId: (customer as any).assignedAgentId || (customer as any).agentId || null,
+                createdById: customer.createdById || null,
+              },
+              actor,
+            );
+          }
+        }
         if (customer.contactId) {
           contact = await this.contactRepository.findById(customer.contactId);
         } else {

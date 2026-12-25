@@ -142,6 +142,7 @@ export interface QuotationItem {
 
 export const quotationsRepository = {
   async getQuotations(params?: Partial<PaginationParams> & { status?: string }): Promise<PaginatedResult<QuotationItem>> {
+    // Let callers render their error/retry state; a failed request is not an empty register.
     const response = await apiClient.get('/quotations', { params });
     return response.data;
   },

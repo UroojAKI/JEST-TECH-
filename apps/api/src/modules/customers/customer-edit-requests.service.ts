@@ -15,6 +15,7 @@ import {
 } from '@prisma/client';
 import { PrismaService } from '../../database/prisma.service';
 import { CrmIdentityService } from '../crm-identity/services/crm-identity.service';
+import { syncCustomerProfileSnapshots } from './utils/sync-customer-snapshots.util';
 import type { RequestUser } from '../auth/decorators/current-user.decorator';
 import {
   CreateCustomerEditRequestDto,
@@ -655,6 +656,32 @@ export class CustomerEditRequestsService {
           });
         }
       }
+
+      const cPatch = proposedValues.customer;
+      await syncCustomerProfileSnapshots(tx, companyId, {
+        id: customer.id,
+        contactId: customer.contactId,
+        firstName:
+          cPatch.firstName !== undefined ? cPatch.firstName : customer.firstName,
+        lastName:
+          cPatch.lastName !== undefined ? cPatch.lastName : customer.lastName,
+        mobile: cPatch.mobile !== undefined ? cPatch.mobile : customer.mobile,
+        alternatePhone,
+        email: cPatch.email !== undefined ? cPatch.email : customer.email,
+        panNumber:
+          cPatch.panNumber !== undefined ? cPatch.panNumber : customer.panNumber,
+        addressLine1:
+          cPatch.addressLine1 !== undefined
+            ? cPatch.addressLine1
+            : customer.addressLine1,
+        addressLine2:
+          cPatch.addressLine2 !== undefined
+            ? cPatch.addressLine2
+            : customer.addressLine2,
+        city: cPatch.city !== undefined ? cPatch.city : customer.city,
+        state: cPatch.state !== undefined ? cPatch.state : customer.state,
+        pincode: cPatch.pincode !== undefined ? cPatch.pincode : customer.pincode,
+      });
     }
 
     if (proposedValues.vehicles) {

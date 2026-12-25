@@ -32,6 +32,7 @@ export interface RenewalNoticeData {
     addressLine2: string;
     cityAndState: string;
     pincode: string;
+    mobileNumber: string;
   };
 }
 
@@ -131,6 +132,38 @@ export class RenewalNoticePdfService {
     return `${day}/${month}/${year}`;
   }
 
+  private resolveCustomerMobileNumbers(
+    policy: any,
+    proposer: Record<string, any>,
+  ): string {
+    const candidates = [
+      policy.customer?.mobile,
+      policy.contact?.phone,
+      proposer.mobileNumber,
+      proposer.phone,
+      policy.contact?.alternatePhone,
+      proposer.alternateMobileNumber,
+      proposer.alternatePhone,
+    ];
+
+    const seenKeys = new Set<string>();
+    const uniqueNumbers: string[] = [];
+
+    for (const candidate of candidates) {
+      const cleaned = this.cleanText(candidate);
+      if (!cleaned) continue;
+      const digits = cleaned.replace(/\D/g, '');
+      const dedupeKey =
+        digits.length >= 10 ? digits.slice(-10) : digits || cleaned.toLowerCase();
+      if (seenKeys.has(dedupeKey)) continue;
+      seenKeys.add(dedupeKey);
+      uniqueNumbers.push(cleaned);
+      if (uniqueNumbers.length >= 2) break;
+    }
+
+    return uniqueNumbers.join(' / ');
+  }
+
   private getEffectiveExpiry(policy: {
     odExpiryDate?: Date | string | null;
     expiryDate?: Date | string | null;
@@ -160,8 +193,8 @@ export class RenewalNoticePdfService {
       {};
 
     const customerName =
-      this.cleanText(proposer.customerName) ||
       this.formatUserFullName(policy.customer) ||
+      this.cleanText(proposer.customerName) ||
       this.formatUserFullName(policy.contact) ||
       this.cleanText(policy.contact?.companyName);
 
@@ -248,6 +281,7 @@ export class RenewalNoticePdfService {
         proposer.pinCode,
     );
     const pincode = rawPincode.replace(/\D/g, '').slice(0, 6);
+    const mobileNumber = this.resolveCustomerMobileNumbers(policy, proposer);
 
     return {
       policyNumber:
@@ -265,6 +299,7 @@ export class RenewalNoticePdfService {
         addressLine2,
         cityAndState,
         pincode,
+        mobileNumber,
       },
     };
   }
@@ -490,6 +525,20 @@ export class RenewalNoticePdfService {
         font: fontBold,
         color: rgb(0.08, 0.14, 0.28),
       });
+    }
+
+    // Customer Mobile Number(s) positioned inside the To box to the right of PIN boxes
+    if (data.postalAddress.mobileNumber) {
+      this.drawFittedText(
+        page,
+        fontBold,
+        `Mob: ${data.postalAddress.mobileNumber}`,
+        1146,
+        421,
+        228,
+        8.2,
+        5.5,
+      );
     }
 
     const pdfBytes = await pdfDoc.save();

@@ -337,15 +337,8 @@ export class UpdateLifeQuotationCaseDto {
   @IsEnum(LifePolicyForm)
   policyForm?: LifePolicyForm;
 
-  @ApiPropertyOptional({ enum: LifeCaseStatus })
-  @IsOptional()
-  @Transform(({ value }) => {
-    if (!value || typeof value !== 'string' || value.trim() === '') return undefined;
-    const clean = value.trim();
-    return Object.values(LifeCaseStatus).includes(clean as any) ? (clean as LifeCaseStatus) : undefined;
-  })
-  @IsEnum(LifeCaseStatus)
-  status?: LifeCaseStatus;
+  // F-12 FIX: Workflow status removed from general-purpose update DTO.
+  // Use dedicated authorized transition endpoints instead.
 
   @ApiPropertyOptional({ enum: ProposerOccupation })
   @IsOptional()

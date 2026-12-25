@@ -5,6 +5,7 @@ import { X, Loader2, ShieldCheck, FileCheck, Car, UserCheck, Sparkles, FileText,
 import { toast } from 'sonner';
 import { apiClient, showApiErrorToast } from '../../../lib/api-client';
 import { usePincodeLookup } from '../../../hooks/usePincodeLookup';
+import { resolveDefaultPolicyDates } from './policyDateUtils';
 
 interface Props {
   isOpen: boolean;
@@ -14,14 +15,11 @@ interface Props {
 }
 
 export function PolicyCompletionDialog({ isOpen, quote, onClose, onSuccess }: Props) {
+  const initialDates = resolveDefaultPolicyDates(quote);
   const [policyNumber, setPolicyNumber] = useState('');
-  const [startDate, setStartDate] = useState(() => new Date().toISOString().split('T')[0]);
-  const [endDate, setEndDate] = useState(() => {
-    const d = new Date();
-    d.setFullYear(d.getFullYear() + 1);
-    d.setDate(d.getDate() - 1);
-    return d.toISOString().split('T')[0];
-  });
+  const [startDate, setStartDate] = useState(() => initialDates.startDate);
+  const [endDate, setEndDate] = useState(() => initialDates.endDate);
+  const hasEditedDatesRef = React.useRef(false);
 
   // Customer & KYC info
   const [customerName, setCustomerName] = useState('');
@@ -93,10 +91,16 @@ export function PolicyCompletionDialog({ isOpen, quote, onClose, onSuccess }: Pr
     if (!isOpen || !quote?.id) return;
     let isMounted = true;
     setFreshQuote(null);
+    hasEditedDatesRef.current = false;
 
     // Helper to safely extract and populate form fields from any quote representation
     const populateFromData = (data: any) => {
       if (!data) return;
+      if (!hasEditedDatesRef.current) {
+        const resolvedDates = resolveDefaultPolicyDates(data);
+        setStartDate(resolvedDates.startDate);
+        setEndDate(resolvedDates.endDate);
+      }
       const vehicleDetails = data.vehicle || data.vehicleDetails || (data.motorMetadata as any)?.vehicleDetails || {};
       const proposer = data.proposerDetails || (data.motorMetadata as any)?.proposerDetails || {};
       const contact = data.contact || {};
@@ -582,6 +586,7 @@ export function PolicyCompletionDialog({ isOpen, quote, onClose, onSuccess }: Pr
                   value={startDate}
                   onChange={(e) => {
                     const val = e.target.value;
+                    hasEditedDatesRef.current = true;
                     setStartDate(val);
                     if (val) {
                       const d = new Date(val);
@@ -601,7 +606,10 @@ export function PolicyCompletionDialog({ isOpen, quote, onClose, onSuccess }: Pr
                   type="date"
                   required
                   value={endDate}
-                  onChange={(e) => setEndDate(e.target.value)}
+                  onChange={(e) => {
+                    hasEditedDatesRef.current = true;
+                    setEndDate(e.target.value);
+                  }}
                   className="w-full px-3 py-2 border rounded-lg text-xs font-semibold bg-background focus:ring-1 focus:ring-primary"
                 />
               </div>

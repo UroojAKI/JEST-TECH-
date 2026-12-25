@@ -22,6 +22,10 @@ describe('PortalController tenant scoping', () => {
       aggregate: jest.fn().mockResolvedValue({ _sum: { amount: 0 } }),
       findMany: jest.fn().mockResolvedValue([]),
     },
+    commission: {
+      aggregate: jest.fn().mockResolvedValue({ _sum: { amount: 0 } }),
+      findMany: jest.fn().mockResolvedValue([]),
+    },
     contact: { findMany: jest.fn().mockResolvedValue([]) },
   };
 
@@ -50,7 +54,8 @@ describe('PortalController tenant scoping', () => {
       companyId,
       companyId,
     ]);
-    expect(prisma.policyPayment.findMany.mock.calls[0][0].where.policy.is.companyId).toBe(companyId);
+    expect(prisma.commission.aggregate.mock.calls[0][0].where.companyId).toBe(companyId);
+    expect(prisma.commission.findMany.mock.calls[0][0].where.companyId).toBe(companyId);
     expect(prisma.quotation.findMany.mock.calls[0][0].where.companyId).toBe(companyId);
   });
 

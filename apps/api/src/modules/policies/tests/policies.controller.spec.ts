@@ -108,8 +108,9 @@ describe('PoliciesController', () => {
           provide: RenewalEngineService,
           useValue: {
             getRenewalKpis: jest.fn().mockResolvedValue({}),
-            getRenewalQueue: jest.fn().mockResolvedValue([]),
+            getRenewalQueue: jest.fn().mockResolvedValue({ data: [], meta: {}, summary: {} }),
             getRenewalPipeline: jest.fn().mockResolvedValue([]),
+            markRenewalLost: jest.fn().mockResolvedValue({ success: true }),
             triggerManualReminder: jest
               .fn()
               .mockResolvedValue({ success: true }),
@@ -237,6 +238,95 @@ describe('PoliciesController', () => {
         mockUser,
       );
       expect(result).toEqual(mockPolicyResponse);
+    });
+
+    it('should delegate GET /policies/renewals/upcoming to canonical RenewalEngineService.getRenewalQueue', async () => {
+      const renewalEngine = (controller as any).renewalEngineService;
+      const queueSpy = jest
+        .spyOn(renewalEngine, 'getRenewalQueue')
+        .mockResolvedValueOnce({ data: [{ id: 'pol-1', customerName: 'Ananya Rao' }], meta: {}, summary: {} });
+
+      const result = await controller.getUpcomingRenewals('7_DAYS', mockUser);
+      expect(queueSpy).toHaveBeenCalledWith(mockUser, { urgency: '7_DAYS', limit: 50 });
+      expect(result).toEqual([{ id: 'pol-1', customerName: 'Ananya Rao' }]);
+    });
+
+    it('should delegate POST /policies/renewals/:id/lost to RenewalEngineService.markRenewalLost', async () => {
+      const renewalEngine = (controller as any).renewalEngineService;
+      const lostSpy = jest
+        .spyOn(renewalEngine, 'markRenewalLost')
+        .mockResolvedValueOnce({ success: true, policyId: 'pol-1' });
+
+      const result = await controller.captureLostReason(
+        'pol-1',
+        { reason: 'Lost To Competitor', competitorName: 'Digit' },
+        mockUser,
+      );
+      expect(lostSpy).toHaveBeenCalledWith(
+        'pol-1',
+        { reason: 'Lost To Competitor', competitorName: 'Digit' },
+        mockUser,
+      );
+      expect(result).toEqual({ success: true, policyId: 'pol-1' });
+    });
+
+    it('should return deduplicated R-23 lifecycle KPIs scoped by reporting period', async () => {
+      const prisma = (controller as any).prisma;
+      const today = new Date();
+      prisma.renewalTask = {
+        findMany: jest
+          .fn()
+          // 1. pendingTasks (PENDING/QUOTED)
+          .mockResolvedValueOnce([
+            { policyId: 'pol-A', dueDate: today },
+            { policyId: 'pol-A', dueDate: today }, // duplicate offset task
+            { policyId: 'pol-B', dueDate: new Date(today.getTime() + 5 * 86400000) },
+          ])
+          // 2. lostTaskRows (CANCELLED)
+          .mockResolvedValueOnce([{ policyId: 'pol-L1' }])
+          // 3. opportunityTaskRows (PENDING/QUOTED distinct)
+          .mockResolvedValueOnce([{ policyId: 'pol-A' }, { policyId: 'pol-B' }]),
+      };
+      prisma.policyRenewal = {
+        findMany: jest.fn().mockResolvedValue([
+          { policyId: 'pol-R1', premiumAmount: 15000 },
+          { policyId: 'pol-R2', premiumAmount: 25000 },
+        ]),
+      };
+      prisma.quotation = {
+        findMany: jest
+          .fn()
+          .mockResolvedValueOnce([
+            { renewalOfPolicyId: 'pol-A' },
+            { renewalOfPolicyId: 'pol-R1' },
+            { renewalOfPolicyId: 'pol-R2' },
+          ])
+          .mockResolvedValueOnce([
+            { renewalOfPolicyId: 'pol-R1' },
+            { renewalOfPolicyId: 'pol-R2' },
+          ]),
+      };
+
+      const kpis = await controller.getRenewalKpis(
+        mockUser,
+        '2026-01-01T00:00:00.000Z',
+        '2026-12-31T23:59:59.000Z',
+      );
+      expect(kpis.dueToday).toBe(1);
+      expect(kpis.in7Days).toBe(2);
+      expect(kpis.renewalOpportunities).toBe(2);
+      expect(kpis.quotationsGenerated).toBe(3);
+      expect(kpis.quotationsAccepted).toBe(2);
+      expect(kpis.policiesRenewed).toBe(2);
+      expect(kpis.policiesLost).toBe(1);
+      expect(kpis.recoveredPremiumAmount).toBe(40000);
+      // Retention rate = 2 renewed / (2 renewed + 1 lost) = 66.7%
+      expect(kpis.retentionRate).toBe(66.7);
+      expect(kpis.conversionPercentage).toBe('66.7%');
+      expect(kpis.reportingPeriod).toEqual({
+        from: '2026-01-01T00:00:00.000Z',
+        to: '2026-12-31T23:59:59.000Z',
+      });
     });
   });
 

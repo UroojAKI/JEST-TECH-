@@ -703,8 +703,8 @@ describe('Wave 6: End-to-End Persona Verification Suite (AGENT, BACK_OFFICE, FIN
         }),
       );
 
-      // Assert side-effects: 5 Renewal Jobs (45, 30, 15, 7, 0)
-      expect(prisma.renewalJob.upsert).toHaveBeenCalledTimes(5);
+      // Assert side-effects: 6 canonical Renewal Jobs (45, 30, 15, 7, 0, -1)
+      expect(prisma.renewalJob.upsert).toHaveBeenCalledTimes(6);
 
       // Assert side-effects: Outbox event policy.issued
       expect(prisma.outboxEvent.upsert).toHaveBeenCalledWith(

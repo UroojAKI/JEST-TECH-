@@ -173,4 +173,45 @@ describe('PolicyCompletionDialog new vs existing vehicle fields', () => {
     });
     expect(apiClient.post).not.toHaveBeenCalled();
   });
+
+  it('defaults renewal startDate to day after active expiring policy instead of today', async () => {
+    const futureExpiry = new Date();
+    futureExpiry.setUTCDate(futureExpiry.getUTCDate() + 10);
+    const futureExpiryYmd = futureExpiry.toISOString().split('T')[0];
+
+    const expectedStartDt = new Date(futureExpiry);
+    expectedStartDt.setUTCDate(expectedStartDt.getUTCDate() + 1);
+    const expectedStartYmd = expectedStartDt.toISOString().split('T')[0];
+
+    const renewalQuote = {
+      ...baseQuote,
+      registrationNumber: 'KA22AB9999',
+      renewalOfPolicyId: 'pol-prev-1',
+      motorMetadata: {
+        vehicleDetails: { vehicleStatus: 'EXISTING' },
+        previousPolicyDetails: { policyExpiryDate: futureExpiryYmd },
+      },
+      calculationSnapshot: {
+        inputs: { vehicleStatus: 'EXISTING', previousPolicyExpiryDate: futureExpiryYmd },
+      },
+    };
+
+    (apiClient.get as any).mockImplementation((url: string) => {
+      if (url.startsWith('/pos-partners/eligible')) {
+        return Promise.resolve({
+          data: [{ id: 'pos-1', posCode: 'POS-1', name: 'Partner 1', partnerType: 'POSP', insurerMappings: [] }],
+        });
+      }
+      return Promise.resolve({ data: renewalQuote });
+    });
+
+    const { container } = render(
+      <PolicyCompletionDialog isOpen quote={renewalQuote} onClose={vi.fn()} onSuccess={vi.fn()} />,
+    );
+
+    const dateInputs = container.querySelectorAll('input[type="date"]');
+    await waitFor(() => {
+      expect((dateInputs[0] as HTMLInputElement).value).toBe(expectedStartYmd);
+    });
+  });
 });

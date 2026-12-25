@@ -382,6 +382,7 @@ describe('LifeQuotationCaseService', () => {
         id: 'quote-1',
         lifeCaseId: 'case-1',
         companyId: 'company-1',
+        status: 'APPROVED',
       };
 
       const txMock = {

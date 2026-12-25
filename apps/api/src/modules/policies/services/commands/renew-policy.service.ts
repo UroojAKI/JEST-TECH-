@@ -37,7 +37,10 @@ export class RenewPolicyService {
           deletedAt: null,
           ...(actor?.role === 'AGENT' ? { createdById: actor.id || actor.userId } : {}),
         },
-        include: { quotation: true },
+        include: {
+          quotation: true,
+          claims: { where: { status: { not: 'REJECTED' } }, select: { id: true } },
+        },
       });
       if (!existing)
         throw new NotFoundException(
@@ -94,8 +97,12 @@ export class RenewPolicyService {
         Number(authoritativePremium),
       );
 
+      const hasClaims = Array.isArray((existing as any).claims) && (existing as any).claims.length > 0;
+      const isTpOnly = String(existing.policyType || existing.quotation?.policyType || '').toUpperCase().includes('THIRD_PARTY');
       let nextNcb = 0;
       if (
+        !hasClaims &&
+        !isTpOnly &&
         existing.quotation &&
         typeof existing.quotation.ncbPercentage === 'number'
       ) {

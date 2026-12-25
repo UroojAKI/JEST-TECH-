@@ -22,6 +22,10 @@ import { ActorContext } from '../../../common/interfaces/actor-context.interface
 import { ResourceAuthorizationService } from '../../../common/services/resource-authorization.service';
 import { NumberingEngineService } from '../../administration/services/numbering-engine/numbering-engine.service';
 import { MotorPolicyDateService } from './motor-policy-date.service';
+import {
+  CANONICAL_RENEWAL_TASK_OFFSET_DAYS,
+  resolveRenewalConfiguration,
+} from '../../policies/utils/renewal-record-resolver';
 
 @Injectable()
 export class MotorPolicyIssuanceService {
@@ -955,13 +959,14 @@ export class MotorPolicyIssuanceService {
         },
       });
 
-      // Predecessor Policy Lifecycle: Transition predecessor policy to RENEWED upon issuance of renewal
+      // Predecessor Policy Lifecycle (R-19): Transition predecessor policy to RENEWED,
+      // record canonical PolicyRenewal history, and close renewal tasks in one transaction.
       const predecessorPolicyId =
         quote.renewalOfPolicyId || policy.renewedFromPolicyId || matchedRenewalPredecessorId;
       if (predecessorPolicyId && typeof tx.policy?.update === 'function') {
         const predecessor = await tx.policy.findUnique({
           where: { id: predecessorPolicyId },
-          select: { id: true, policyNumber: true, status: true },
+          select: { id: true, policyNumber: true, status: true, expiryDate: true, odExpiryDate: true },
         });
         if (predecessor) {
           await tx.policy.update({
@@ -971,6 +976,26 @@ export class MotorPolicyIssuanceService {
               updatedById: actorId,
             },
           });
+
+          if (typeof tx.policyRenewal?.create === 'function') {
+            const latestRenewal =
+              typeof tx.policyRenewal.findFirst === 'function'
+                ? await tx.policyRenewal.findFirst({
+                    where: { policyId: predecessorPolicyId },
+                    orderBy: { renewalNumber: 'desc' },
+                    select: { renewalNumber: true },
+                  })
+                : null;
+            await tx.policyRenewal.create({
+              data: {
+                policyId: predecessorPolicyId,
+                renewalNumber: (latestRenewal?.renewalNumber ?? 0) + 1,
+                previousExpiry: predecessor.odExpiryDate || predecessor.expiryDate || startDate,
+                newExpiry: effectiveExpiry,
+                premiumAmount: quote.totalPremium,
+              },
+            });
+          }
 
           if (typeof tx.policyHistory?.create === 'function') {
             await tx.policyHistory.create({
@@ -1029,8 +1054,12 @@ export class MotorPolicyIssuanceService {
         });
       }
 
-      // ─── Durable Renewal Scheduling (Offsets: 45, 30, 15, 7, 0 days) ──────
-      const renewalOffsets = [45, 30, 15, 7, 0];
+      // ─── Durable Renewal Scheduling (R-08/R-09: driven by per-product RenewalConfiguration) ──────
+      const renewalConfig = await resolveRenewalConfiguration(tx, {
+        ...policy,
+        quotation: quote,
+      });
+      const renewalOffsets = renewalConfig.reminderOffsets;
       const renewalCycle = effectiveExpiry.getFullYear();
 
       for (const offset of renewalOffsets) {
@@ -1076,26 +1105,26 @@ export class MotorPolicyIssuanceService {
         renewalAgentUserId = actorId;
       }
 
-      const renewalDueDate = new Date(effectiveExpiry);
-      renewalDueDate.setDate(renewalDueDate.getDate() - 30);
+      // R-06 FIX: RenewalTask.dueDate is strictly the agentFollowUpDeadline (== effective policy expiry).
+      // Reminder dispatch dates (effectiveExpiry - offsetDays) live strictly on RenewalJob.scheduledFor.
       if (typeof tx.renewalTask?.upsert === 'function') {
         await tx.renewalTask.upsert({
           where: {
             policyId_offsetDays: {
               policyId: policy.id,
-              offsetDays: 30,
+              offsetDays: CANONICAL_RENEWAL_TASK_OFFSET_DAYS,
             },
           },
           create: {
             policyId: policy.id,
             agentId: renewalAgentUserId,
-            dueDate: renewalDueDate,
-            offsetDays: 30,
+            dueDate: effectiveExpiry,
+            offsetDays: CANONICAL_RENEWAL_TASK_OFFSET_DAYS,
             status: 'PENDING',
             priority: 'MEDIUM' as any,
           },
           update: {
-            dueDate: renewalDueDate,
+            dueDate: effectiveExpiry,
             agentId: renewalAgentUserId,
           },
         });

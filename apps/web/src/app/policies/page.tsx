@@ -140,6 +140,9 @@ export default function PolicyRegisterPage() {
 
   const getProposerName = (pol: any) => {
     if (!pol) return '—';
+    const rawCustomer = pol.customer
+      ? `${pol.customer.firstName || ''} ${pol.customer.lastName || ''}`.trim()
+      : null;
     const rawProposer =
       pol.proposerDetails?.customerName ||
       pol.motorMetadata?.proposerDetails?.customerName ||
@@ -149,14 +152,12 @@ export default function PolicyRegisterPage() {
       : null;
 
     return (
+      rawCustomer ||
+      pol.customerName ||
       cleanProposer ||
       pol.contactName ||
-      pol.customerName ||
       (pol.contact
         ? `${pol.contact.firstName || ''} ${pol.contact.lastName || ''}`.trim()
-        : null) ||
-      (pol.customer
-        ? `${pol.customer.firstName || ''} ${pol.customer.lastName || ''}`.trim()
         : null) ||
       '—'
     );
@@ -230,28 +231,7 @@ export default function PolicyRegisterPage() {
     {
       id: 'contactName',
       header: 'Policy Holder',
-      accessorFn: (row: any) => {
-        const rawProposer =
-          row.proposerDetails?.customerName ||
-          row.motorMetadata?.proposerDetails?.customerName ||
-          row.quotation?.motorMetadata?.proposerDetails?.customerName;
-        const cleanProposer = rawProposer
-          ? String(rawProposer).replace(/\u00a0/g, ' ').trim()
-          : null;
-
-        return (
-          cleanProposer ||
-          row.contactName ||
-          row.customerName ||
-          (row.contact
-            ? `${row.contact.firstName || ''} ${row.contact.lastName || ''}`.trim()
-            : null) ||
-          (row.customer
-            ? `${row.customer.firstName || ''} ${row.customer.lastName || ''}`.trim()
-            : null) ||
-          '—'
-        );
-      },
+      accessorFn: (row: any) => getProposerName(row),
       cell: ({ row }: any) => {
         const name = getProposerName(row.original);
         return <span className="font-semibold">{name}</span>;

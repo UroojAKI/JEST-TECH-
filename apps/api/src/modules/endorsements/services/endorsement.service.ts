@@ -577,6 +577,45 @@ export class EndorsementService {
       );
     }
 
+    // Verify supplied documentId exists, is active, belongs to the same tenant,
+    // and (for AGENT actors) was uploaded by the acting agent.
+    const doc = await this.prisma.document.findUnique({
+      where: { id: documentId },
+      include: {
+        uploadedBy: {
+          select: {
+            id: true,
+            companyId: true,
+            branch: {
+              select: {
+                zone: {
+                  select: {
+                    region: { select: { company: { select: { id: true } } } },
+                  },
+                },
+              },
+            },
+          },
+        },
+      },
+    });
+    if (!doc || (doc as any).deletedAt || (doc as any).status === 'DELETED') {
+      throw new NotFoundException('Document not found');
+    }
+    const docCompanyId =
+      doc.uploadedBy?.companyId ||
+      doc.uploadedBy?.branch?.zone?.region?.company?.id;
+    if (!docCompanyId || (actorCompanyId && docCompanyId !== actorCompanyId)) {
+      throw new ForbiddenException('Document belongs to another organization');
+    }
+    const actorRole = actor?.role || actor?.user?.role;
+    const actorId = actor?.id || actor?.userId || actor?.user?.id;
+    if (actorRole === 'AGENT' && actorId && doc.uploadedById !== actorId) {
+      throw new ForbiddenException(
+        'You do not have permission to attach this document',
+      );
+    }
+
     return this.prisma.endorsementDocument.create({
       data: {
         endorsementId,
@@ -782,15 +821,47 @@ export class EndorsementService {
       );
     }
 
+    // END-02 FIX: Reject only from active reviewable states with atomic conditional transition.
+    const rejectableStatuses: EndorsementStatus[] = [
+      EndorsementStatus.REQUESTED,
+      EndorsementStatus.UNDER_REVIEW,
+    ];
+    if (!rejectableStatuses.includes(end.status)) {
+      throw new BadRequestException(
+        `Cannot reject an endorsement in status '${end.status}'. Only REQUESTED or UNDER_REVIEW endorsements can be rejected.`,
+      );
+    }
+
     return this.prisma.$transaction(async (tx) => {
-      const updated = await tx.endorsement.update({
-        where: { id },
-        data: {
-          status: EndorsementStatus.REJECTED,
-          rejectionReason: reason || 'Endorsement rejected by reviewer.',
-          approvedById: reviewerId,
-        },
-      });
+      if (typeof tx.endorsement.updateMany === 'function') {
+        const claim = await tx.endorsement.updateMany({
+          where: {
+            id,
+            status: { in: rejectableStatuses },
+          },
+          data: {
+            status: EndorsementStatus.REJECTED,
+            rejectionReason: reason || 'Endorsement rejected by reviewer.',
+            approvedById: reviewerId,
+          },
+        });
+        if (claim.count !== 1) {
+          throw new BadRequestException(
+            'Endorsement status changed concurrently and can no longer be rejected.',
+          );
+        }
+      }
+      const updated =
+        typeof tx.endorsement.updateMany === 'function'
+          ? await tx.endorsement.findUnique({ where: { id } })
+          : await tx.endorsement.update({
+              where: { id },
+              data: {
+                status: EndorsementStatus.REJECTED,
+                rejectionReason: reason || 'Endorsement rejected by reviewer.',
+                approvedById: reviewerId,
+              },
+            });
 
       await tx.endorsementHistory.create({
         data: {

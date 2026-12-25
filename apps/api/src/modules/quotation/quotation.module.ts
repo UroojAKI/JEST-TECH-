@@ -35,9 +35,10 @@ import { AuthModule } from '../auth/auth.module';
 import { CreateMotorQuotationCommand } from './services/commands/create-motor-quotation.command';
 import { AgentsModule } from '../agents/agents.module';
 import { CrmIdentityModule } from '../crm-identity/crm-identity.module';
+import { DocumentsModule } from '../documents/documents.module';
 
 @Module({
-  imports: [ContactsModule, AccountsModule, MotorModule, AdministrationModule, AuthModule, AgentsModule, CrmIdentityModule],
+  imports: [ContactsModule, AccountsModule, MotorModule, AdministrationModule, AuthModule, AgentsModule, CrmIdentityModule, DocumentsModule],
   controllers: [QuotationController],
   providers: [
     QuotationRepository,

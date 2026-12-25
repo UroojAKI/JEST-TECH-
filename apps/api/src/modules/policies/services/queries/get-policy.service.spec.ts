@@ -1,4 +1,5 @@
 import { GetPolicyService } from './get-policy.service';
+import { PolicyMapper } from '../../mappers/policy.mapper';
 
 describe('GetPolicyService', () => {
   let service: GetPolicyService;
@@ -83,5 +84,58 @@ describe('GetPolicyService', () => {
       { page: 1, limit: 20, search: '   ' },
       { companyId: 'org-1', deletedAt: null },
     );
+  });
+
+  it('prefers live Customer name over stale motorMetadata proposerDetails snapshot while preserving shared-contact proposer fallback', () => {
+    const mapped = PolicyMapper.toResponse({
+      id: 'pol-kuber',
+      policyNumber: 'KUBER-POL',
+      status: 'ACTIVE',
+      premiumAmount: 10000,
+      customer: {
+        id: 'cust-1',
+        firstName: 'Kuber',
+        lastName: 'Dash',
+        mobile: '9876543210',
+        email: 'kuber@example.com',
+      },
+      contact: {
+        id: 'cont-1',
+        firstName: 'Test',
+        lastName: 'bike',
+        phone: '9000000000',
+      },
+      motorMetadata: {
+        proposerDetails: {
+          customerName: 'Test bike',
+          mobileNumber: '9000000000',
+        },
+      },
+    } as any);
+
+    expect(mapped.customerName).toBe('Kuber Dash');
+    expect(mapped.contactName).toBe('Kuber Dash');
+    expect(mapped.contactPhone).toBe('9876543210');
+
+    const sharedContactPolicy = PolicyMapper.toResponse({
+      id: 'pol-family',
+      policyNumber: 'FAM-POL',
+      status: 'ACTIVE',
+      premiumAmount: 8000,
+      customer: null,
+      contact: {
+        id: 'cont-shared',
+        firstName: 'Primary',
+        lastName: 'Holder',
+      },
+      motorMetadata: {
+        proposerDetails: {
+          customerName: 'Family Member',
+        },
+      },
+    } as any);
+
+    expect(sharedContactPolicy.contactName).toBe('Family Member');
+    expect(sharedContactPolicy.customerName).toBe('Family Member');
   });
 });

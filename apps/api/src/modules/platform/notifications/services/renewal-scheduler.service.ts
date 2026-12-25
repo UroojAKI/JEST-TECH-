@@ -8,6 +8,10 @@ import {
   RenewalTaskStatus,
   RoleType,
 } from '@prisma/client';
+import {
+  resolveRenewalConfiguration,
+  resolveRenewalDates,
+} from '../../../policies/utils/renewal-record-resolver';
 
 @Injectable()
 export class RenewalScheduler {
@@ -31,24 +35,22 @@ export class RenewalScheduler {
   }
 
   async runRenewalScheduler() {
-    const config = await this.prisma.renewalConfiguration.findFirst({
-      where: { isActive: true },
-      orderBy: { createdAt: 'asc' },
-    });
-    const lookAheadDays = config?.lookAheadDays ?? 60;
-    const reminderOffsets: number[] = (config?.reminderOffsets as number[]) ?? [
-      45, 30, 15, 7, 0, -1,
-    ];
+    const baseConfig = await resolveRenewalConfiguration(this.prisma);
+    const lookAheadDays = baseConfig.lookAheadDays;
 
     const now = new Date();
     const lookAheadDate = new Date(now);
     lookAheadDate.setDate(lookAheadDate.getDate() + lookAheadDays);
 
-    // Catch-up query: get ALL active policies expiring within the window
+    // Catch-up query: get ALL active policies expiring within the window across coverage components
     const policies = await this.prisma.policy.findMany({
       where: {
         status: PolicyStatus.ACTIVE,
-        expiryDate: { gte: now, lte: lookAheadDate },
+        OR: [
+          { expiryDate: { gte: now, lte: lookAheadDate } },
+          { odExpiryDate: { gte: now, lte: lookAheadDate } },
+          { tpExpiryDate: { gte: now, lte: lookAheadDate } },
+        ],
         deletedAt: null,
       },
       include: { contact: true },
@@ -56,9 +58,12 @@ export class RenewalScheduler {
 
     let tasksCreated = 0;
     for (const policy of policies) {
+      const policyConfig = await resolveRenewalConfiguration(this.prisma, policy);
+      const reminderOffsets = policyConfig.reminderOffsets;
       for (const offset of reminderOffsets) {
-        const dueDate = new Date(policy.expiryDate);
-        dueDate.setDate(dueDate.getDate() - offset);
+        // R-05/R-06 FIX: Use canonical expiry resolver; RenewalTask.dueDate is strictly
+        // the agentFollowUpDeadline (== effective policy expiry), NOT expiry - offset.
+        const dates = resolveRenewalDates(policy, offset);
 
         // Deterministic unique check on [policyId, offsetDays]
         const existing = await this.prisma.renewalTask.findUnique({
@@ -79,7 +84,7 @@ export class RenewalScheduler {
             data: {
               policyId: policy.id,
               agentId,
-              dueDate,
+              dueDate: dates.agentFollowUpDeadline,
               offsetDays: offset,
               status: RenewalTaskStatus.PENDING,
               priority:

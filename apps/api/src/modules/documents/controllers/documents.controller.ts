@@ -12,6 +12,7 @@ import {
   Ip,
   HttpStatus,
   BadRequestException,
+  PayloadTooLargeException,
   ParseUUIDPipe,
   Query,
 } from '@nestjs/common';
@@ -26,11 +27,14 @@ import { RolesGuard } from '../../auth/guards/roles.guard';
 import { Roles } from '../../auth/decorators/roles.decorator';
 import { RoleType } from '@prisma/client';
 import { DocumentService } from '../services/document.service';
+import { validateFileSignature } from '../storage/file-signature.util';
 import {
   DocumentVerificationService,
   VerifyDocumentDto,
 } from '../services/document-verification.service';
 import type { Response } from 'express';
+
+const MAX_DOWNLOAD_BYTES = 25 * 1024 * 1024; // 25 MB memory safety cap (F-09)
 
 const ALLOWED_MIME_TYPES = [
   'application/pdf',
@@ -90,6 +94,7 @@ export class DocumentsController {
     @Ip() ipAddress: string,
   ) {
     if (!file) throw new BadRequestException('No file provided');
+    validateFileSignature(file.buffer, file.mimetype);
     const validEntityTypes = [
       'ACCOUNT',
       'LEAD',
@@ -140,6 +145,8 @@ export class DocumentsController {
     @CurrentUser() user: RequestUser,
     @Ip() ipAddress: string,
   ) {
+    if (!file) throw new BadRequestException('No file provided');
+    validateFileSignature(file.buffer, file.mimetype);
     return this.documentService.replaceDocument(
       id,
       file,
@@ -216,11 +223,20 @@ export class DocumentsController {
   ) {
     const { fileBuffer, originalFileName, mimeType } =
       await this.documentService.downloadDocument(id, user.id, ipAddress, user);
+    // F-09 FIX: Bound buffered downloads and prevent MIME sniffing / shared caching.
+    if (fileBuffer.length > MAX_DOWNLOAD_BYTES) {
+      throw new PayloadTooLargeException(
+        `Document exceeds maximum inline download size (${MAX_DOWNLOAD_BYTES} bytes).`,
+      );
+    }
     const safe = path
       .basename(originalFileName)
       .replace(/[^\w\s.\-]/g, '_')
       .substring(0, 255);
     res.setHeader('Content-Type', mimeType);
+    res.setHeader('Content-Length', String(fileBuffer.length));
+    res.setHeader('X-Content-Type-Options', 'nosniff');
+    res.setHeader('Cache-Control', 'private, no-store');
     res.setHeader('Content-Disposition', `attachment; filename="${safe}"`);
     res.status(HttpStatus.OK).send(fileBuffer);
   }

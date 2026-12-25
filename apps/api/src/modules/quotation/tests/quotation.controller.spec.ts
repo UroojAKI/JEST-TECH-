@@ -59,8 +59,16 @@ describe('QuotationController', () => {
     leadId: null,
     contactId: 'contact-123',
     accountId: null,
-    insurerName: 'Partner Insurer',
+    insurerId: 'insurer-1',
+    insurerName: 'HDFC ERGO General Insurance',
     productType: 'MOTOR',
+    motorMetadata: {
+      customerAcceptance: {
+        evidenceMethod: 'EMAIL',
+        evidenceReference: 'MSG-12345',
+        timestamp: new Date().toISOString(),
+      },
+    },
     sumInsured: 500000,
     basePremium: 10000,
     gstAmount: 1800,
@@ -152,7 +160,7 @@ describe('QuotationController', () => {
           provide: PrismaService,
           useValue: {
             insurer: {
-              findFirst: jest.fn().mockResolvedValue({ id: 'insurer-1' }),
+              findFirst: jest.fn().mockResolvedValue({ id: 'insurer-1', isActive: true }),
             },
             motorQuotationCase: {
               updateMany: jest.fn().mockResolvedValue({ count: 1 }),

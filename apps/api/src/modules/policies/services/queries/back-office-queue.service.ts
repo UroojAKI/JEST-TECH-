@@ -17,6 +17,7 @@ import {
 } from '@prisma/client';
 import { ActorContext } from '../../../../common/interfaces/actor-context.interface';
 import { HealthDocumentRuleService } from '../../../health-insurance/services/health-document-rule.service';
+import { getRequiredLifeDocumentTypes } from '../../../life-insurance/services/life-quotation-document.service';
 import { EncryptionUtil } from '../../../../common/utils/encryption.util';
 
 export interface GateStatus {
@@ -197,7 +198,7 @@ export class BackOfficeQueueService {
         params = maybeParams;
       } else {
         params = actorOrParams as
-          | { search?: string; status?: string; quotationId?: string }
+          | { search?: string; status?: string; quotationId?: string; page?: number; limit?: number; productType?: 'MOTOR' | 'HEALTH' | 'LIFE' }
           | undefined;
       }
 
@@ -236,8 +237,14 @@ export class BackOfficeQueueService {
         throw new BadRequestException('Company context is required to access the Back Office queue');
       }
 
+      // Fail closed when an authenticated non-platform actor has no tenant.
+      if (actor && !isPlatformOrCompanyAdmin && !actor.companyId) {
+        throw new BadRequestException('Company context is required to access the Back Office queue');
+      }
+
       const tenantFilter: Prisma.QuotationWhereInput = {
         ...(actor?.companyId ? { companyId: actor.companyId } : {}),
+        // Keep branch scope in AND so the queue's status OR cannot overwrite it.
         ...(!isPlatformOrCompanyAdmin && !isBackOffice && actor?.branchId
           ? {
               AND: [{
@@ -276,137 +283,139 @@ export class BackOfficeQueueService {
               }),
       };
 
+      // Do not fall back to a broader, branch-unscoped query when the primary
+      // query fails. A degraded response must never expose records outside the
+      // actor's exact tenant/branch filter or silently omit gate relations.
       const quotations: any[] = await this.prisma.quotation.findMany({
-          where,
-
-          include: {
-            contact: {
-              include: {
-                customer: {
-                  select: {
-                    id: true,
-                    addressLine1: true,
-                    addressLine2: true,
-                    city: true,
-                    state: true,
-                    pincode: true,
-                  },
+        where,
+        include: {
+          contact: {
+            include: {
+              customer: {
+                select: {
+                  id: true,
+                  addressLine1: true,
+                  addressLine2: true,
+                  city: true,
+                  state: true,
+                  pincode: true,
                 },
-              },
-            },
-            account: true,
-            vehicle: true,
-            case: { select: { id: true, caseCode: true, status: true, customerSnapshot: true } },
-            proposal: { select: { id: true, status: true, proposalNumber: true } },
-            addons: true,
-            discounts: true,
-            createdBy: {
-              select: {
-                id: true,
-                firstName: true,
-                lastName: true,
-                email: true,
-                collectContacts: true,
-              },
-            },
-            agent: {
-              select: {
-                id: true,
-                agentCode: true,
-                externalCodes: {
-                  where: { status: 'ACTIVE', verificationStatus: 'VERIFIED' },
-                  orderBy: [{ isPrimary: 'desc' }, { codeSystem: 'asc' }],
-                  select: { externalCode: true, codeSystem: true },
-                },
-                user: {
-                  select: {
-                    id: true,
-                    employeeCode: true,
-                    firstName: true,
-                    lastName: true,
-                    email: true,
-                    collectContacts: true,
-                  },
-                },
-              },
-            },
-            agentExternalCode: {
-              select: {
-                externalCode: true,
-                codeSystem: true,
-              },
-            },
-            policy: true,
-            motorInspection: true,
-            motorPaymentRecord: true,
-            motorDocuments: {
-              include: {
-                document: {
-                  select: {
-                    id: true,
-                    name: true,
-                    originalFileName: true,
-                    storageKey: true,
-                    size: true,
-                  },
-                },
-              },
-            },
-            healthDocuments: true,
-            healthCase: {
-              include: {
-                documents: true,
-                members: true,
-                agent: {
-                  select: {
-                    id: true,
-                    agentCode: true,
-                    user: {
-                      select: {
-                        id: true,
-                        employeeCode: true,
-                        firstName: true,
-                        lastName: true,
-                        collectContacts: true,
-                      },
-                    },
-                  },
-                },
-              },
-            },
-            lifeDocuments: true,
-            lifeCase: {
-              include: {
-                documents: true,
-                agent: {
-                  select: {
-                    id: true,
-                    agentCode: true,
-                    user: {
-                      select: {
-                        id: true,
-                        employeeCode: true,
-                        firstName: true,
-                        lastName: true,
-                        collectContacts: true,
-                      },
-                    },
-                  },
-                },
-                contact: {
-                  include: {
-                    customer: true,
-                  },
-                },
-              },
-            },
-            motorPreviousPolicy: {
-              include: {
-                ruleEvaluation: true,
               },
             },
           },
-          orderBy: { createdAt: 'desc' },
+          account: true,
+          vehicle: true,
+          case: { select: { id: true, caseCode: true, status: true, customerSnapshot: true } },
+          proposal: { select: { id: true, status: true, proposalNumber: true } },
+          addons: true,
+          discounts: true,
+          createdBy: {
+            select: {
+              id: true,
+              firstName: true,
+              lastName: true,
+              email: true,
+              collectContacts: true,
+            },
+          },
+          agent: {
+            select: {
+              id: true,
+              agentCode: true,
+              externalCodes: {
+                where: { status: 'ACTIVE', verificationStatus: 'VERIFIED' },
+                orderBy: [{ isPrimary: 'desc' }, { codeSystem: 'asc' }],
+                select: { externalCode: true, codeSystem: true },
+              },
+              user: {
+                select: {
+                  id: true,
+                  employeeCode: true,
+                  firstName: true,
+                  lastName: true,
+                  email: true,
+                  collectContacts: true,
+                },
+              },
+            },
+          },
+          agentExternalCode: {
+            select: {
+              externalCode: true,
+              codeSystem: true,
+            },
+          },
+          policy: true,
+          motorInspection: true,
+          motorPaymentRecord: true,
+          motorDocuments: {
+            include: {
+              document: {
+                select: {
+                  id: true,
+                  name: true,
+                  originalFileName: true,
+                  storageKey: true,
+                  size: true,
+                },
+              },
+            },
+          },
+          healthDocuments: true,
+          healthCase: {
+            include: {
+              documents: true,
+              members: true,
+              agent: {
+                select: {
+                  id: true,
+                  agentCode: true,
+                  user: {
+                    select: {
+                      id: true,
+                      employeeCode: true,
+                      firstName: true,
+                      lastName: true,
+                      collectContacts: true,
+                    },
+                  },
+                },
+              },
+            },
+          },
+          lifeDocuments: true,
+          lifeCase: {
+            include: {
+              documents: true,
+              agent: {
+                select: {
+                  id: true,
+                  agentCode: true,
+                  user: {
+                    select: {
+                      id: true,
+                      employeeCode: true,
+                      firstName: true,
+                      lastName: true,
+                      collectContacts: true,
+                    },
+                  },
+                },
+              },
+              contact: {
+                include: {
+                  customer: true,
+                },
+              },
+            },
+          },
+          motorPreviousPolicy: {
+            include: {
+              ruleEvaluation: true,
+            },
+          },
+        },
+        orderBy: { createdAt: 'desc' },
       });
 
       // Optimize: batch-fetch all related documents in a single roundtrip rather than N+1 queries
@@ -432,11 +441,11 @@ export class BackOfficeQueueService {
 
       const now = Date.now();
       const items: BackOfficeQueueItem[] = [];
-
       let issuedCount = 0;
 
       for (const q of quotations) {
-        // Track issued policies; only include them when explicitly querying status=ISSUED
+        // Exclude issued policies from pending work, but keep the issued
+        // metric aligned with the active search and product filter.
         if (q.policy) {
           const searchTerm = String(params?.search || '').toLowerCase().trim();
           const healthSnap = (q.healthCase as any)?.customerSnapshot;
@@ -756,13 +765,31 @@ export class BackOfficeQueueService {
               ? ['Health document requirements could not be evaluated']
               : [];
 
-        // Supporting documents do not block policy issuance.
-        // Only the Official Policy Schedule Document (PDF) is strictly compulsory at issuance execution.
+        // F-13 FIX: Enforce the authoritative Life document checklist at issuance using
+        // the exact same rule evaluator as LifeQuotationDocumentService.evaluateChecklist().
+        const lifeCase = (q as any).lifeCase;
+        const missingOrUnverifiedLifeDocuments = isLife
+          ? lifeCase
+            ? getRequiredLifeDocumentTypes(lifeCase).filter(
+                (reqType) =>
+                  !rawLifeDocsPre.some(
+                    (doc: any) =>
+                      doc.documentType === reqType &&
+                      doc.verificationStatus === DocumentVerificationStatus.VERIFIED,
+                  ),
+              )
+            : ['Life document requirements could not be evaluated']
+          : [];
+
+        // Supporting documents do not block policy issuance for non-Life lines unless rejected/inspection required.
         documentsPassed = true;
         documentsDetail = 'Supporting documents verified or optional';
         if (isLife && rejectedLifeDocs.length > 0) {
           documentsPassed = false;
           documentsDetail = `${rejectedLifeDocs.length} life document(s) rejected underwriter verification (re-upload required)`;
+        } else if (isLife && missingOrUnverifiedLifeDocuments.length > 0) {
+          documentsPassed = false;
+          documentsDetail = `Mandatory life documents missing or unverified: ${missingOrUnverifiedLifeDocuments.join(', ')}`;
         } else if (missingRequiredHealthDocuments.length > 0) {
           documentsDetail = `Supporting health docs optional: ${missingRequiredHealthDocuments.join(', ')}`;
         } else if (unverified.length > 0) {
@@ -924,7 +951,8 @@ export class BackOfficeQueueService {
             undefined,
           salesAgentName,
           productType: isHealth ? 'HEALTH' : isLife ? 'LIFE' : (q.productType || 'MOTOR'),
-          insurerName: q.policy?.insurerNameSnapshot || q.insurerName?.trim() || 'Insurer not recorded',
+          insurerName:
+            q.policy?.insurerNameSnapshot || q.insurerName?.trim() || 'Insurer not recorded',
           totalPremium: payableAmt,
           paymentAmount: paidAmt,
           paymentReference: payment?.referenceNumber || undefined,
@@ -973,6 +1001,7 @@ export class BackOfficeQueueService {
             item.vehicleDetails?.registrationNumber,
             item.vehicleDetails?.makeModel,
             item.issuedPolicy?.policyNumber,
+            item.gates?.vehicle?.detail,
           ];
           const matches = searchableFields.some(
             (val) => val && String(val).toLowerCase().includes(query),
@@ -992,6 +1021,8 @@ export class BackOfficeQueueService {
         items.push(item);
       }
 
+      // Summary metrics are derived from the same fully filtered population
+      // shown by the queue, before pagination is applied.
       const readyCount = items.filter((item) => item.allGatesPassed).length;
       const blockedCount = items.length - readyCount;
       const page = Math.max(1, Math.floor(Number(params?.page) || 1));
