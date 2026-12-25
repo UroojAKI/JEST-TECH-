@@ -171,6 +171,28 @@ export class ClaimRepository {
     });
   }
 
+  /**
+   * Conditional atomic claim update guarded against terminal/committed status races (F-06).
+   */
+  async updateIfNotInStatuses(
+    id: string,
+    forbiddenStatuses: ClaimStatus[],
+    data: Prisma.ClaimUncheckedUpdateManyInput,
+    companyId?: string,
+  ): Promise<ClaimWithRelations | null> {
+    const result = await this.prisma.claim.updateMany({
+      where: {
+        id,
+        deletedAt: null,
+        ...(companyId ? { companyId } : {}),
+        status: { notIn: forbiddenStatuses },
+      },
+      data,
+    });
+    if (result.count !== 1) return null;
+    return this.findById(id, companyId);
+  }
+
   async addDocument(
     data: Prisma.ClaimDocumentCreateInput,
   ): Promise<ClaimDocument> {

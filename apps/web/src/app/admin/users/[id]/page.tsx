@@ -1931,6 +1931,7 @@ function PhoneEditor({ userId, phone, canEdit = true, onSaved }: { userId: strin
           {canEdit && (
             <button
               type="button"
+              title="Edit Mobile Number"
               onClick={() => {
                 setValue(phone);
                 setEditing(true);
@@ -1978,6 +1979,7 @@ function PhoneEditor({ userId, phone, canEdit = true, onSaved }: { userId: strin
         </button>
         <button
           type="submit"
+          title="Save Mobile Number"
           disabled={save.isPending}
           className="px-3 py-1 rounded-md bg-primary text-primary-foreground text-xs font-semibold disabled:opacity-50"
         >

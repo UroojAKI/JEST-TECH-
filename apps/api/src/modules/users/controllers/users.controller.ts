@@ -28,6 +28,7 @@ import { UpdateUserDto } from '../dto/update-user.dto';
 import { ChangePasswordDto } from '../dto/change-password.dto';
 import { UpdateUserStatusDto } from '../dto/update-user-status.dto';
 import { AdminResetPasswordDto } from '../dto/admin-reset-password.dto';
+import { UpdateUserPermissionsDto } from '../dto/update-user-permissions.dto';
 import { UsersService } from '../services/users.service';
 import { InviteUserDto } from '../dto/invite-user.dto';
 
@@ -233,7 +234,7 @@ export class UsersController {
   @ApiOperation({ summary: 'Update individual permission overrides for a user' })
   updateUserPermissions(
     @Param('id', ParseUUIDPipe) id: string,
-    @Body() dto: { granted?: string[]; revoked?: string[]; scopes?: Record<string, string> },
+    @Body() dto: UpdateUserPermissionsDto,
     @CurrentUser() actor: RequestUser,
   ) {
     return this.usersService.updateUserPermissions(id, dto, actor);

@@ -82,6 +82,17 @@ export class LifeQuotationCaseController {
     return this.caseService.addQuote(id, dto, user);
   }
 
+  @Post(':id/quotes/:quoteId/approve')
+  @Roles(RoleType.BACK_OFFICE, RoleType.ADMIN)
+  @ApiOperation({ summary: 'Underwriter approval for a Life quotation before customer selection (F-10)' })
+  approveQuote(
+    @Param('id', ParseUUIDPipe) id: string,
+    @Param('quoteId', ParseUUIDPipe) quoteId: string,
+    @CurrentUser() user: RequestUser,
+  ) {
+    return this.caseService.approveQuote(id, quoteId, user);
+  }
+
   @Post(':id/select')
   @ApiOperation({ summary: 'Select the winning quotation for the proposal case' })
   selectQuote(

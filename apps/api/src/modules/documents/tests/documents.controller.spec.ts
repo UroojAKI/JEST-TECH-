@@ -91,7 +91,7 @@ describe('DocumentsController', () => {
         originalname: 'aadhaar.pdf',
         encoding: '7bit',
         mimetype: 'application/pdf',
-        buffer: Buffer.from('mock-file-content'),
+        buffer: Buffer.from('%PDF-1.7 mock-file-content'),
         size: 2048,
       } as Express.Multer.File;
 
