@@ -4,6 +4,22 @@ import { Readable } from 'stream';
 
 export type ExportFormat = 'csv' | 'excel' | 'pdf';
 
+/**
+ * Neutralizes spreadsheet formula injection prefixes (RPT-04) in CSV cells.
+ * Defends against values starting with =, +, -, @, tab, CR, or LF (even after leading spaces).
+ */
+export function sanitizeCsvCell(value: unknown): string {
+  const raw =
+    value === null || value === undefined
+      ? ''
+      : value instanceof Date
+        ? value.toISOString()
+        : String(value);
+  const formulaPrefix = /^[\s\u00A0]*[=+\-@\t\r\n]/;
+  const neutralized = formulaPrefix.test(raw) ? `'${raw}` : raw;
+  return `"${neutralized.replace(/"/g, '""')}"`;
+}
+
 export interface ExportResult {
   buffer: Buffer;
   mimeType: string;
@@ -44,19 +60,12 @@ export class ExportService implements ExportProvider {
     generator: AsyncGenerator<Record<string, any>, void, unknown>,
     columns: { field: string; label: string }[],
   ): Readable {
-    const self = this;
     async function* csvGenerator() {
       // Header row
-      yield columns.map((c) => c.label).join(',') + '\n';
+      yield columns.map((c) => sanitizeCsvCell(c.label)).join(',') + '\n';
 
       for await (const row of generator) {
-        yield columns
-          .map((col) => {
-            const val = row[col.field] ?? '';
-            const str = val instanceof Date ? val.toISOString() : String(val);
-            return `"${str.replace(/"/g, '""')}"`;
-          })
-          .join(',') + '\n';
+        yield columns.map((col) => sanitizeCsvCell(row[col.field])).join(',') + '\n';
       }
     }
     return Readable.from(csvGenerator());
@@ -80,15 +89,9 @@ export class ExportService implements ExportProvider {
     columns: { field: string; label: string }[],
     reportName: string,
   ): ExportResult {
-    const header = columns.map((c) => c.label).join(',');
+    const header = columns.map((c) => sanitizeCsvCell(c.label)).join(',');
     const rows = data.map((row) =>
-      columns
-        .map((col) => {
-          const val = row[col.field] ?? '';
-          const str = val instanceof Date ? val.toISOString() : String(val);
-          return `"${str.replace(/"/g, '""')}"`;
-        })
-        .join(','),
+      columns.map((col) => sanitizeCsvCell(row[col.field])).join(','),
     );
     const csv = [header, ...rows].join('\n');
     const buffer = Buffer.from(csv, 'utf-8');

@@ -131,7 +131,7 @@ async function bootstrap() {
     },
     methods: 'GET,HEAD,PUT,PATCH,POST,DELETE,OPTIONS',
     allowedHeaders:
-      'Content-Type,Accept,Authorization,X-Requested-With,X-Idempotency-Key,X-Correlation-ID,x-correlation-id',
+      'Content-Type,Accept,Authorization,X-Requested-With,X-CSRF-Token,x-csrf-token,X-Idempotency-Key,X-Correlation-ID,x-correlation-id',
     credentials: true,
   });
 
