@@ -41,7 +41,32 @@ RUN pnpm --filter api prisma:generate
 RUN pnpm exec turbo run build --filter=api...
 
 # ==========================================
-# Stage 4 - Runtime
+# Stage 4 - Production Dependencies Only (P-05)
+# ==========================================
+FROM base AS prod-deps
+
+WORKDIR /app
+
+COPY --from=pruner /app/out/json/ .
+COPY --from=pruner /app/out/pnpm-lock.yaml ./pnpm-lock.yaml
+
+# Install strictly runtime dependencies (no devDependencies/test tooling)
+RUN pnpm install --frozen-lockfile --prod
+
+# Copy generated Prisma Client artifacts from installer stage into prod-deps
+COPY --from=installer /app/node_modules/.pnpm/@prisma+client* /tmp/prisma-client-gen/
+RUN if [ -d /tmp/prisma-client-gen ]; then \
+      for dir in /app/node_modules/.pnpm/@prisma+client*; do \
+        gen="$(find /tmp/prisma-client-gen -maxdepth 4 -type d -name '.prisma' | head -n 1)"; \
+        if [ -n "$gen" ] && [ -d "$dir/node_modules" ]; then \
+          cp -r "$gen" "$dir/node_modules/"; \
+        fi; \
+      done; \
+      rm -rf /tmp/prisma-client-gen; \
+    fi
+
+# ==========================================
+# Stage 5 - Minimal Runtime (P-05)
 # ==========================================
 FROM node:24-alpine AS runner
 
@@ -56,8 +81,14 @@ RUN addgroup -S nodejs && \
     mkdir -p /app/uploads && \
     chown -R nestjs:nodejs /app/uploads
 
-# Copy entire built workspace with all node_modules and symlinks
-COPY --from=installer --chown=nestjs:nodejs /app ./
+# Copy ONLY production dependencies, compiled dist output, package metadata, and prisma schema/migrations
+# (excludes apps/api/src, tests, devDependencies, and other workspace source files)
+COPY --from=prod-deps --chown=nestjs:nodejs /app/package.json ./package.json
+COPY --from=prod-deps --chown=nestjs:nodejs /app/node_modules ./node_modules
+COPY --from=prod-deps --chown=nestjs:nodejs /app/apps/api/package.json ./apps/api/package.json
+COPY --from=prod-deps --chown=nestjs:nodejs /app/apps/api/node_modules ./apps/api/node_modules
+COPY --from=installer --chown=nestjs:nodejs /app/apps/api/dist ./apps/api/dist
+COPY --from=installer --chown=nestjs:nodejs /app/apps/api/prisma ./apps/api/prisma
 
 USER nestjs
 

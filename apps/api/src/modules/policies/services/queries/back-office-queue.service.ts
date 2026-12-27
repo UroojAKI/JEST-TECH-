@@ -17,6 +17,7 @@ import {
 } from '@prisma/client';
 import { ActorContext } from '../../../../common/interfaces/actor-context.interface';
 import { HealthDocumentRuleService } from '../../../health-insurance/services/health-document-rule.service';
+import { getRequiredLifeDocumentTypes } from '../../../life-insurance/services/life-quotation-document.service';
 import { EncryptionUtil } from '../../../../common/utils/encryption.util';
 
 export interface GateStatus {
@@ -764,13 +765,31 @@ export class BackOfficeQueueService {
               ? ['Health document requirements could not be evaluated']
               : [];
 
-        // Supporting documents do not block policy issuance.
-        // Only the Official Policy Schedule Document (PDF) is strictly compulsory at issuance execution.
+        // F-13 FIX: Enforce the authoritative Life document checklist at issuance using
+        // the exact same rule evaluator as LifeQuotationDocumentService.evaluateChecklist().
+        const lifeCase = (q as any).lifeCase;
+        const missingOrUnverifiedLifeDocuments = isLife
+          ? lifeCase
+            ? getRequiredLifeDocumentTypes(lifeCase).filter(
+                (reqType) =>
+                  !rawLifeDocsPre.some(
+                    (doc: any) =>
+                      doc.documentType === reqType &&
+                      doc.verificationStatus === DocumentVerificationStatus.VERIFIED,
+                  ),
+              )
+            : ['Life document requirements could not be evaluated']
+          : [];
+
+        // Supporting documents do not block policy issuance for non-Life lines unless rejected/inspection required.
         documentsPassed = true;
         documentsDetail = 'Supporting documents verified or optional';
         if (isLife && rejectedLifeDocs.length > 0) {
           documentsPassed = false;
           documentsDetail = `${rejectedLifeDocs.length} life document(s) rejected underwriter verification (re-upload required)`;
+        } else if (isLife && missingOrUnverifiedLifeDocuments.length > 0) {
+          documentsPassed = false;
+          documentsDetail = `Mandatory life documents missing or unverified: ${missingOrUnverifiedLifeDocuments.join(', ')}`;
         } else if (missingRequiredHealthDocuments.length > 0) {
           documentsDetail = `Supporting health docs optional: ${missingRequiredHealthDocuments.join(', ')}`;
         } else if (unverified.length > 0) {

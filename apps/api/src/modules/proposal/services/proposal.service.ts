@@ -84,27 +84,47 @@ export class ProposalService {
     });
   }
 
+  private assertProposalAccess(
+    prop: any,
+    actor?: any,
+    options?: { denyAgent?: boolean; crossOrgAsNotFound?: boolean },
+  ) {
+    const actorCompanyId =
+      actor?.companyId || actor?.organizationId || actor?.user?.companyId;
+    if (
+      actorCompanyId &&
+      prop.quotation?.companyId &&
+      prop.quotation.companyId !== actorCompanyId
+    ) {
+      if (options?.crossOrgAsNotFound) {
+        throw new NotFoundException('Proposal not found');
+      }
+      throw new ForbiddenException('Proposal belongs to another organization');
+    }
+
+    const actorRole = actor?.role || actor?.user?.role;
+    const actorId = actor?.id || actor?.userId || actor?.user?.id;
+    if (actorRole === 'AGENT') {
+      if (options?.denyAgent) {
+        throw new ForbiddenException(
+          'Agents are not authorized to review or approve proposals',
+        );
+      }
+      if (actorId && prop.submittedById !== actorId) {
+        throw new ForbiddenException(
+          'You do not have permission to access this proposal',
+        );
+      }
+    }
+  }
+
   async getProposalDetails(id: string, user: RequestUser) {
     const prop = await this.findProposalByIdOrNumber(id);
     if (!prop) {
       throw new NotFoundException('Proposal not found');
     }
 
-    const actorCompanyId = user?.companyId || user?.organizationId;
-    if (
-      actorCompanyId &&
-      prop.quotation?.companyId &&
-      prop.quotation.companyId !== actorCompanyId
-    ) {
-      throw new NotFoundException('Proposal not found');
-    }
-
-    // BOLA ownership verification
-    if (user.role === 'AGENT' && prop.submittedById !== user.id) {
-      throw new ForbiddenException(
-        'You do not have permission to access this proposal',
-      );
-    }
+    this.assertProposalAccess(prop, user, { crossOrgAsNotFound: true });
 
     return this.attachWorkflowState(prop);
   }
@@ -274,13 +294,51 @@ export class ProposalService {
       throw new NotFoundException('Proposal not found');
     }
 
-    const actorCompanyId = actor?.companyId || actor?.organizationId;
-    if (
-      actorCompanyId &&
-      prop.quotation?.companyId &&
-      prop.quotation.companyId !== actorCompanyId
-    ) {
-      throw new ForbiddenException('Proposal belongs to another organization');
+    // F-14 FIX: Enforce consistent tenant AND agent ownership checks
+    const effectiveActor = actor || { id: userId };
+    this.assertProposalAccess(prop, effectiveActor);
+
+    // F-11 FIX: Verify supplied documentId exists, is active, belongs to the same tenant,
+    // and (for agents) was uploaded by the acting agent. Never auto-verify on attachment.
+    const doc = await this.prisma.document.findUnique({
+      where: { id: documentId },
+      include: {
+        uploadedBy: {
+          select: {
+            id: true,
+            companyId: true,
+            branch: {
+              select: {
+                zone: {
+                  select: {
+                    region: { select: { company: { select: { id: true } } } },
+                  },
+                },
+              },
+            },
+          },
+        },
+      },
+    });
+
+    if (!doc || (doc as any).deletedAt || (doc as any).status === 'DELETED') {
+      throw new NotFoundException('Document not found');
+    }
+
+    const actorCompanyId = effectiveActor?.companyId || effectiveActor?.organizationId;
+    const docCompanyId =
+      doc.uploadedBy?.companyId ||
+      doc.uploadedBy?.branch?.zone?.region?.company?.id;
+    if (!docCompanyId || (actorCompanyId && docCompanyId !== actorCompanyId)) {
+      throw new ForbiddenException('Document belongs to another organization');
+    }
+
+    const actorRole = effectiveActor?.role || effectiveActor?.user?.role;
+    const actorId = effectiveActor?.id || effectiveActor?.userId || userId;
+    if (actorRole === 'AGENT' && doc.uploadedById !== actorId) {
+      throw new ForbiddenException(
+        'You do not have permission to attach this document',
+      );
     }
 
     const propDoc = await this.prisma.proposalDocument.findUnique({
@@ -295,7 +353,7 @@ export class ProposalService {
       where: { id: checklistItemId },
       data: {
         documentId,
-        verified: true,
+        verified: false,
       },
     });
 
@@ -314,14 +372,8 @@ export class ProposalService {
       throw new NotFoundException('Proposal not found');
     }
 
-    const actorCompanyId = actor?.companyId || actor?.organizationId;
-    if (
-      actorCompanyId &&
-      prop.quotation?.companyId &&
-      prop.quotation.companyId !== actorCompanyId
-    ) {
-      throw new ForbiddenException('Proposal belongs to another organization');
-    }
+    // F-14 FIX: Enforce consistent tenant AND agent ownership checks
+    this.assertProposalAccess(prop, actor || { id: userId });
 
     const missingDocs = prop.documents.filter(
       (d) => d.mandatory && !d.documentId,
@@ -387,15 +439,8 @@ export class ProposalService {
       throw new NotFoundException('Proposal not found');
     }
 
-    const actorCompanyId =
-      actor?.companyId || actor?.organizationId || actor?.user?.companyId;
-    if (
-      actorCompanyId &&
-      prop.quotation?.companyId &&
-      prop.quotation.companyId !== actorCompanyId
-    ) {
-      throw new ForbiddenException('Proposal belongs to another organization');
-    }
+    // F-14 FIX: Enforce tenant access and block agents from underwriting review
+    this.assertProposalAccess(prop, actor || { id: reviewerId }, { denyAgent: true });
 
     if (
       prop.status === ProposalStatus.POLICY_ISSUED ||

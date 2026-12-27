@@ -72,10 +72,14 @@ describe('WebhookGatewayController', () => {
       headers,
     );
 
-    expect(prisma.webhookAuditLog.findUnique).toHaveBeenCalledWith({
-      where: { providerEventId: 'evt_123' },
-    });
-    expect(prisma.webhookAuditLog.create).toHaveBeenCalled();
+    expect(prisma.webhookAuditLog.create).toHaveBeenCalledWith(
+      expect.objectContaining({
+        data: expect.objectContaining({
+          providerEventId: 'evt_123',
+          status: 'PROCESSING',
+        }),
+      }),
+    );
     const emitted = (eventEmitter.emitAsync as jest.Mock).mock.calls.length > 0
       ? eventEmitter.emitAsync
       : eventEmitter.emit;
@@ -163,10 +167,14 @@ describe('WebhookGatewayController', () => {
       'x-razorpay-timestamp': Math.floor(Date.now() / 1000).toString(),
     };
 
-    // Simulate existing log with same payload
+    // Simulate atomic claim collision (P2002) with existing processed log
+    const dupErr: any = new Error('Unique constraint failed');
+    dupErr.code = 'P2002';
+    (prisma.webhookAuditLog.create as jest.Mock).mockRejectedValueOnce(dupErr);
     (prisma.webhookAuditLog.findUnique as jest.Mock).mockResolvedValue({
       id: 'log_1',
       providerEventId: 'evt_123',
+      status: 'PROCESSED',
       payload: rawPayload,
     });
 
@@ -176,11 +184,11 @@ describe('WebhookGatewayController', () => {
       headers,
     );
 
+    expect(prisma.webhookAuditLog.create).toHaveBeenCalledTimes(1);
     expect(prisma.webhookAuditLog.findUnique).toHaveBeenCalledWith({
       where: { providerEventId: 'evt_123' },
     });
-    expect(prisma.webhookAuditLog.create).not.toHaveBeenCalled(); // Should not create a new log
-    expect(eventEmitter.emit).not.toHaveBeenCalled(); // Should not emit event
+    expect(eventEmitter.emit).not.toHaveBeenCalled();
     expect(result).toEqual(
       expect.objectContaining({
         status: 'ignored',

@@ -3,9 +3,9 @@ services:
     image: postgres:16-alpine
     container_name: jest-postgres
     environment:
-      POSTGRES_USER: ${POSTGRES_USER:-postgres}
-      # SECURITY: Override POSTGRES_PASSWORD via .env file or environment variable.
-      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-postgres}
+      # P-03 FIX: Fail closed when credentials are missing — no insecure fallback defaults.
+      POSTGRES_USER: ${POSTGRES_USER:?POSTGRES_USER must be set}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?POSTGRES_PASSWORD must be set}
       POSTGRES_DB: ${POSTGRES_DB:-jest_policy_crm}
     ports:
       # DEVOPS-001: Bind to loopback only — prevents public network exposure
@@ -13,7 +13,7 @@ services:
     volumes:
       - postgres_data:/var/lib/postgresql/data
     healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-postgres} -d ${POSTGRES_DB:-jest_policy_crm}"]
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:?POSTGRES_USER must be set} -d ${POSTGRES_DB:-jest_policy_crm}"]
       interval: 5s
       timeout: 5s
       retries: 5
@@ -30,9 +30,11 @@ services:
     volumes:
       # Persistent Redis storage — prevents job queue and cache loss on container restart
       - redis_data:/data
-    command: redis-server --appendonly yes --requirepass ${REDIS_PASSWORD:-jestredissecret2026}
+    environment:
+      REDIS_PASSWORD: ${REDIS_PASSWORD:?REDIS_PASSWORD must be set}
+    command: redis-server --appendonly yes --requirepass ${REDIS_PASSWORD:?REDIS_PASSWORD must be set}
     healthcheck:
-      test: ["CMD-SHELL", "redis-cli -a ${REDIS_PASSWORD:-jestredissecret2026} ping | grep PONG"]
+      test: ["CMD-SHELL", "REDISCLI_AUTH=\"$$REDIS_PASSWORD\" redis-cli ping | grep PONG"]
       interval: 5s
       timeout: 5s
       retries: 5
@@ -52,13 +54,13 @@ services:
     environment:
       NODE_ENV: production
       PORT: 3000
-      DATABASE_URL: ${DATABASE_URL:-postgresql://postgres:postgres@postgres:5432/jest_policy_crm?schema=public}
-      REDIS_URL: ${REDIS_URL:-redis://:${REDIS_PASSWORD:-jestredissecret2026}@redis:6379}
+      DATABASE_URL: ${DATABASE_URL:?DATABASE_URL must be set}
+      REDIS_URL: ${REDIS_URL:?REDIS_URL must be set}
       REDIS_ENABLED: ${REDIS_ENABLED:-true}
-      JWT_SECRET: ${JWT_SECRET}
-      JWT_REFRESH_SECRET: ${JWT_REFRESH_SECRET}
-      PII_ENCRYPTION_KEY: ${PII_ENCRYPTION_KEY}
-      RAZORPAY_WEBHOOK_SECRET: ${RAZORPAY_WEBHOOK_SECRET}
+      JWT_SECRET: ${JWT_SECRET:?JWT_SECRET must be set}
+      JWT_REFRESH_SECRET: ${JWT_REFRESH_SECRET:?JWT_REFRESH_SECRET must be set}
+      PII_ENCRYPTION_KEY: ${PII_ENCRYPTION_KEY:?PII_ENCRYPTION_KEY must be set}
+      RAZORPAY_WEBHOOK_SECRET: ${RAZORPAY_WEBHOOK_SECRET:?RAZORPAY_WEBHOOK_SECRET must be set}
       ALLOWED_ORIGINS: ${ALLOWED_ORIGINS:-http://localhost:3000,http://localhost:3001,http://localhost:4000}
     depends_on:
       postgres:

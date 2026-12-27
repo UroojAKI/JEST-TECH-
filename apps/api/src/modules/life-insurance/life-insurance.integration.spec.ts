@@ -259,6 +259,8 @@ describe('Life Insurance CRM Integration (PostgreSQL)', () => {
     });
 
     const winningQuote = lifeCase!.quotations[0];
+    // F-10: Underwriting approval must precede customer quotation selection
+    await caseService.approveQuote(lifeCase!.id, winningQuote.id, mockActor(RoleType.BACK_OFFICE));
     const selected = await caseService.selectQuote(lifeCase!.id, winningQuote.id, mockActor());
 
     expect(selected.selectedQuoteId).toBe(winningQuote.id);
@@ -325,6 +327,8 @@ describe('Life Insurance CRM Integration (PostgreSQL)', () => {
     const quoteA = lifeCase!.quotations[0];
     const quoteB = lifeCase!.quotations[1];
 
+    // F-10: Approve Quote A as Back Office before selection
+    await caseService.approveQuote(lifeCase!.id, quoteA.id, mockActor(RoleType.BACK_OFFICE));
     // Select Quote A
     const afterSelectA = await caseService.selectQuote(lifeCase!.id, quoteA.id, mockActor());
     expect(afterSelectA.selectedQuoteId).toBe(quoteA.id);
@@ -332,6 +336,8 @@ describe('Life Insurance CRM Integration (PostgreSQL)', () => {
     const quoteADb1 = await prisma.quotation.findUnique({ where: { id: quoteA.id } });
     expect(quoteADb1?.status).toBe(QuotationStatus.ACCEPTED);
 
+    // F-10: Approve Quote B as Back Office before reselection
+    await caseService.approveQuote(lifeCase!.id, quoteB.id, mockActor(RoleType.BACK_OFFICE));
     // Now reselect Quote B
     const afterSelectB = await caseService.selectQuote(lifeCase!.id, quoteB.id, mockActor());
     expect(afterSelectB.selectedQuoteId).toBe(quoteB.id);

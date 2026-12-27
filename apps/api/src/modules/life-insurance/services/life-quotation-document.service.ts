@@ -26,6 +26,53 @@ export interface VerifyLifeDocumentDto {
   rejectionReason?: string;
 }
 
+/**
+ * Single authoritative mandatory-document rule evaluator for Life Insurance (F-13).
+ * Shared by both LifeQuotationDocumentService.evaluateChecklist() and BackOfficeQueueService.
+ */
+export function getRequiredLifeDocumentTypes(lifeCase: any): LifeDocumentType[] {
+  const requiredDocs: LifeDocumentType[] = [
+    LifeDocumentType.PROPOSER_PAN,
+    LifeDocumentType.PROPOSER_AADHAAR,
+  ];
+
+  if (lifeCase?.isLifeAssuredDifferent) {
+    requiredDocs.push(
+      LifeDocumentType.LIFE_ASSURED_AGE_PROOF,
+      LifeDocumentType.LIFE_ASSURED_PHOTO,
+    );
+  }
+
+  if (lifeCase?.isNomineeMinor) {
+    requiredDocs.push(LifeDocumentType.GUARDIAN_APPOINTEE_KYC);
+  }
+
+  if (
+    Number(lifeCase?.annualIncome || 0) >= 1500000 ||
+    lifeCase?.planCategory === LifePlanCategory.TERM_INSURANCE
+  ) {
+    requiredDocs.push(LifeDocumentType.INCOME_PROOF_ITR);
+  }
+
+  if (lifeCase?.smokerStatus === 'SMOKER' || lifeCase?.hasPreExistingIllness) {
+    requiredDocs.push(LifeDocumentType.MEDICAL_REPORT);
+  }
+
+  if (lifeCase?.planCategory === LifePlanCategory.GROUP_INSURANCE) {
+    requiredDocs.push(LifeDocumentType.GROUP_EMPLOYEE_LIST);
+  }
+
+  if (lifeCase?.planCategory === LifePlanCategory.INVESTMENT_PLANS) {
+    requiredDocs.push(LifeDocumentType.INVESTMENT_RISK_PROFILE);
+  }
+
+  if (lifeCase?.policyForm === LifePolicyForm.RENEWAL) {
+    requiredDocs.push(LifeDocumentType.PREVIOUS_POLICY_COPY);
+  }
+
+  return requiredDocs;
+}
+
 export interface LifeDocumentChecklistResult {
   requiredDocuments: LifeDocumentType[];
   uploadedDocuments: {
@@ -248,44 +295,7 @@ export class LifeQuotationDocumentService {
       throw new NotFoundException(`LifeQuotationCase '${caseId}' not found or access denied`);
     }
 
-    const requiredDocs: LifeDocumentType[] = [
-      LifeDocumentType.PROPOSER_PAN,
-      LifeDocumentType.PROPOSER_AADHAAR,
-    ];
-
-    if (lifeCase.isLifeAssuredDifferent) {
-      requiredDocs.push(
-        LifeDocumentType.LIFE_ASSURED_AGE_PROOF,
-        LifeDocumentType.LIFE_ASSURED_PHOTO,
-      );
-    }
-
-    if (lifeCase.isNomineeMinor) {
-      requiredDocs.push(LifeDocumentType.GUARDIAN_APPOINTEE_KYC);
-    }
-
-    if (
-      Number(lifeCase.annualIncome || 0) >= 1500000 ||
-      lifeCase.planCategory === LifePlanCategory.TERM_INSURANCE
-    ) {
-      requiredDocs.push(LifeDocumentType.INCOME_PROOF_ITR);
-    }
-
-    if (lifeCase.smokerStatus === 'SMOKER' || lifeCase.hasPreExistingIllness) {
-      requiredDocs.push(LifeDocumentType.MEDICAL_REPORT);
-    }
-
-    if (lifeCase.planCategory === LifePlanCategory.GROUP_INSURANCE) {
-      requiredDocs.push(LifeDocumentType.GROUP_EMPLOYEE_LIST);
-    }
-
-    if (lifeCase.planCategory === LifePlanCategory.INVESTMENT_PLANS) {
-      requiredDocs.push(LifeDocumentType.INVESTMENT_RISK_PROFILE);
-    }
-
-    if (lifeCase.policyForm === LifePolicyForm.RENEWAL) {
-      requiredDocs.push(LifeDocumentType.PREVIOUS_POLICY_COPY);
-    }
+    const requiredDocs = getRequiredLifeDocumentTypes(lifeCase);
 
     const uploadedDocuments = lifeCase.documents.map((d) => ({
       documentId: d.documentId,

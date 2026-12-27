@@ -390,14 +390,12 @@ export class LeadsController {
   @ApiOperation({
     summary: 'Get allowed lifecycle state transitions for a lead',
   })
-  async getAllowedTransitions(@Param('id', ParseUUIDPipe) id: string) {
-    const lead = await this.prisma.lead.findUnique({
-      where: { id },
-      select: { id: true, leadCode: true, status: true },
-    });
-    if (!lead) {
-      throw new BadRequestException(`Lead with ID ${id} not found`);
-    }
+  async getAllowedTransitions(
+    @Param('id', ParseUUIDPipe) id: string,
+    @CurrentUser() user: RequestUser,
+  ) {
+    // F-07 FIX: Route through the same tenant/role/ownership scoped lookup used by findOne()
+    const lead = await this.leadsService.findById(id, user);
     const allowed = this.leadLifecycleService.getAllowedTransitions(
       lead.status,
     );

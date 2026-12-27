@@ -367,6 +367,37 @@ export const PERMISSION_CATALOG: PermissionDefinition[] = [
   },
 ];
 
+export const ALLOWED_PERMISSION_CODES = new Set<string>(
+  PERMISSION_CATALOG.map((p) => p.code),
+);
+
+/**
+ * Immutable platform-only permissions (F-04).
+ * Tenant administrators may NEVER grant or revoke these via user permission overrides.
+ */
+export const PLATFORM_ONLY_PERMISSIONS = new Set<string>([
+  '*',
+  'PLATFORM_SUPER_ADMIN',
+  'SUPER_ADMIN',
+  'platform:super-admin',
+  'system:platform-admin',
+]);
+
+export function isPlatformOnlyPermission(code: string): boolean {
+  if (typeof code !== 'string') return false;
+  const trimmed = code.trim();
+  if (!trimmed) return false;
+  if (PLATFORM_ONLY_PERMISSIONS.has(trimmed)) return true;
+  const lower = trimmed.toLowerCase();
+  return (
+    trimmed.includes('*') ||
+    lower.startsWith('platform:') ||
+    lower.includes('super_admin') ||
+    lower.includes('super-admin') ||
+    lower === 'system:platform-admin'
+  );
+}
+
 export const CANONICAL_ROLE_GRANTS = {
   ADMIN: PERMISSION_CATALOG.map((p) => ({
     code: p.code,

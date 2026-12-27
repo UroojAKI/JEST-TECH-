@@ -7,6 +7,10 @@ import { ActorContext } from '../../../common/interfaces/actor-context.interface
 import { RoleType, UserStatus } from '@prisma/client';
 import { resolvePermittedWorkspaces } from '../../../common/guards/workspace-access.guard';
 import { PrismaService } from '../../../database/prisma.service';
+import {
+  ALLOWED_PERMISSION_CODES,
+  isPlatformOnlyPermission,
+} from '../../auth/constants/permission-catalog';
 
 const cookieExtractor = (req: Request) => {
   let token = null;
@@ -152,8 +156,19 @@ export class JwtStrategy extends PassportStrategy(Strategy) {
 
     const rawWidgets = (user.workspacePreference?.favoriteWidgets as any) || {};
     const overrides = rawWidgets.permissionOverrides;
-    const granted: string[] = Array.isArray(overrides?.granted) ? overrides.granted : [];
-    const revoked: string[] = Array.isArray(overrides?.revoked) ? overrides.revoked : [];
+    // F-04 defense-in-depth: never allow tenant-level user permission overrides to
+    // inject wildcard or platform-only privileges into ActorContext.
+    const granted: string[] = Array.isArray(overrides?.granted)
+      ? overrides.granted.filter(
+          (p: unknown): p is string =>
+            typeof p === 'string' &&
+            !isPlatformOnlyPermission(p) &&
+            ALLOWED_PERMISSION_CODES.has(p),
+        )
+      : [];
+    const revoked: string[] = Array.isArray(overrides?.revoked)
+      ? overrides.revoked.filter((p: unknown): p is string => typeof p === 'string')
+      : [];
 
     const basePermissions =
       user.role?.permissions
@@ -163,10 +178,13 @@ export class JwtStrategy extends PassportStrategy(Strategy) {
     const permissions = Array.from(new Set([...basePermissions, ...granted]))
       .filter((p) => !revoked.includes(p));
 
+    // Derive platform-admin status strictly from server-managed Role/RolePermission records,
+    // NEVER from favoriteWidgets.permissionOverrides.
     const isPlatformAdmin =
-      permissions.includes('*') ||
-      permissions.includes('PLATFORM_SUPER_ADMIN') ||
-      permissions.includes('platform:super-admin') ||
+      basePermissions.includes('*') ||
+      basePermissions.includes('PLATFORM_SUPER_ADMIN') ||
+      basePermissions.includes('platform:super-admin') ||
+      basePermissions.includes('system:platform-admin') ||
       user.role?.code === 'PLATFORM_SUPER_ADMIN' ||
       user.role?.code === 'SUPER_ADMIN';
 

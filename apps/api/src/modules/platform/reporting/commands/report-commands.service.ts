@@ -148,6 +148,14 @@ export class ReportCommandsService {
       );
     }
 
+    // RPT-02 FIX: Allow scheduling only for the tenant's own report or an approved shared system report.
+    const isApprovedSystemReport = report.isSystem === true && report.companyId === null;
+    if (!isApprovedSystemReport && (!command.companyId || !report.companyId || report.companyId !== command.companyId)) {
+      throw new ForbiddenException(
+        'Cross-organization report scheduling is strictly prohibited',
+      );
+    }
+
     return this.repository.createSchedule({
       reportId: command.reportId,
       companyId: command.companyId || report.companyId,
@@ -157,8 +165,8 @@ export class ReportCommandsService {
     });
   }
 
-  async handleUpdateSchedule(command: UpdateScheduleCommand) {
-    return this.repository.updateSchedule(command.id, command.dto);
+  async handleUpdateSchedule(command: UpdateScheduleCommand, companyId?: string | null) {
+    return this.repository.updateSchedule(command.id, command.dto, companyId);
   }
 
   async handleDeleteSchedule(command: DeleteScheduleCommand) {

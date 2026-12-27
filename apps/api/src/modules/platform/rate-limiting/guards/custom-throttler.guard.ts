@@ -34,17 +34,13 @@ export class CustomThrottlerGuard extends ThrottlerGuard {
       return `user_${req.user.id}`;
     }
 
-    // 2. Fall back to sanitized client IP from X-Forwarded-For or req.ip
-    const forwarded = req.headers?.['x-forwarded-for'];
-    if (forwarded) {
-      const firstIp = (typeof forwarded === 'string' ? forwarded : forwarded[0])
-        .split(',')[0]
-        .trim();
-      if (firstIp) return `ip_${firstIp}`;
-    }
-
-    const ip = req.ips?.length ? req.ips[0] : req.ip || '127.0.0.1';
-    return `ip_${ip}`;
+    // P-04 FIX: Never read raw client-supplied X-Forwarded-For headers directly.
+    // Rely exclusively on Express's trusted-proxy-resolved req.ip (with socket remoteAddress fallback).
+    const trustedIp =
+      (typeof req.ip === 'string' && req.ip.trim()) ||
+      (typeof req.socket?.remoteAddress === 'string' && req.socket.remoteAddress.trim()) ||
+      '127.0.0.1';
+    return `ip_${trustedIp}`;
   }
 
   protected async throwThrottlingException(

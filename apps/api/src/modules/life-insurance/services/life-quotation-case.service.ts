@@ -549,7 +549,12 @@ export class LifeQuotationCaseService {
 
     if (dto.planCategory) updateData.planCategory = dto.planCategory;
     if (dto.policyForm) updateData.policyForm = dto.policyForm;
-    if (dto.status) updateData.status = dto.status;
+    // F-12 FIX: Reject direct workflow status mutations via general case update.
+    if ((dto as any).status !== undefined) {
+      throw new BadRequestException(
+        'Life case workflow status cannot be modified via general update; use dedicated authorized transition endpoints.',
+      );
+    }
     if (dto.occupation) updateData.proposerOccupation = dto.occupation;
     if (dto.annualIncome !== undefined) {
       updateData.annualIncome = new Prisma.Decimal(dto.annualIncome);
@@ -844,6 +849,54 @@ export class LifeQuotationCaseService {
     return this.getCase(caseId, user);
   }
 
+  /**
+   * Underwriting approval gate for Life quotations (F-10).
+   * Only BACK_OFFICE or ADMIN may transition PENDING_APPROVAL -> APPROVED.
+   */
+  async approveQuote(caseId: string, quotationId: string, user: RequestUser) {
+    if (user.role === RoleType.AGENT) {
+      throw new ForbiddenException(
+        'Agents cannot approve Life quotations; Back Office or Admin underwriting approval is required.',
+      );
+    }
+    const lifeCase = await this.findCaseForActor(caseId, user);
+    if (lifeCase.status === LifeCaseStatus.CONVERTED || lifeCase.status === LifeCaseStatus.CANCELLED) {
+      throw new BadRequestException(
+        `Cannot approve a quotation for a Life proposal case in status '${lifeCase.status}'`,
+      );
+    }
+
+    const quotation = await this.prisma.quotation.findFirst({
+      where: {
+        id: quotationId,
+        lifeCaseId: caseId,
+        companyId: user.companyId,
+        deletedAt: null,
+      },
+    });
+    if (!quotation) {
+      throw new NotFoundException(
+        `Quotation '${quotationId}' does not belong to Life case '${caseId}'`,
+      );
+    }
+    if (quotation.status === QuotationStatus.APPROVED) {
+      return quotation;
+    }
+    if (
+      quotation.status !== QuotationStatus.PENDING_APPROVAL &&
+      quotation.status !== QuotationStatus.DRAFT
+    ) {
+      throw new BadRequestException(
+        `Only PENDING_APPROVAL or DRAFT quotations can be approved (current status: '${quotation.status}').`,
+      );
+    }
+
+    return this.prisma.quotation.update({
+      where: { id: quotationId },
+      data: { status: QuotationStatus.APPROVED },
+    });
+  }
+
   async selectQuote(caseId: string, quotationId: string, user: RequestUser) {
     const lifeCase = await this.findCaseForActor(caseId, user);
 
@@ -870,6 +923,19 @@ export class LifeQuotationCaseService {
     // Idempotent early-return if already selected and accepted
     if (lifeCase.selectedQuoteId === quotationId && quotation.status === QuotationStatus.ACCEPTED) {
       return this.toSafeCase(lifeCase);
+    }
+
+    // F-10 FIX: Enforce separation of duties — customer selection (ACCEPTED) requires
+    // prior underwriting approval (APPROVED). Agents cannot self-promote PENDING_APPROVAL quotes.
+    if (quotation.status !== QuotationStatus.APPROVED) {
+      if (user.role === RoleType.AGENT) {
+        throw new ForbiddenException(
+          `Quotation must be approved by an underwriter (status APPROVED) before selection (current status: '${quotation.status}').`,
+        );
+      }
+      throw new BadRequestException(
+        `Quotation must be in APPROVED status before customer selection (current status: '${quotation.status}').`,
+      );
     }
 
     const selectedCase = await this.prisma.$transaction(async (tx) => {

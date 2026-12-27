@@ -140,8 +140,13 @@ export class ReportsRepository {
       if (!existing)
         throw new NotFoundException(`Report with ID ${id} not found`);
 
-      if (companyId && existing.companyId && existing.companyId !== companyId) {
-        throw new ForbiddenException('Cross-organization report update is strictly prohibited');
+      // RPT-01 FIX: Reject tenant modifications to system or unowned (null companyId) reports
+      if (companyId && (existing.isSystem || !existing.companyId || existing.companyId !== companyId)) {
+        throw new ForbiddenException(
+          existing.isSystem || !existing.companyId
+            ? 'System or shared reports cannot be modified by tenant administrators'
+            : 'Cross-organization report update is strictly prohibited',
+        );
       }
 
       // Update basic fields
@@ -280,8 +285,12 @@ export class ReportsRepository {
     if (!report) throw new NotFoundException(`Report with ID ${id} not found`);
     if (report.isSystem)
       throw new Error('Cannot delete a system-defined report template.');
-    if (companyId && report.companyId && report.companyId !== companyId) {
-      throw new ForbiddenException('Cross-organization report deletion is strictly prohibited');
+    if (companyId && (report.isSystem || !report.companyId || report.companyId !== companyId)) {
+      throw new ForbiddenException(
+        report.isSystem || !report.companyId
+          ? 'System or shared reports cannot be deleted by tenant administrators'
+          : 'Cross-organization report deletion is strictly prohibited',
+      );
     }
     await this.prisma.report.update({
       where: { id },
@@ -374,7 +383,24 @@ export class ReportsRepository {
       timezone?: string;
       active?: boolean;
     },
+    companyId?: string | null,
   ): Promise<ReportSchedule> {
+    if (companyId) {
+      const updated = await this.prisma.reportSchedule.updateMany({
+        where: { id, companyId },
+        data,
+      });
+      if (updated.count === 0) {
+        const exists = await this.prisma.reportSchedule.findUnique({ where: { id } });
+        if (!exists) {
+          throw new NotFoundException(`Report schedule with ID ${id} not found`);
+        }
+        throw new ForbiddenException(
+          'Cross-organization or shared report schedule update is strictly prohibited',
+        );
+      }
+      return (await this.prisma.reportSchedule.findUnique({ where: { id } }))!;
+    }
     return this.prisma.reportSchedule.update({
       where: { id },
       data,
@@ -390,8 +416,8 @@ export class ReportsRepository {
     if (!schedule) {
       throw new NotFoundException(`Report schedule with ID ${id} not found`);
     }
-    if (companyId && schedule.companyId && schedule.companyId !== companyId) {
-      throw new ForbiddenException('Cross-organization report schedule deletion is strictly prohibited');
+    if (companyId && (!schedule.companyId || schedule.companyId !== companyId)) {
+      throw new ForbiddenException('Cross-organization or shared report schedule deletion is strictly prohibited');
     }
     await this.prisma.reportSchedule.delete({ where: { id } });
   }

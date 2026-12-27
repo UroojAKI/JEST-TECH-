@@ -86,12 +86,12 @@ export class WebhookGatewayController {
       .update(payloadString)
       .digest('hex');
 
-    // 4. Check Idempotency (3-case webhook semantics per specification v4.2)
-    const existingLog = await this.prisma.webhookAuditLog.findUnique({
-      where: { providerEventId },
-    });
+    const eventType = this.extractEventType(provider, payload);
 
-    if (existingLog) {
+    // 4. F-05 FIX: Atomic claim-first webhook inbox BEFORE emitting business events.
+    //    PostgreSQL's unique constraint on providerEventId guarantees at most one
+    //    concurrent request can win the claim and dispatch downstream financial handlers.
+    const handleExistingEvent = async (existingLog: any) => {
       const existingPayloadString =
         typeof existingLog.payload === 'string'
           ? existingLog.payload
@@ -101,17 +101,7 @@ export class WebhookGatewayController {
         .update(existingPayloadString)
         .digest('hex');
 
-      if (!existingLog.payload || existingHash === currentHash) {
-        // Case B: Exact duplicate -> idempotent 200 no-op
-        this.logger.log(
-          `[Webhook] Case B: Exact duplicate received for ${providerEventId}. Idempotent 200 returned.`,
-        );
-        return {
-          status: 'ignored',
-          reason: 'already_processed',
-          idempotent: true,
-        };
-      } else {
+      if (existingLog.payload && existingHash !== currentHash) {
         // Case C: Same event ID but different payload -> 409 Conflict + Security Alert
         this.logger.error(
           `[Webhook] Case C: PAYMENT_TRANSACTION_CONFLICT for ${providerEventId}. Hash mismatch!`,
@@ -135,10 +125,63 @@ export class WebhookGatewayController {
           `PAYMENT_TRANSACTION_CONFLICT: Webhook event ID ${providerEventId} re-used with conflicting payload.`,
         );
       }
+
+      if (existingLog.status === 'FAILED' && typeof this.prisma.webhookAuditLog.updateMany === 'function') {
+        const reclaimed = await this.prisma.webhookAuditLog.updateMany({
+          where: { providerEventId, status: 'FAILED' },
+          data: { status: 'PROCESSING', errorMessage: null },
+        });
+        if (reclaimed.count === 1) {
+          return 'CLAIMED';
+        }
+      }
+
+      this.logger.log(
+        `[Webhook] Case B: Duplicate received for ${providerEventId} (status=${existingLog.status}). Idempotent 200 returned.`,
+      );
+      return {
+        status: 'ignored',
+        reason: existingLog.status === 'PROCESSING' ? 'in_progress' : 'already_processed',
+        idempotent: true,
+      };
+    };
+
+    let claimed = false;
+    try {
+      await this.prisma.webhookAuditLog.create({
+        data: {
+          provider,
+          providerEventId,
+          eventType,
+          payload: payloadString,
+          status: 'PROCESSING',
+        },
+      });
+      claimed = true;
+    } catch (claimErr: any) {
+      const isUniqueViolation =
+        claimErr?.code === 'P2002' ||
+        String(claimErr?.message || '').toLowerCase().includes('unique');
+      if (!isUniqueViolation) {
+        throw claimErr;
+      }
+      const existingLog = await this.prisma.webhookAuditLog.findUnique({
+        where: { providerEventId },
+      });
+      if (!existingLog) {
+        throw new ConflictException(
+          `Webhook event ID ${providerEventId} conflicted during claim.`,
+        );
+      }
+      const outcome = await handleExistingEvent(existingLog);
+      if (outcome !== 'CLAIMED') {
+        return outcome;
+      }
+      claimed = true;
     }
 
-    // 5. Emit Event for Business Modules asynchronously and verify
-    const eventName = `integration.webhook.${provider}.${this.extractEventType(provider, payload)}`;
+    // 5. Emit Event for Business Modules asynchronously (only reached by the single claim winner)
+    const eventName = `integration.webhook.${provider}.${eventType}`;
     try {
       if (typeof this.eventEmitter.emitAsync === 'function') {
         const results = await this.eventEmitter.emitAsync(eventName, payload);
@@ -152,18 +195,25 @@ export class WebhookGatewayController {
         this.eventEmitter.emit(eventName, payload);
       }
 
-      // Case A: Record audit log ONLY after successful dispatch
-      await this.prisma.webhookAuditLog.create({
-        data: {
-          provider,
-          providerEventId,
-          eventType: this.extractEventType(provider, payload),
-          payload: payloadString,
-        },
-      });
+      if (claimed && typeof this.prisma.webhookAuditLog.update === 'function') {
+        await this.prisma.webhookAuditLog.update({
+          where: { providerEventId },
+          data: { status: 'PROCESSED', errorMessage: null },
+        });
+      }
 
       return { status: 'success' };
     } catch (dispatchErr: any) {
+      if (claimed && typeof this.prisma.webhookAuditLog.update === 'function') {
+        try {
+          await this.prisma.webhookAuditLog.update({
+            where: { providerEventId },
+            data: { status: 'FAILED', errorMessage: dispatchErr.message },
+          });
+        } catch {
+          // Do not mask the primary dispatch error
+        }
+      }
       this.logger.error(
         `[Webhook] Processing failed for ${providerEventId}: ${dispatchErr.message}`,
         dispatchErr.stack,

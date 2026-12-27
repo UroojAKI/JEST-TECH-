@@ -1,4 +1,9 @@
-import { PERMISSION_CATALOG } from '../../auth/constants/permission-catalog';
+import {
+  ALLOWED_PERMISSION_CODES,
+  PERMISSION_CATALOG,
+  isPlatformOnlyPermission,
+} from '../../auth/constants/permission-catalog';
+import { AccessScope } from '@prisma/client';
 import {
   BadRequestException,
   ForbiddenException,
@@ -1748,29 +1753,85 @@ export class UsersService {
       throw new NotFoundException(`User with ID ${userId} not found`);
     }
 
+    const isPlatformAdmin = PlatformPrivilegeResolver.isPlatformAdmin(actor);
     const actorCompanyId = actor?.companyId || actor?.organizationId;
-    if (actorCompanyId && user.companyId && user.companyId !== actorCompanyId) {
-      throw new ForbiddenException('Cross-organization access forbidden');
+    if (!isPlatformAdmin) {
+      if (!actorCompanyId || !user.companyId || user.companyId !== actorCompanyId) {
+        throw new ForbiddenException('Cross-organization access forbidden');
+      }
     }
 
-    const granted = Array.isArray(dto.granted) ? dto.granted : [];
-    const revoked = Array.isArray(dto.revoked) ? dto.revoked : [];
-    const scopes = dto.scopes || {};
+    const rawGranted = Array.isArray(dto.granted) ? dto.granted : [];
+    const rawRevoked = Array.isArray(dto.revoked) ? dto.revoked : [];
+    const rawScopes = dto.scopes && typeof dto.scopes === 'object' ? dto.scopes : {};
+
+    const granted = Array.from(new Set(rawGranted.map((p) => String(p).trim()).filter(Boolean)));
+    const revoked = Array.from(new Set(rawRevoked.map((p) => String(p).trim()).filter(Boolean)));
+
+    if (granted.length > 100 || revoked.length > 100) {
+      throw new BadRequestException('Permission override lists cannot exceed 100 entries');
+    }
+
+    // F-04 FIX: Reject wildcard or platform-only permissions from tenant administrators,
+    // and validate every permission code against the authoritative catalogue.
+    for (const code of [...granted, ...revoked]) {
+      if (isPlatformOnlyPermission(code)) {
+        if (!isPlatformAdmin) {
+          throw new ForbiddenException(
+            `Only platform super-administrators may grant or revoke platform-level permission '${code}'.`,
+          );
+        }
+        continue;
+      }
+      if (!ALLOWED_PERMISSION_CODES.has(code)) {
+        throw new BadRequestException(`Unknown permission code: '${code}'`);
+      }
+    }
+
+    // Reject contradictory overrides where a permission is both granted and revoked
+    const grantedSet = new Set(granted);
+    const contradictions = revoked.filter((code) => grantedSet.has(code));
+    if (contradictions.length > 0) {
+      throw new BadRequestException(
+        `Permission(s) cannot be both granted and revoked: ${contradictions.join(', ')}`,
+      );
+    }
+
+    // Validate scopes map keys (permission codes) and values (AccessScope enum)
+    const validScopes = new Set<string>(Object.values(AccessScope));
+    const scopes: Record<string, string> = {};
+    for (const [permCode, scopeVal] of Object.entries(rawScopes)) {
+      if (!ALLOWED_PERMISSION_CODES.has(permCode)) {
+        throw new BadRequestException(`Unknown permission code in scopes: '${permCode}'`);
+      }
+      if (!validScopes.has(String(scopeVal))) {
+        throw new BadRequestException(
+          `Invalid access scope '${scopeVal}' for permission '${permCode}'. Allowed: ${Array.from(validScopes).join(', ')}`,
+        );
+      }
+      scopes[permCode] = String(scopeVal);
+    }
 
     const pref = await this.prisma.workspacePreference.findUnique({
       where: { userId },
     });
 
     const currentWidgets = (pref?.favoriteWidgets as any) || {};
+    const previousOverrides = currentWidgets.permissionOverrides || {
+      granted: [],
+      revoked: [],
+      scopes: {},
+    };
+    const nextOverrides = {
+      granted,
+      revoked,
+      scopes,
+      updatedAt: new Date().toISOString(),
+      updatedById: actor?.userId || actor?.id,
+    };
     const updatedWidgets = {
       ...currentWidgets,
-      permissionOverrides: {
-        granted,
-        revoked,
-        scopes,
-        updatedAt: new Date().toISOString(),
-        updatedById: actor?.userId || actor?.id,
-      },
+      permissionOverrides: nextOverrides,
     };
 
     if (pref) {
@@ -1791,6 +1852,27 @@ export class UsersService {
       where: { id: userId },
       data: { authVersion: { increment: 1 } },
     });
+
+    // Record immutable audit trail entry for permission changes
+    if (typeof (this.prisma as any).auditLog?.create === 'function') {
+      await (this.prisma as any).auditLog.create({
+        data: {
+          action: AuditAction.UPDATE,
+          entity: 'UserPermissionOverrides',
+          entityId: userId,
+          module: 'SECURITY',
+          performedById: actor?.userId || actor?.id || null,
+          oldValue: previousOverrides,
+          newValue: nextOverrides,
+          metadata: {
+            targetUserId: userId,
+            companyId: user.companyId,
+            actorRole: actor?.role,
+            isPlatformAdmin,
+          },
+        },
+      });
+    }
 
     return this.getUserPermissions(userId, actor);
   }

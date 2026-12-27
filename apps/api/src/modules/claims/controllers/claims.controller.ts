@@ -11,6 +11,7 @@ import {
   Query,
   ParseUUIDPipe,
   BadRequestException,
+  ConflictException,
   NotFoundException,
 } from '@nestjs/common';
 import { ApiBearerAuth, ApiTags, ApiOperation } from '@nestjs/swagger';
@@ -106,8 +107,17 @@ export class ClaimsController {
     @CurrentUser() user: RequestUser,
   ) {
     const claim = await this.getAuthorizedClaim(id, user, 'UPDATE');
-    if (claim.status === ClaimStatus.CLOSED) {
-      throw new BadRequestException('Closed claims cannot be updated');
+    // F-06 FIX: Reject generic updates on terminal and financially committed claim states.
+    const IMMUTABLE_CLAIM_STATUSES: ClaimStatus[] = [
+      ClaimStatus.CLOSED,
+      ClaimStatus.SETTLED,
+      ClaimStatus.PAYMENT_PENDING,
+      ClaimStatus.REJECTED,
+    ];
+    if (IMMUTABLE_CLAIM_STATUSES.includes(claim.status)) {
+      throw new BadRequestException(
+        `Claims in ${claim.status} status cannot be modified through generic update operations.`,
+      );
     }
     const data: any = {
       ...(dto.surveyorName !== undefined
@@ -121,7 +131,20 @@ export class ClaimsController {
         : {}),
       updatedById: user.id,
     };
-    const updated = await this.claimRepository.update(id, data);
+    const updated =
+      typeof this.claimRepository.updateIfNotInStatuses === 'function'
+        ? await this.claimRepository.updateIfNotInStatuses(
+            id,
+            IMMUTABLE_CLAIM_STATUSES,
+            data,
+            user.companyId || user.organizationId,
+          )
+        : await this.claimRepository.update(id, data);
+    if (!updated) {
+      throw new ConflictException(
+        'CLAIM_STATE_CHANGED: Claim transitioned into an immutable state concurrently and cannot be updated.',
+      );
+    }
     return ClaimMapper.toResponse(updated);
   }
 

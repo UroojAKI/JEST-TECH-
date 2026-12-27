@@ -20,6 +20,7 @@ import { PermissionsGuard } from '../../../auth/guards/permissions.guard';
 import { RequirePermissions } from '../../../auth/decorators/permissions.decorator';
 import { CurrentUser } from '../../../auth/decorators/current-user.decorator';
 import type { RequestUser } from '../../../auth/decorators/current-user.decorator';
+import { PlatformPrivilegeResolver } from '../../../../common/services/platform-privilege.resolver';
 import { PrismaService } from '../../../../database/prisma.service';
 import { ReportCommandsService } from '../commands/report-commands.service';
 import { ReportQueriesService } from '../queries/report-queries.service';
@@ -98,9 +99,12 @@ export class ReportsController {
     if (!report) {
       throw new NotFoundException(`Report ${id} not found`);
     }
-    if (companyId && report.companyId && report.companyId !== companyId) {
+    const isPlatformAdmin = PlatformPrivilegeResolver.isPlatformAdmin(user as any);
+    if (!isPlatformAdmin && (report.isSystem || !report.companyId || report.companyId !== companyId)) {
       throw new ForbiddenException(
-        'Cross-organization report update is strictly prohibited',
+        report.isSystem || !report.companyId
+          ? 'System or shared reports cannot be modified by tenant administrators'
+          : 'Cross-organization report update is strictly prohibited',
       );
     }
     const command = new UpdateReportCommand(id, dto, user.id, companyId);
@@ -120,9 +124,12 @@ export class ReportsController {
     if (!report) {
       throw new NotFoundException(`Report ${id} not found`);
     }
-    if (companyId && report.companyId && report.companyId !== companyId) {
+    const isPlatformAdmin = PlatformPrivilegeResolver.isPlatformAdmin(user as any);
+    if (!isPlatformAdmin && (report.isSystem || !report.companyId || report.companyId !== companyId)) {
       throw new ForbiddenException(
-        'Cross-organization report deletion is strictly prohibited',
+        report.isSystem || !report.companyId
+          ? 'System or shared reports cannot be deleted by tenant administrators'
+          : 'Cross-organization report deletion is strictly prohibited',
       );
     }
     const command = new DeleteReportCommand(id, user.id);
@@ -560,13 +567,14 @@ export class ReportsController {
     if (!schedule) {
       throw new NotFoundException(`Schedule ${scheduleId} not found`);
     }
-    if (companyId && schedule.companyId && schedule.companyId !== companyId) {
+    // RPT-03 FIX: Fail closed when schedule companyId is missing (null) or differs from caller tenant
+    if (!PlatformPrivilegeResolver.isPlatformAdmin(user as any) && (!schedule.companyId || schedule.companyId !== companyId)) {
       throw new ForbiddenException(
-        'Cross-organization schedule update is strictly prohibited',
+        'Cross-organization or shared schedule update is strictly prohibited',
       );
     }
     const command = new UpdateScheduleCommand(scheduleId, dto);
-    return this.commands.handleUpdateSchedule(command);
+    return this.commands.handleUpdateSchedule(command, companyId);
   }
 
   @Delete('schedules/:scheduleId')
@@ -582,9 +590,10 @@ export class ReportsController {
     if (!schedule) {
       throw new NotFoundException(`Schedule ${scheduleId} not found`);
     }
-    if (companyId && schedule.companyId && schedule.companyId !== companyId) {
+    // RPT-03 FIX: Fail closed when schedule companyId is missing (null) or differs from caller tenant
+    if (!PlatformPrivilegeResolver.isPlatformAdmin(user as any) && (!schedule.companyId || schedule.companyId !== companyId)) {
       throw new ForbiddenException(
-        'Cross-organization schedule deletion is strictly prohibited',
+        'Cross-organization or shared schedule deletion is strictly prohibited',
       );
     }
     const command = new DeleteScheduleCommand(scheduleId, companyId);

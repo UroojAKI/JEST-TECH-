@@ -1,6 +1,13 @@
 import { EncryptionUtil } from '../../common/utils/encryption.util';
 
-const PII_KEYS = /^(pan(number)?|aadhaar(number)?|proposerpan|proposeraadhaar)$/i;
+// Centralized sensitive-field classifier (F-02): covers canonical PAN/Aadhaar
+// column names and common JSON/legacy aliases while excluding hashes/booleans.
+const PII_KEYS =
+  /^(pan(number|no|card)?|proposer_?pan(_?(number|no|card))?|insured_?pan(_?(number|no|card))?|nominee_?pan(_?(number|no|card))?|aadha?ar(number|no)?|proposer_?aadha?ar(_?(number|no))?|insured_?aadha?ar(_?(number|no))?|nominee_?aadha?ar(_?(number|no))?)$/i;
+
+export function isSensitivePiiKey(key: string): boolean {
+  return typeof key === 'string' && PII_KEYS.test(key.trim());
+}
 const HASHED_MODELS = new Set(['Contact', 'Customer', 'Account']);
 const WRITE_ACTIONS = ['create', 'createMany', 'createManyAndReturn', 'update', 'updateMany', 'updateManyAndReturn', 'upsert'];
 const READ_ACTIONS = ['findUnique', 'findUniqueOrThrow', 'findFirst', 'findFirstOrThrow', 'findMany'];

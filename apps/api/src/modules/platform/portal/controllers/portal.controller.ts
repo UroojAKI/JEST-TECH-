@@ -177,7 +177,22 @@ export class PortalController {
       ]);
 
     const monthlyRevenue = Number(policyPayments?._sum?.amount ?? 0);
-    const monthlyCommission = Math.round(monthlyRevenue * 0.1); // 10% standard agent commission
+    // Authoritative commission earned from persisted Commission ledger (never fabricate 10%)
+    const commissionAgg =
+      typeof (this.prisma as any).commission?.aggregate === 'function'
+        ? await (this.prisma as any).commission.aggregate({
+            _sum: { amount: true },
+            where: {
+              companyId,
+              userId: user.id,
+              status: { in: ['APPROVED', 'REALIZED', 'PAID'] },
+              createdAt: { gte: startOfMonth },
+            },
+          })
+        : null;
+    const monthlyCommission = commissionAgg
+      ? Number(commissionAgg._sum?.amount ?? 0)
+      : 0;
     const targetAchievementPct = Math.min(100, Math.round((issuedThisMonth / 10) * 100));
 
     return {
@@ -615,36 +630,57 @@ export class PortalController {
       'Get agent earned commissions (F-003: authoritative database records)',
   })
   async getAgentCommissions(@CurrentUser() user: RequestUser) {
-    const { companyId, policyWhere } = await this.getAgentScope(user);
-    const payments = await this.prisma.policyPayment.findMany({
+    const { companyId } = await this.getAgentScope(user);
+    // Authoritative database records from Commission ledger (never fabricate 10% or mark PAID)
+    const commissions = await this.prisma.commission.findMany({
       where: {
-        status: 'SUCCESS' as any,
-        policy: { is: { ...policyWhere, companyId } },
+        companyId,
+        userId: user.id,
       },
-      include: {
-        policy: {
-          select: {
-            policyNumber: true,
-            premiumAmount: true,
-            contact: { select: { firstName: true, lastName: true } },
-          },
-        },
-      },
-      orderBy: { paymentDate: 'desc' },
-      take: 20,
+      orderBy: { createdAt: 'desc' },
+      take: 50,
     });
 
-    return payments.map((p) => ({
-      id: `COMM-${p.id.slice(0, 8).toUpperCase()}`,
-      policyNumber: (p as any).policy?.policyNumber || 'N/A',
-      customerName: `${p.policy.contact.firstName} ${p.policy.contact.lastName}`.trim(),
-      totalPremium: Number(p.policy.premiumAmount || 0),
-      commissionRate: 0.1,
-      amount: Math.round(Number(p.amount) * 0.1), // 10% commission rate
-      earnedAmount: Math.round(Number(p.amount) * 0.1),
-      payoutStatus: 'PAID',
-      transactionDate: p.paymentDate.toISOString(),
-    }));
+    if (commissions.length === 0) {
+      return [];
+    }
+
+    const policyIds = Array.from(new Set(commissions.map((c) => c.policyId).filter(Boolean)));
+    const policies =
+      policyIds.length > 0
+        ? await this.prisma.policy.findMany({
+            where: { id: { in: policyIds }, companyId },
+            select: {
+              id: true,
+              policyNumber: true,
+              premiumAmount: true,
+              contact: { select: { firstName: true, lastName: true } },
+            },
+          })
+        : [];
+    const policyMap = new Map(policies.map((p) => [p.id, p]));
+
+    return commissions.map((c) => {
+      const policy = policyMap.get(c.policyId);
+      const amount = Number(c.amount || 0);
+      return {
+        id: c.id,
+        policyId: c.policyId,
+        policyNumber: policy?.policyNumber || null,
+        customerName: policy?.contact
+          ? `${policy.contact.firstName || ''} ${policy.contact.lastName || ''}`.trim() || null
+          : null,
+        totalPremium: policy?.premiumAmount !== undefined && policy?.premiumAmount !== null
+          ? Number(policy.premiumAmount)
+          : null,
+        commissionRate: null,
+        amount,
+        earnedAmount: ['APPROVED', 'REALIZED', 'PAID'].includes(c.status) ? amount : 0,
+        payoutStatus: c.status,
+        roleTier: c.roleTier,
+        transactionDate: c.createdAt.toISOString(),
+      };
+    });
   }
 
   @Get('branch-manager/metrics')
