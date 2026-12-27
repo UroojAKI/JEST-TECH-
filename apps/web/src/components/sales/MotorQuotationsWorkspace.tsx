@@ -9,6 +9,7 @@ import { toast } from 'sonner';
 import { Car, Plus, Search, RefreshCw, FileSpreadsheet, Award, AlertTriangle, History, ArrowLeft, CheckCircle2, HeartPulse, Shield, Landmark, Loader2, Send } from 'lucide-react';
 
 import { MotorQuoteWizard } from '../leads/motor-quote/MotorQuoteWizard';
+import { loadMotorRenewalWizardData } from '../leads/motor-quote/motorRenewalPrefill';
 import { InspectionDialog } from '../leads/motor-quote/InspectionDialog';
 import { MotorProposalWizard } from '../leads/motor-quote/MotorProposalWizard';
 import { PolicyCompletionDialog } from '../leads/motor-quote/PolicyCompletionDialog';
@@ -107,69 +108,15 @@ export function MotorQuotationsWorkspace() {
 
     (async () => {
       try {
-        const res = await policiesRepository.getRenewalQuotePrefill(renewPolicyId);
-        const prefill = res?.prefill || res?.data?.prefill || res?.data || res;
-        if (prefill && (prefill.vehicle || prefill.vehicleCategory || prefill.policyId)) {
-          const cat = (prefill.vehicle?.vehicleCategory || prefill.vehicleCategory || 'PRIVATE_CAR') as VehicleCategory;
-          const historicalNcb = Number(prefill.pricing?.previousNcb ?? 0);
-          const hasClaims = Boolean(prefill.pricing?.hasClaims);
-          const renewalNcb =
-            prefill.pricing?.renewalNcb !== undefined && prefill.pricing?.renewalNcb !== null
-              ? Number(prefill.pricing.renewalNcb)
-              : hasClaims
-                ? 0
-                : historicalNcb;
-          const pType = (prefill.policyType === 'THIRD_PARTY_ONLY' ? 'TP_ONLY' : prefill.policyType === 'STANDALONE_OD' ? 'SAOD' : 'PACKAGE') as any;
-          setInitialCategory(cat);
-          setCloneQuoteData({
-            category: cat,
-            policyType: pType,
-            policyDetails: {
-              policyType: pType,
-              ncbPercentage: String(renewalNcb),
-            },
-            proposerDetails: {
-              customerName: `${prefill.customer?.firstName || ''} ${prefill.customer?.lastName || ''}`.trim(),
-              mobileNumber: prefill.customer?.phone || '',
-              alternateMobileNumber: prefill.customer?.alternatePhone || '',
-              emailId: prefill.customer?.email || '',
-              address: prefill.customer?.address || '',
-              pincode: prefill.customer?.pincode || '',
-              state: prefill.customer?.state || '',
-              city: prefill.customer?.city || '',
-              contactId: prefill.customer?.contactId,
-            },
-            vehicleDetails: {
-              ...(prefill.vehicle || {}),
-              vehicleStatus: 'EXISTING',
-              idv: prefill.pricing?.suggestedIdv ?? prefill.pricing?.expiringIdv ?? undefined,
-            },
-            renewalOfPolicyId: prefill.policyId,
-            previousPolicyDetails: {
-              previousPolicyType: prefill.policyType === 'THIRD_PARTY_ONLY' ? 'THIRD_PARTY' : prefill.policyType === 'STANDALONE_OD' ? 'SAOD' : 'COMPREHENSIVE',
-              policyExpiryDate: (() => {
-                if (!prefill.expiryDate) return '';
-                const d = new Date(prefill.expiryDate);
-                return !isNaN(d.getTime()) ? d.toISOString().slice(0, 10) : '';
-              })(),
-              expiredMoreThan90Days: Boolean(
-                prefill.expiryDate &&
-                  !isNaN(new Date(prefill.expiryDate).getTime()) &&
-                  Date.now() - new Date(prefill.expiryDate).getTime() > 90 * 24 * 60 * 60 * 1000,
-              ),
-              ownershipTransfer: false,
-              claimInPreviousYear: hasClaims,
-              previousNcbPercentage: historicalNcb,
-              eligibleNcbPercentage: renewalNcb,
-              previousInsurerName: prefill.insurer?.insurerName || '',
-              previousPolicyNumber: prefill.policyNumber || '',
-            },
-          });
+        const wizardData = await loadMotorRenewalWizardData(renewPolicyId);
+        if (wizardData) {
+          setInitialCategory(wizardData.initialCategory);
+          setCloneQuoteData(wizardData.cloneQuoteData);
           setIsWizardOpen(true);
-          if (prefill.warnings && prefill.warnings.length > 0) {
-            prefill.warnings.forEach((w: string) => toast.warning(w));
+          if (wizardData.warnings.length > 0) {
+            wizardData.warnings.forEach((w: string) => toast.warning(w));
           }
-          toast.success(`Renewal prefilled for Policy ${prefill.policyNumber}`);
+          toast.success(`Renewal prefilled for Policy ${wizardData.policyNumber || renewPolicyId}`);
         }
       } catch (err: any) {
         toast.error(err.response?.data?.message || 'Failed to prefill renewal policy data');

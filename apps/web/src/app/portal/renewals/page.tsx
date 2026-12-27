@@ -18,8 +18,13 @@ import { policiesRepository } from '../../../repositories/policies.repository';
 import {
   buildHealthRenewalUrl,
   buildLifeRenewalUrl,
-  buildRenewalUrl,
 } from '../../../lib/renewal-url';
+import { MotorQuoteWizard } from '../../../components/leads/motor-quote/MotorQuoteWizard';
+import { InspectionDialog } from '../../../components/leads/motor-quote/InspectionDialog';
+import {
+  loadMotorRenewalWizardData,
+  type MotorRenewalWizardData,
+} from '../../../components/leads/motor-quote/motorRenewalPrefill';
 
 type PortalTab = 'DUE_TODAY' | '7_DAYS' | '15_DAYS' | '30_DAYS' | 'OVERDUE' | 'RENEWED';
 
@@ -34,6 +39,30 @@ export default function RenewalManagementPage() {
   const [lostReason, setLostReason] = useState('Lost To Competitor');
   const [competitorName, setCompetitorName] = useState('');
   const [quotingTaskId, setQuotingTaskId] = useState<string | null>(null);
+  const [loadingRenewalId, setLoadingRenewalId] = useState<string | null>(null);
+  const [renewalWizardData, setRenewalWizardData] = useState<MotorRenewalWizardData | null>(null);
+  const [inspectionQuoteId, setInspectionQuoteId] = useState<string | null>(null);
+
+  const handleStartMotorRenewal = async (policyId: string) => {
+    if (!policyId || loadingRenewalId) return;
+    setLoadingRenewalId(policyId);
+    try {
+      const wizardData = await loadMotorRenewalWizardData(policyId);
+      if (!wizardData) {
+        toast.error('Unable to load renewal prefill data for this policy.');
+        return;
+      }
+      setRenewalWizardData(wizardData);
+      if (wizardData.warnings.length > 0) {
+        wizardData.warnings.forEach((w: string) => toast.warning(w));
+      }
+      toast.success(`Renewal prefilled for Policy ${wizardData.policyNumber || policyId}`);
+    } catch (err: any) {
+      toast.error(err?.response?.data?.message || 'Failed to prefill renewal policy data');
+    } finally {
+      setLoadingRenewalId(null);
+    }
+  };
 
   useEffect(() => {
     const timer = setTimeout(() => setDebouncedSearch(search.trim()), 250);
@@ -135,13 +164,10 @@ export default function RenewalManagementPage() {
         leadId: item.leadId || undefined,
       });
     }
-    if (product === 'HEALTH') {
-      return buildHealthRenewalUrl(item.id, {
-        contactId: item.contactId || undefined,
-        leadId: item.leadId || undefined,
-      });
-    }
-    return buildRenewalUrl(item.id);
+    return buildHealthRenewalUrl(item.id, {
+      contactId: item.contactId || undefined,
+      leadId: item.leadId || undefined,
+    });
   };
 
   const formatCurrency = (amount: number | null | undefined): string | null => {
@@ -473,12 +499,23 @@ export default function RenewalManagementPage() {
                                     {quotingTaskId === r.renewalTaskId ? 'Quoting...' : 'Quick Quote'}
                                   </button>
                                 )}
-                                <Link
-                                  href={getRenewalHref(r)}
-                                  className="px-2.5 py-1 rounded-lg bg-primary text-primary-foreground text-[11px] font-extrabold shadow-xs hover:bg-primary/90"
-                                >
-                                  Renewal Quote
-                                </Link>
+                                {isMotor ? (
+                                  <button
+                                    type="button"
+                                    disabled={loadingRenewalId === r.id}
+                                    onClick={() => void handleStartMotorRenewal(r.id)}
+                                    className="px-2.5 py-1 rounded-lg bg-primary text-primary-foreground text-[11px] font-extrabold shadow-xs hover:bg-primary/90 disabled:opacity-60 cursor-pointer"
+                                  >
+                                    {loadingRenewalId === r.id ? 'Loading...' : 'Renewal Quote'}
+                                  </button>
+                                ) : (
+                                  <Link
+                                    href={getRenewalHref(r)}
+                                    className="px-2.5 py-1 rounded-lg bg-primary text-primary-foreground text-[11px] font-extrabold shadow-xs hover:bg-primary/90"
+                                  >
+                                    Renewal Quote
+                                  </Link>
+                                )}
                                 <button
                                   onClick={() => setSelectedLostTask(r)}
                                   className="px-2 py-1 rounded-lg border text-muted-foreground hover:text-rose-600 text-[11px] font-semibold"
@@ -595,6 +632,41 @@ export default function RenewalManagementPage() {
           </div>
         )}
       </div>
+
+      <MotorQuoteWizard
+        isOpen={Boolean(renewalWizardData)}
+        initialCategory={renewalWizardData?.initialCategory}
+        cloneQuoteData={renewalWizardData?.cloneQuoteData || null}
+        onClose={() => setRenewalWizardData(null)}
+        onSaved={(saved) => {
+          setRenewalWizardData(null);
+          queryClient.invalidateQueries({ queryKey: ['renewals-queue'] });
+          queryClient.invalidateQueries({ queryKey: ['renewal-kpis'] });
+          if (
+            saved?.workflowState === 'INSPECTION_REQUIRED' ||
+            saved?.status === 'PENDING_INSPECTION' ||
+            saved?.status === 'INSPECTION_REQUIRED'
+          ) {
+            setInspectionQuoteId(saved.id);
+            toast.info(`Quotation ${saved?.quotationCode || ''} requires vehicle inspection. Opening capture...`);
+          } else {
+            toast.success(`Renewal quotation ${saved?.quotationCode || ''} created!`);
+          }
+        }}
+      />
+
+      {inspectionQuoteId && (
+        <InspectionDialog
+          isOpen
+          quotationId={inspectionQuoteId}
+          onClose={() => setInspectionQuoteId(null)}
+          onSuccess={() => {
+            setInspectionQuoteId(null);
+            queryClient.invalidateQueries({ queryKey: ['renewals-queue'] });
+            queryClient.invalidateQueries({ queryKey: ['renewal-kpis'] });
+          }}
+        />
+      )}
     </AppShell>
   );
 }

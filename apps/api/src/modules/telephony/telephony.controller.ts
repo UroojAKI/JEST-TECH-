@@ -228,6 +228,15 @@ export class TelephonyController {
     return this.incoming.activeForAgent(user.id);
   }
 
+  @Get('calls/active')
+  @ApiOperation({
+    summary:
+      'Active incoming (ringing) and outgoing (initiating/connecting) calls for popup alerts',
+  })
+  activeCalls(@CurrentUser() user: RequestUser) {
+    return this.incoming.activeCallsForUser(user);
+  }
+
   @Get('calls/:callId/recording')
   @ApiOperation({ summary: 'Stream a call recording (access-checked)' })
   async getRecording(

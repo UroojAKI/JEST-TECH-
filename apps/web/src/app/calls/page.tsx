@@ -1,6 +1,7 @@
 'use client';
 
-import React, { useEffect, useState } from 'react';
+import React, { Suspense, useEffect, useState } from 'react';
+import { useSearchParams } from 'next/navigation';
 import { useMutation, useQuery, useQueryClient, keepPreviousData } from '@tanstack/react-query';
 import {
   CloudDownload,
@@ -49,24 +50,48 @@ function istDayString(plusDays = 0): string {
  * the numbers are in the CRM. Admin and back office see the whole company;
  * agents see their own calls.
  */
-export default function CallLogsPage() {
+function CallLogsContent() {
   const queryClient = useQueryClient();
+  const searchParams = useSearchParams();
   const user = useAuthStore((s) => s.user);
   const roles = (user?.roles?.length ? user.roles : [user?.role || ''])
     .filter(Boolean)
     .map((r) => String(r).toUpperCase());
   const canSync = roles.includes('ADMIN') || roles.includes('BACK_OFFICE');
 
-  const [type, setType] = useState<CallLogFilters['type']>('');
+  const urlTypeParam = (searchParams?.get('type') || '').toUpperCase();
+  const initialType: CallLogFilters['type'] =
+    urlTypeParam === 'INBOUND' || urlTypeParam === 'OUTBOUND' || urlTypeParam === 'MISSED'
+      ? urlTypeParam
+      : '';
+  const initialPhone = searchParams?.get('phone') || '';
+
+  const [type, setType] = useState<CallLogFilters['type']>(initialType);
   const [result, setResult] = useState<CallLogFilters['result']>('');
-  const [phoneInput, setPhoneInput] = useState('');
-  const [phone, setPhone] = useState('');
+  const [phoneInput, setPhoneInput] = useState(initialPhone);
+  const [phone, setPhone] = useState(initialPhone);
   const [from, setFrom] = useState('');
   const [to, setTo] = useState('');
   const [agentId, setAgentId] = useState('');
   const [caller, setCaller] = useState<CallLogFilters['caller']>('');
   const [showFilters, setShowFilters] = useState(false);
   const [page, setPage] = useState(1);
+
+  useEffect(() => {
+    const nextTypeParam = (searchParams?.get('type') || '').toUpperCase();
+    if (
+      nextTypeParam === 'INBOUND' ||
+      nextTypeParam === 'OUTBOUND' ||
+      nextTypeParam === 'MISSED'
+    ) {
+      setType(nextTypeParam);
+    }
+    const nextPhone = searchParams?.get('phone');
+    if (nextPhone !== null) {
+      setPhoneInput(nextPhone);
+      setPhone(nextPhone);
+    }
+  }, [searchParams]);
 
   // Search only after the user stops typing
   useEffect(() => {
@@ -358,5 +383,21 @@ export default function CallLogsPage() {
         )}
       </div>
     </AppShell>
+  );
+}
+
+export default function CallLogsPage() {
+  return (
+    <Suspense
+      fallback={
+        <AppShell>
+          <div className="p-6 text-xs text-muted-foreground">
+            Loading call logs...
+          </div>
+        </AppShell>
+      }
+    >
+      <CallLogsContent />
+    </Suspense>
   );
 }

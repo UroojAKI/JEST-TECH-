@@ -2,7 +2,7 @@
 
 import React, { useState, useMemo } from 'react';
 import Link from 'next/link';
-import { useQuery } from '@tanstack/react-query';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { apiClient, showApiErrorToast } from '../../lib/api-client';
 import { quotationsRepository } from '../../repositories/quotations.repository';
 import { toast } from 'sonner';
@@ -17,6 +17,7 @@ import {
 } from 'lucide-react';
 
 import { MotorQuoteWizard } from '../leads/motor-quote/MotorQuoteWizard';
+import { loadMotorRenewalWizardData } from '../leads/motor-quote/motorRenewalPrefill';
 import { QuoteCard } from '../leads/motor-quote/QuoteCard';
 import { InspectionDialog } from '../leads/motor-quote/InspectionDialog';
 import { MotorProposalWizard } from '../leads/motor-quote/MotorProposalWizard';
@@ -81,6 +82,7 @@ function KpiCard({ title, value, subtitle, trend, trendValue, color = 'primary' 
 }
 
 export function DynamicWorkspace({ roleLabel, roleIcon, fallbackRole, customContent }: DynamicWorkspaceProps) {
+  const queryClient = useQueryClient();
   const authUser = useAuthStore((s) => s.user);
   const userRoles = [
     ...(authUser?.roles || []),
@@ -110,7 +112,8 @@ export function DynamicWorkspace({ roleLabel, roleIcon, fallbackRole, customCont
   // Modals state
   const [isWizardOpen, setIsWizardOpen] = useState(false);
   const [initialCategory, setInitialCategory] = useState<VehicleCategory | null>(null);
-  const [cloneQuoteData, setCloneQuoteData] = useState<{ vehicleDetails?: any; proposerDetails?: any; category?: VehicleCategory; renewalOfPolicyId?: string } | null>(null);
+  const [cloneQuoteData, setCloneQuoteData] = useState<any>(null);
+  const [loadingRenewalId, setLoadingRenewalId] = useState<string | null>(null);
   const [inspectionQuoteId, setInspectionQuoteId] = useState<string | null>(null);
   const [proposalQuote, setProposalQuote] = useState<SavedMotorQuote | null>(null);
   const [completionQuote, setCompletionQuote] = useState<SavedMotorQuote | null>(null);
@@ -427,10 +430,33 @@ export function DynamicWorkspace({ roleLabel, roleIcon, fallbackRole, customCont
   const inspectionNeededQuotes = quotations.filter((q: any) => q.status === 'PENDING_INSPECTION' || q.workflowState === 'INSPECTION_REQUIRED');
   const readyToIssueQuotes = quotations.filter((q: any) => q.status === 'PAYMENT_DONE' || q.status === 'PENDING_ISSUANCE' || q.issuanceStatus === 'ISSUANCE_PENDING');
 
-  const handleOpenWizard = (category?: VehicleCategory, cloneData?: { vehicleDetails?: any; proposerDetails?: any; category?: VehicleCategory; renewalOfPolicyId?: string }) => {
+  const handleOpenWizard = (category?: VehicleCategory, cloneData?: any) => {
     setInitialCategory(category || null);
     setCloneQuoteData(cloneData ? { ...cloneData, category: category || cloneData.category } : null);
     setIsWizardOpen(true);
+  };
+
+  const handleStartMotorRenewal = async (policyId: string) => {
+    if (!policyId || loadingRenewalId) return;
+    setLoadingRenewalId(policyId);
+    try {
+      const wizardData = await loadMotorRenewalWizardData(policyId);
+      if (!wizardData) {
+        toast.error('Unable to load renewal prefill data for this policy.');
+        return;
+      }
+      setInitialCategory(wizardData.initialCategory);
+      setCloneQuoteData(wizardData.cloneQuoteData);
+      setIsWizardOpen(true);
+      if (wizardData.warnings.length > 0) {
+        wizardData.warnings.forEach((w: string) => toast.warning(w));
+      }
+      toast.success(`Renewal prefilled for Policy ${wizardData.policyNumber || policyId}`);
+    } catch (err: any) {
+      toast.error(err?.response?.data?.message || 'Failed to prefill renewal policy data');
+    } finally {
+      setLoadingRenewalId(null);
+    }
   };
 
   const handleSubmitQuoteToBackOffice = async (quotationId: string) => {
@@ -1617,12 +1643,14 @@ export function DynamicWorkspace({ roleLabel, roleIcon, fallbackRole, customCont
                                 policyNumber={r.policyNumber}
                                 compact
                               />
-                              <Link
-                                href={buildRenewalUrl(r.id)}
-                                className="px-3 py-1.5 rounded-lg bg-blue-600 hover:bg-blue-700 text-white font-bold text-xs transition-colors inline-block whitespace-nowrap shadow-xs"
+                              <button
+                                type="button"
+                                onClick={() => void handleStartMotorRenewal(r.id)}
+                                disabled={loadingRenewalId === r.id}
+                                className="px-3 py-1.5 rounded-lg bg-blue-600 hover:bg-blue-700 text-white font-bold text-xs transition-colors inline-block whitespace-nowrap shadow-xs disabled:opacity-60 cursor-pointer"
                               >
-                                Generate Motor Renewal
-                              </Link>
+                                {loadingRenewalId === r.id ? 'Loading...' : 'Generate Motor Renewal'}
+                              </button>
                             </div>
                           </td>
                         </tr>
@@ -1977,6 +2005,8 @@ export function DynamicWorkspace({ roleLabel, roleIcon, fallbackRole, customCont
         }}
         onSaved={(saved) => {
           void refetch();
+          void refetchQuotations();
+          void queryClient.invalidateQueries({ queryKey: ['workspace-renewals-queue'] });
           setIsWizardOpen(false);
           setCloneQuoteData(null);
           setInitialCategory(null);

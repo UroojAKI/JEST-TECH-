@@ -16,6 +16,7 @@ import {
   AlertOctagon,
   RefreshCw,
   ExternalLink,
+  PhoneMissed,
 } from 'lucide-react';
 
 interface NotificationDrawerProps {
@@ -90,6 +91,9 @@ export default function NotificationDrawer({ isOpen, onClose }: NotificationDraw
   if (!isOpen) return null;
 
   const getIcon = (notif: Notification) => {
+    if (notif.entityType === 'MISSED_CALL') {
+      return <PhoneMissed className="h-5 w-5 text-rose-400" />;
+    }
     if (notif.entityType === 'CUSTOMER_EDIT_REQUEST') {
       return notif.color === 'rose' ? (
         <XCircle className="h-5 w-5 text-rose-400" />
@@ -115,6 +119,14 @@ export default function NotificationDrawer({ isOpen, onClose }: NotificationDraw
         return 'border-l-4 border-l-slate-700';
     }
   };
+
+  const unreadMissedNotifs = notifications.filter(
+    (n) => !n.isRead && n.entityType === 'MISSED_CALL',
+  );
+  const totalUnreadMissedCalls = unreadMissedNotifs.reduce((acc, n) => {
+    const match = n.title?.match(/^(\d+)\s+missed call/i);
+    return acc + (match ? Number(match[1]) : 1);
+  }, 0);
 
   return (
     <>
@@ -146,6 +158,31 @@ export default function NotificationDrawer({ isOpen, onClose }: NotificationDraw
 
         {/* Body List */}
         <div className="flex-1 overflow-y-auto p-6 space-y-4">
+          {!isLoading && totalUnreadMissedCalls > 0 && (
+            <div className="rounded-xl border border-rose-500/30 bg-rose-500/10 p-3.5 flex items-center justify-between gap-3">
+              <div className="flex items-center gap-2.5 min-w-0">
+                <PhoneMissed className="h-4 w-4 text-rose-400 shrink-0" />
+                <div className="min-w-0">
+                  <p className="text-xs font-bold text-white">
+                    {totalUnreadMissedCalls} unread missed call
+                    {totalUnreadMissedCalls === 1 ? '' : 's'}
+                  </p>
+                  <p className="text-[10px] text-rose-200/80">
+                    From {unreadMissedNotifs.length} caller
+                    {unreadMissedNotifs.length === 1 ? '' : 's'}
+                  </p>
+                </div>
+              </div>
+              <Link
+                href="/calls?type=MISSED"
+                onClick={onClose}
+                className="shrink-0 px-2.5 py-1.5 rounded-lg bg-rose-600 hover:bg-rose-700 text-white text-[10px] font-bold"
+              >
+                View Missed
+              </Link>
+            </div>
+          )}
+
           {isLoading ? (
             <div className="flex h-40 items-center justify-center">
               <div className="h-6 w-6 animate-spin rounded-full border-2 border-indigo-500 border-t-transparent" />
@@ -188,7 +225,11 @@ export default function NotificationDrawer({ isOpen, onClose }: NotificationDraw
                         }}
                         className="text-[10px] font-bold text-emerald-400 hover:text-emerald-300 flex items-center gap-1"
                       >
-                        <span>View Customer</span>
+                        <span>
+                          {notif.entityType === 'MISSED_CALL'
+                            ? 'View Missed Calls'
+                            : 'View Customer'}
+                        </span>
                         <ExternalLink className="h-3 w-3" />
                       </Link>
                     )}

@@ -28,9 +28,15 @@ import {
 import Link from 'next/link';
 import { policiesRepository } from '../../repositories/policies.repository';
 import { apiClient } from '../../lib/api-client';
-import { buildRenewalUrl, buildHealthRenewalUrl, buildLifeRenewalUrl } from '../../lib/renewal-url';
+import { buildHealthRenewalUrl, buildLifeRenewalUrl } from '../../lib/renewal-url';
 import { QuotationContactActions } from '../../components/sales/QuotationContactActions';
 import { DownloadRenewalNoticeButton } from '../../components/renewals/DownloadRenewalNoticeButton';
+import { MotorQuoteWizard } from '../../components/leads/motor-quote/MotorQuoteWizard';
+import { InspectionDialog } from '../../components/leads/motor-quote/InspectionDialog';
+import {
+  loadMotorRenewalWizardData,
+  type MotorRenewalWizardData,
+} from '../../components/leads/motor-quote/motorRenewalPrefill';
 
 export default function RenewalsWorkspacePage() {
   const queryClient = useQueryClient();
@@ -43,6 +49,30 @@ export default function RenewalsWorkspacePage() {
   const [search, setSearch] = useState('');
   const [debouncedSearch, setDebouncedSearch] = useState('');
   const [escalatingId, setEscalatingId] = useState<string | null>(null);
+  const [loadingRenewalId, setLoadingRenewalId] = useState<string | null>(null);
+  const [renewalWizardData, setRenewalWizardData] = useState<MotorRenewalWizardData | null>(null);
+  const [inspectionQuoteId, setInspectionQuoteId] = useState<string | null>(null);
+
+  const handleStartMotorRenewal = async (policyId: string) => {
+    if (!policyId || loadingRenewalId) return;
+    setLoadingRenewalId(policyId);
+    try {
+      const wizardData = await loadMotorRenewalWizardData(policyId);
+      if (!wizardData) {
+        toast.error('Unable to load renewal prefill data for this policy.');
+        return;
+      }
+      setRenewalWizardData(wizardData);
+      if (wizardData.warnings.length > 0) {
+        wizardData.warnings.forEach((w: string) => toast.warning(w));
+      }
+      toast.success(`Renewal prefilled for Policy ${wizardData.policyNumber || policyId}`);
+    } catch (err: any) {
+      toast.error(err?.response?.data?.message || 'Failed to prefill renewal policy data');
+    } finally {
+      setLoadingRenewalId(null);
+    }
+  };
 
   useEffect(() => {
     const timer = setTimeout(() => setDebouncedSearch(search), 300);
@@ -652,13 +682,24 @@ export default function RenewalsWorkspacePage() {
                               <ArrowRight className="h-3 w-3" />
                             </Link>
                           ) : (
-                            <Link
-                              href={buildRenewalUrl(item.id)}
-                              className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg bg-primary text-primary-foreground font-bold text-xs hover:bg-primary/90 transition shadow-xs"
+                            <button
+                              type="button"
+                              onClick={() => void handleStartMotorRenewal(item.id)}
+                              disabled={loadingRenewalId === item.id}
+                              className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg bg-primary text-primary-foreground font-bold text-xs hover:bg-primary/90 transition shadow-xs disabled:opacity-60 cursor-pointer"
                             >
-                              <span>Renew</span>
-                              <ArrowRight className="h-3 w-3" />
-                            </Link>
+                              {loadingRenewalId === item.id ? (
+                                <>
+                                  <Loader2 className="h-3 w-3 animate-spin" />
+                                  <span>Loading...</span>
+                                </>
+                              ) : (
+                                <>
+                                  <span>Renew</span>
+                                  <ArrowRight className="h-3 w-3" />
+                                </>
+                              )}
+                            </button>
                           )}
                           </div>
                         </td>
@@ -703,6 +744,42 @@ export default function RenewalsWorkspacePage() {
           )}
         </div>
       </div>
+
+      <MotorQuoteWizard
+        isOpen={Boolean(renewalWizardData)}
+        initialCategory={renewalWizardData?.initialCategory}
+        cloneQuoteData={renewalWizardData?.cloneQuoteData || null}
+        onClose={() => setRenewalWizardData(null)}
+        onSaved={(saved) => {
+          setRenewalWizardData(null);
+          void queryClient.invalidateQueries({ queryKey: ['renewals-queue'] });
+          void queryClient.invalidateQueries({ queryKey: ['renewals-kpis'] });
+          void queryClient.invalidateQueries({ queryKey: ['workspace-recent-policies'] });
+          if (
+            saved?.workflowState === 'INSPECTION_REQUIRED' ||
+            saved?.status === 'PENDING_INSPECTION' ||
+            saved?.status === 'INSPECTION_REQUIRED'
+          ) {
+            setInspectionQuoteId(saved.id);
+            toast.info(`Quotation ${saved?.quotationCode || ''} requires vehicle inspection. Opening capture...`);
+          } else {
+            toast.success(`Renewal quotation ${saved?.quotationCode || ''} created!`);
+          }
+        }}
+      />
+
+      {inspectionQuoteId && (
+        <InspectionDialog
+          isOpen
+          quotationId={inspectionQuoteId}
+          onClose={() => setInspectionQuoteId(null)}
+          onSuccess={() => {
+            setInspectionQuoteId(null);
+            void queryClient.invalidateQueries({ queryKey: ['renewals-queue'] });
+            void queryClient.invalidateQueries({ queryKey: ['renewals-kpis'] });
+          }}
+        />
+      )}
     </AppShell>
   );
 }

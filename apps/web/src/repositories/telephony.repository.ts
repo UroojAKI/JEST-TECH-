@@ -85,6 +85,31 @@ export interface IncomingCall {
   } | null;
 }
 
+export interface ActiveCall {
+  id: string;
+  createdAt: string;
+  startedAt: string;
+  callType: 'INBOUND' | 'OUTBOUND';
+  callStatus: string;
+  phoneNumber: string | null;
+  fromNumber: string | null;
+  toNumber: string | null;
+  counterpartyName: string | null;
+  ivrOption: string | null;
+  lead: {
+    id: string;
+    leadCode: string;
+    title: string;
+    customerName: string;
+  } | null;
+}
+
+function notifyCallStarted() {
+  if (typeof window !== 'undefined') {
+    window.dispatchEvent(new CustomEvent('jest-call-started'));
+  }
+}
+
 export const telephonyRepository = {
   /** Incoming calls currently ringing on the logged-in agent's phone */
   async getActiveIncomingCalls(): Promise<IncomingCall[]> {
@@ -92,21 +117,30 @@ export const telephonyRepository = {
     return Array.isArray(response.data) ? response.data : [];
   },
 
+  /** Active incoming (ringing) and outgoing (initiating/connecting) calls */
+  async getActiveCalls(): Promise<ActiveCall[]> {
+    const response = await apiClient.get('/telephony/calls/active');
+    return Array.isArray(response.data) ? response.data : [];
+  },
+
   /** Asks the backend to connect the logged-in agent to this lead via Exotel */
   async callLead(leadId: string): Promise<ClickToCallResult> {
     const response = await apiClient.post(`/telephony/leads/${leadId}/call`);
+    notifyCallStarted();
     return response.data;
   },
 
   /** Same as callLead, for a contact (Contacts page) */
   async callContact(contactId: string): Promise<ClickToCallResult> {
     const response = await apiClient.post(`/telephony/contacts/${contactId}/call`);
+    notifyCallStarted();
     return response.data;
   },
 
   /** Same as callLead, for a customer (Customers page) */
   async callCustomer(customerId: string): Promise<ClickToCallResult> {
     const response = await apiClient.post(`/telephony/customers/${customerId}/call`);
+    notifyCallStarted();
     return response.data;
   },
 
@@ -116,6 +150,7 @@ export const telephonyRepository = {
     params: { target: 'CUSTOMER' | 'AGENT'; phoneNumber?: string },
   ): Promise<ClickToCallResult> {
     const response = await apiClient.post(`/telephony/quotations/${quotationId}/call`, params);
+    notifyCallStarted();
     return response.data;
   },
 
@@ -125,6 +160,7 @@ export const telephonyRepository = {
     params: { target: 'CUSTOMER' | 'AGENT'; phoneNumber?: string },
   ): Promise<ClickToCallResult> {
     const response = await apiClient.post(`/telephony/health-cases/${caseId}/call`, params);
+    notifyCallStarted();
     return response.data;
   },
 
@@ -133,6 +169,7 @@ export const telephonyRepository = {
     params: { target: 'CUSTOMER' | 'AGENT'; phoneNumber?: string },
   ): Promise<ClickToCallResult> {
     const response = await apiClient.post(`/telephony/life-cases/${caseId}/call`, params);
+    notifyCallStarted();
     return response.data;
   },
 
@@ -141,6 +178,7 @@ export const telephonyRepository = {
     params: { target: 'CUSTOMER' | 'AGENT'; phoneNumber?: string },
   ): Promise<ClickToCallResult> {
     const response = await apiClient.post(`/telephony/loan-cases/${caseId}/call`, params);
+    notifyCallStarted();
     return response.data;
   },
 
@@ -149,18 +187,21 @@ export const telephonyRepository = {
     params: { target: 'CUSTOMER' | 'AGENT'; phoneNumber?: string },
   ): Promise<ClickToCallResult> {
     const response = await apiClient.post(`/telephony/policies/${policyId}/call`, params);
+    notifyCallStarted();
     return response.data;
   },
 
   /** Call an agent from Back Office / Admin User Management */
   async callAgent(agentId: string): Promise<ClickToCallResult> {
     const response = await apiClient.post(`/telephony/agents/${agentId}/call`);
+    notifyCallStarted();
     return response.data;
   },
 
   /** Same as callLead, for a team member (Team & Users page; admin / back office) */
   async callUser(userId: string): Promise<ClickToCallResult> {
     const response = await apiClient.post(`/telephony/users/${userId}/call`);
+    notifyCallStarted();
     return response.data;
   },
 

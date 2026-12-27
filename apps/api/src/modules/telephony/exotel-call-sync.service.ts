@@ -216,16 +216,56 @@ export class ExotelCallSyncService implements OnApplicationBootstrap {
 
     const { count } = await this.prisma.callLog.createMany({ data: rows, skipDuplicates: true });
 
-    // A fresh missed call from a known lead → "call back" task for its owner
+    // A fresh missed call → "call back" task (if linked to a lead) + Missed Call Notification
     const cutoff = Date.now() - CALLBACK_TASK_WINDOW_MS;
-    for (const row of rows) {
-      if (
+    const freshMissedRows = rows.filter(
+      (row) =>
         row.callType === 'INBOUND' &&
         row.callOutcome === 'NO_ANSWER' &&
-        row.leadId &&
-        new Date(row.createdAt as Date).getTime() >= cutoff
-      ) {
-        await this.incoming.createCallbackTask(row.leadId, row.fromNumber ?? undefined);
+        new Date(row.createdAt as Date).getTime() >= cutoff,
+    );
+
+    if (freshMissedRows.length > 0 && typeof this.prisma.callLog?.findMany === 'function') {
+      const missedSids = freshMissedRows
+        .map((r) => r.providerCallSid)
+        .filter((sid): sid is string => Boolean(sid));
+      const insertedMissed = missedSids.length
+        ? await this.prisma.callLog.findMany({
+            where: { providerCallSid: { in: missedSids } },
+            select: {
+              id: true,
+              providerCallSid: true,
+              fromNumber: true,
+              leadId: true,
+              contactId: true,
+              userId: true,
+              createdAt: true,
+            },
+          })
+        : [];
+      const insertedBySid = new Map(
+        insertedMissed.map((m) => [m.providerCallSid, m]),
+      );
+
+      for (const row of freshMissedRows) {
+        if (row.leadId) {
+          await this.incoming.createCallbackTask(
+            row.leadId,
+            row.fromNumber ?? undefined,
+          );
+        }
+        const saved = row.providerCallSid
+          ? insertedBySid.get(row.providerCallSid)
+          : undefined;
+        await this.incoming.notifyMissedCall({
+          callLogId: saved?.id || row.providerCallSid || `sync-${Date.now()}`,
+          providerCallSid: row.providerCallSid,
+          callerNumber: row.fromNumber ?? undefined,
+          leadId: row.leadId ?? null,
+          contactId: row.contactId ?? null,
+          userId: row.userId ?? null,
+          occurredAt: (row.createdAt as Date) || new Date(),
+        });
       }
     }
     return count;
