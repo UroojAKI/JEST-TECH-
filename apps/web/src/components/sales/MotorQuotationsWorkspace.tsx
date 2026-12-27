@@ -29,6 +29,43 @@ import {
   quotationsRepository,
 } from '../../repositories/quotations.repository';
 
+export function getMotorQuoteCustomerGroupKey(quote: SavedMotorQuote): string {
+  const contactId = String(quote.contactId || quote.contact?.id || '').trim();
+  if (contactId) return `CUSTOMER:${contactId}`;
+
+  const rawMobile =
+    quote.proposerDetails?.mobileNumber || quote.contact?.phone || '';
+  const normalizedMobile = String(rawMobile).replace(/\D/g, '').slice(-10);
+  if (normalizedMobile) return `MOBILE:${normalizedMobile}`;
+
+  if (quote.leadId) return `LEAD:${quote.leadId}`;
+
+  const customerName = String(quote.proposerDetails?.customerName || '')
+    .trim()
+    .toLowerCase();
+  if (customerName) return `NAME:${customerName}`;
+
+  const caseId = (quote as any).caseId;
+  if (caseId) return `CASE:${caseId}`;
+
+  return `QUOTE:${quote.id}`;
+}
+
+/**
+ * Groups motor quotations into one section per customer so all quotes for the
+ * same customer (e.g., an earlier quote and a renewal quote) appear together
+ * for comparison and selection before sending to Back Office.
+ */
+export function groupMotorQuotesByCustomer(
+  quotes: SavedMotorQuote[],
+): Record<string, SavedMotorQuote[]> {
+  return quotes.reduce((acc, quote) => {
+    const key = getMotorQuoteCustomerGroupKey(quote);
+    (acc[key] ||= []).push(quote);
+    return acc;
+  }, {} as Record<string, SavedMotorQuote[]>);
+}
+
 function isTerminalQuoteStatusValue(quote: SavedMotorQuote): boolean {
   return (
     ['ISSUED', 'CONVERTED_TO_POLICY', 'REJECTED', 'EXPIRED'].includes(
@@ -300,6 +337,7 @@ export function MotorQuotationsWorkspace() {
           policyStartDate: item.motorMetadata?.policyDetails?.policyStartDate,
           policyEndDate: item.motorMetadata?.policyDetails?.policyEndDate,
           proposerDetails: item.motorMetadata?.proposerDetails,
+          contactId: item.contactId || item.contact?.id || null,
           contact: item.contact || null,
           vehicleDetails: item.motorMetadata?.vehicleDetails,
           policyDetails: item.motorMetadata?.policyDetails,
@@ -409,21 +447,7 @@ export function MotorQuotationsWorkspace() {
   }, [activeFiltered, renewalsFiltered, activeTab, leadFilterActive, leadIdParam]);
 
   const groupedQuotes = useMemo(() => {
-    return filteredQuotes.reduce((acc, q) => {
-      // Alternatives must be grouped by their durable case, not merely by
-      // registration number: the same vehicle can have distinct policy/case
-      // lifecycles. Legacy quotes without a case use customer + vehicle context.
-      const caseId = (q as any).caseId;
-      const registration = String(q.registrationNumber || '').trim().toUpperCase();
-      const mobile = String(q.proposerDetails?.mobileNumber || '').replace(/\\D/g, '');
-      const fallbackIdentity = q.leadId || mobile || q.id;
-      const keyStr = caseId
-        ? `CASE:${caseId}`
-        : `LEGACY:${registration || 'NO-REG'}:${fallbackIdentity}`;
-
-      (acc[keyStr] ||= []).push(q);
-      return acc;
-    }, {} as Record<string, SavedMotorQuote[]>);
+    return groupMotorQuotesByCustomer(filteredQuotes);
   }, [filteredQuotes]);
 
   const handleOpenWizard = (category?: VehicleCategory | string, cloneData?: any) => {
@@ -615,14 +639,46 @@ export function MotorQuotationsWorkspace() {
             })
             .map(([groupId, quotes]) => {
             const first = quotes[0];
-            const customerName = first?.proposerDetails?.customerName || 'Customer';
-            const mobile = first?.proposerDetails?.mobileNumber || first?.contact?.phone || '';
+            const customerName =
+              quotes.find((q) => q?.proposerDetails?.customerName?.trim())
+                ?.proposerDetails?.customerName ||
+              [first?.contact?.firstName, first?.contact?.lastName]
+                .filter(Boolean)
+                .join(' ')
+                .trim() ||
+              'Customer';
+            const mobile =
+              quotes.find((q) => q?.proposerDetails?.mobileNumber || q?.contact?.phone)
+                ?.proposerDetails?.mobileNumber ||
+              first?.contact?.phone ||
+              '';
             const altMobile =
-              first?.proposerDetails?.alternateMobileNumber ||
+              quotes.find(
+                (q) =>
+                  q?.proposerDetails?.alternateMobileNumber ||
+                  q?.contact?.alternatePhone,
+              )?.proposerDetails?.alternateMobileNumber ||
               first?.contact?.alternatePhone ||
               '';
-            const vehicle = first?.registrationNumber || 'New Vehicle';
+            const distinctVehicles = Array.from(
+              new Set(
+                quotes
+                  .map((q) => String(q.registrationNumber || '').trim().toUpperCase())
+                  .filter((reg) => reg && reg !== 'NA' && reg !== 'NEW VEHICLE'),
+              ),
+            );
+            const vehicle =
+              distinctVehicles.length > 0
+                ? distinctVehicles.join(', ')
+                : 'New Vehicle';
             const editableQuote = quotes.find((q) => !isTerminalQuoteStatusValue(q));
+            const openCaseQuote = quotes.find(
+              (q) =>
+                !isTerminalQuoteStatusValue(q) &&
+                !(q as any).backOfficeSubmittedAt &&
+                q.status !== 'ACCEPTED' &&
+                !(q as any).customerAcceptance,
+            );
             const insurerCounts = quotes.reduce((counts, quote) => {
               const insurer = String(quote.insurerName || '').trim().toLowerCase();
               if (insurer && insurer !== 'insurer missing') counts[insurer] = (counts[insurer] || 0) + 1;
@@ -680,8 +736,11 @@ export function MotorQuotationsWorkspace() {
                         vehicleDetails: first?.vehicleDetails,
                         proposerDetails: first?.proposerDetails,
                         previousPolicyDetails: (first as any)?.previousPolicyDetails,
-                        caseId: (first as any)?.caseId,
-                        renewalOfPolicyId: (first as any)?.renewalOfPolicyId || (first as any)?.policyId,
+                        caseId: (openCaseQuote as any)?.caseId,
+                        renewalOfPolicyId:
+                          (openCaseQuote as any)?.renewalOfPolicyId ||
+                          (first as any)?.renewalOfPolicyId ||
+                          (first as any)?.policyId,
                         agentId: first?.agentId || first?.agent?.id || undefined,
                         agentCode:
                           first?.agentExternalCode?.externalCode &&
@@ -737,6 +796,20 @@ export function MotorQuotationsWorkspace() {
                             <td className="px-3 py-3">
                               <div className="font-medium">{(quote as any).policyType || '—'}</div>
                               <div className="text-muted-foreground">{(quote as any).vehicleCategory || 'MOTOR'}</div>
+                              {(quote.registrationNumber || quote.renewalOfPolicyId) && (
+                                <div className="mt-1 flex flex-wrap items-center gap-1">
+                                  {quote.registrationNumber && (
+                                    <span className="font-mono text-[10px] text-muted-foreground">
+                                      {quote.registrationNumber}
+                                    </span>
+                                  )}
+                                  {quote.renewalOfPolicyId && (
+                                    <span className="rounded bg-blue-500/10 px-1.5 py-0.5 text-[9px] font-semibold text-blue-700">
+                                      Renewal
+                                    </span>
+                                  )}
+                                </div>
+                              )}
                             </td>
                             <td className="px-3 py-3 text-right tabular-nums">₹{Number((quote as any).idv || (quote as any).sumInsured || 0).toLocaleString('en-IN')}</td>
                             <td className="px-3 py-3 text-right tabular-nums">{quote.ncbPercentage ?? 0}%</td>

@@ -65,6 +65,9 @@ export class GetQuotationService {
             { title: { contains: search, mode: 'insensitive' } },
             { quotationCode: { contains: search, mode: 'insensitive' } },
             { registrationNumber: { contains: search, mode: 'insensitive' } },
+            { contact: { firstName: { contains: search, mode: 'insensitive' } } },
+            { contact: { lastName: { contains: search, mode: 'insensitive' } } },
+            { contact: { phone: { contains: search, mode: 'insensitive' } } },
             { agent: { agentCode: { contains: search, mode: 'insensitive' } } },
             {
               agent: {

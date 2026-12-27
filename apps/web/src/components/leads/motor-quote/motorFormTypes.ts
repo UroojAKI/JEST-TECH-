@@ -397,6 +397,7 @@ export interface SavedMotorQuote {
   updatedAt?: string;
   customerName?: string;
   proposerDetails?: ProposerDetails;
+  contactId?: string | null;
   contact?: {
     id?: string;
     firstName?: string;
