@@ -373,7 +373,8 @@ describe('EndorsementService (Iteration 15 & Phase 2)', () => {
         'user-underwriter-2',
       );
 
-      expect(result.status).toBe(EndorsementStatus.REJECTED);
+      expect(result).not.toBeNull();
+      expect(result!.status).toBe(EndorsementStatus.REJECTED);
       expect(prisma.endorsement.update).toHaveBeenCalledWith({
         where: { id: 'end-3' },
         data: expect.objectContaining({
